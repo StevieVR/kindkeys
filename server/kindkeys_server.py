@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-KindKeys parent-alert server (Python standard library only).
+ReThink parent-alert server (Python standard library only).
 
     python server/kindkeys_server.py                # listens on 0.0.0.0:8787
     python server/kindkeys_server.py --port 9000 --db C:/path/kindkeys.db
@@ -215,7 +215,7 @@ class Store:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "KindKeys/1.0"
+    server_version = "ReThink/1.0"
     store: Store = None
     quiet = False
     pair_failures = {}
@@ -401,13 +401,13 @@ def make_server(host, port, db_path, quiet=False):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="KindKeys parent-alert server")
+    ap = argparse.ArgumentParser(description="ReThink parent-alert server")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8787)))
     ap.add_argument("--db", default=os.path.join(HERE, "data", "kindkeys.db"))
     args = ap.parse_args()
     srv = make_server(args.host, args.port, args.db)
-    print("KindKeys server running.")
+    print("ReThink server running.")
     for a in lan_addresses():
         print(f"  Parent dashboard:          http://{a}:{args.port}/")
         print(f"  Server address for phones: http://{a}:{args.port}")

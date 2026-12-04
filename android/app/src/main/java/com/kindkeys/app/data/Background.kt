@@ -181,14 +181,14 @@ object Notifier {
     /** Always visible while protection runs, so monitoring is never hidden from the child. */
     fun showProtectionOn(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(STATUS_CHANNEL, "KindKeys protection status", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(STATUS_CHANNEL, "ReThink protection status", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(
             context, 1, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = android.app.Notification.Builder(context, STATUS_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_kindkeys)
-            .setContentTitle("KindKeys is on")
+            .setContentTitle("ReThink is on")
             .setContentText("Messages are checked for hurtful content on this phone.")
             .setOngoing(true)
             .setContentIntent(open)

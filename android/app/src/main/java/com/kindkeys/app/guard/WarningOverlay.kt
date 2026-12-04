@@ -154,7 +154,7 @@ class WarningOverlay(private val service: AccessibilityService, private val list
                     setStroke(dp(2), ctx.getColor(R.color.warn_ink))
                     setColor(0x22FFB74D)
                 }
-                contentDescription = "Send (KindKeys will ask if you're sure)"
+                contentDescription = "Send (ReThink will ask if you're sure)"
                 setOnClickListener {
                     confirming = true
                     lastKey = ""

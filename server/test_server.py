@@ -1,4 +1,4 @@
-"""End-to-end tests for the KindKeys server.  Run: python -m unittest server/test_server.py -v"""
+"""End-to-end tests for the ReThink server.  Run: python -m unittest server/test_server.py -v"""
 import json
 import os
 import sys
@@ -96,7 +96,7 @@ class ServerFlow(unittest.TestCase):
 
     def test_dashboard_served(self):
         with urllib.request.urlopen(self.base + "/") as r:
-            self.assertIn(b"KindKeys", r.read())
+            self.assertIn(b"ReThink", r.read())
             self.assertIn("default-src 'self'", r.headers["Content-Security-Policy"])
 
     def test_pairing_brute_force_is_limited(self):

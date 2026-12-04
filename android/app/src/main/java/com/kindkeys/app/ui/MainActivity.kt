@@ -54,11 +54,11 @@ class MainActivity : Activity() {
     private fun welcome() {
         screen = "welcome"
         val p = Page(this)
-        p.title("KindKeys")
+        p.title("ReThink")
         p.body("Helps kids think twice before sending something hurtful, and lets a parent know if they send it anyway. Works with the phone's own keyboard.")
         p.heading("Server address")
         val server = p.input("http://192.168.1.20:8787", prefs.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        p.muted("Shown in the window where the KindKeys server is running on your computer.")
+        p.muted("Shown in the window where the ReThink server is running on your computer.")
         val err = p.error()
         p.text("", bottom = 4)
         p.button("This is my child's phone", primary = true) { if (saveServer(server.text.toString(), err)) childLink() }
@@ -80,12 +80,12 @@ class MainActivity : Activity() {
         val p = Page(this)
         p.title("Link this phone")
         p.card {
-            p.text("What KindKeys does on this phone", 16f, bold = true, parent = this)
+            p.text("What ReThink does on this phone", 16f, bold = true, parent = this)
             listOf(
                 "Checks messages as they're typed, here on the phone. It keeps the phone's normal keyboard. Nothing leaves the phone while typing.",
                 "Shows a warning when a message looks hurtful, and asks “Are you sure?” when Send is tapped.",
                 "If a flagged message is sent anyway, your parent sees the message, which app it was sent in, and the chat name.",
-                "Never reads password fields. A notification shows whenever KindKeys is on.",
+                "Never reads password fields. A notification shows whenever ReThink is on.",
             ).forEach { p.text("•  $it", 15f, parent = this, bottom = 6) }
         }
         p.heading("Pairing code from your parent")
@@ -146,7 +146,7 @@ class MainActivity : Activity() {
             .setMessage("This key is the only way back into your family's alerts, here or on the web dashboard. Keep it somewhere safe.\n\n$key")
             .setCancelable(false)
             .setNeutralButton("Copy") { _, _ ->
-                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("KindKeys parent key", key))
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("ReThink parent key", key))
                 becomeParent(key)
             }
             .setPositiveButton("I've saved it") { _, _ -> becomeParent(key) }
@@ -168,20 +168,20 @@ class MainActivity : Activity() {
         val on = DeviceStatus.guardEnabled(this)
         val notif = Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        p.title(if (on) "KindKeys is on" else "Finish setting up")
+        p.title(if (on) "ReThink is on" else "Finish setting up")
         p.muted("Linked as ${prefs.deviceName}. Alerts go to your parent.")
 
-        step(p, on, "Turn on KindKeys protection",
-            "Android calls this an accessibility service. It lets KindKeys check what's typed in other apps while the phone keeps its normal keyboard.",
+        step(p, on, "Turn on ReThink protection",
+            "Android calls this an accessibility service. It lets ReThink check what's typed in other apps while the phone keeps its normal keyboard.",
             if (on) null else "Turn on" to { disclosure() })
         if (!on && Build.VERSION.SDK_INT >= 33) {
-            p.muted("If KindKeys is greyed out in the list: open App info, tap ⋮ in the top corner, choose “Allow restricted settings”, then try again.")
+            p.muted("If ReThink is greyed out in the list: open App info, tap ⋮ in the top corner, choose “Allow restricted settings”, then try again.")
             p.link("Open App info") {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             }
         }
         if (Build.VERSION.SDK_INT >= 33) {
-            step(p, notif, "Allow the KindKeys notification",
+            step(p, notif, "Allow the ReThink notification",
                 "Shows a small notification while protection is on, so it's never hidden.",
                 if (notif) null else "Allow" to { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) })
         }
@@ -206,15 +206,15 @@ class MainActivity : Activity() {
     /** Google Play requires a clear explanation before sending someone to turn on an accessibility service. */
     private fun disclosure() {
         AlertDialog.Builder(this)
-            .setTitle("Turn on KindKeys protection?")
+            .setTitle("Turn on ReThink protection?")
             .setMessage(
-                "KindKeys uses Android's accessibility service to:\n\n" +
+                "ReThink uses Android's accessibility service to:\n\n" +
                     "• read text typed in apps on this phone, so it can check messages for hurtful content. Checking happens on the phone.\n" +
                     "• read the chat name at the top of the screen\n" +
                     "• show warnings over other apps, and ask “Are you sure?” when Send is tapped\n\n" +
-                    "If a message it flags is sent anyway, the message, the app and the chat name are sent to your parent's KindKeys server. " +
+                    "If a message it flags is sent anyway, the message, the app and the chat name are sent to your parent's ReThink server. " +
                     "Password fields are never read. Nothing else leaves the phone.\n\n" +
-                    "On the next screen, tap “KindKeys protection” and turn it on.",
+                    "On the next screen, tap “ReThink protection” and turn it on.",
             )
             .setPositiveButton("Continue") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             .setNegativeButton("Not now", null)
@@ -231,7 +231,7 @@ class MainActivity : Activity() {
                 val note = JSONObject()
                     .put("client_id", UUID.randomUUID().toString())
                     .put("level", "info")
-                    .put("message", "KindKeys was unlinked on this phone.")
+                    .put("message", "ReThink was unlinked on this phone.")
                     .put("occurred_at", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString())
                 bg({ if (token != null) Api(server).postAlert(token, note) }) {
                     prefs.clear()

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">KindKeys</string>
-    <string name="guard_name">KindKeys protection</string>
-    <string name="guard_description">KindKeys checks messages as they are typed, on this phone, and shows a warning when one looks hurtful or suggests someone may be struggling. It keeps your normal keyboard. It reads text typed in apps (never password fields) and the chat name at the top of the screen. If a flagged message is sent anyway, the message, the app and the chat name are sent to your parent\'s KindKeys server. Nothing else leaves the phone.</string>
+    <string name="app_name">ReThink</string>
+    <string name="guard_name">ReThink protection</string>
+    <string name="guard_description">ReThink checks messages as they are typed, on this phone, and shows a warning when one looks hurtful or suggests someone may be struggling. It keeps your normal keyboard. It reads text typed in apps (never password fields) and the chat name at the top of the screen. If a flagged message is sent anyway, the message, the app and the chat name are sent to your parent\'s ReThink server. Nothing else leaves the phone.</string>
 </resources>

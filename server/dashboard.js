@@ -1,5 +1,5 @@
 "use strict";
-// KindKeys parent dashboard. All user-supplied text is inserted with textContent (never innerHTML).
+// ReThink parent dashboard. All user-supplied text is inserted with textContent (never innerHTML).
 
 const KEY_STORE = "kk_parent_key";
 const SEEN_STORE = "kk_last_seen_alert";
@@ -61,7 +61,7 @@ function renderAlerts(alerts) {
     box.append(el("div", { class: "card empty" },
       el("div", { style: "font-size:32px" }, "🌤"),
       el("p", {}, "No alerts. Nothing flagged has been sent."),
-      el("p", { class: "muted" }, "Alerts appear here when your child sends a message that KindKeys flagged as hurtful, or one that suggests they may be struggling.")));
+      el("p", { class: "muted" }, "Alerts appear here when your child sends a message that ReThink flagged as hurtful, or one that suggests they may be struggling.")));
     return;
   }
   for (const a of alerts) {
@@ -156,7 +156,7 @@ function notify(newAlerts) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   for (const a of newAlerts.slice(0, 3)) {
     const where = [a.app_name, a.recipient && "to " + a.recipient].filter(Boolean).join(" ");
-    new Notification(a.level === "wellbeing" ? "KindKeys: wellbeing check" : "KindKeys: hurtful message sent", {
+    new Notification(a.level === "wellbeing" ? "ReThink: wellbeing check" : "ReThink: hurtful message sent", {
       body: `${a.device_name}${where ? " · " + where : ""}\n“${a.message.slice(0, 120)}”`,
     });
   }

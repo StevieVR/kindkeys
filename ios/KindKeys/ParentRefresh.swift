@@ -41,8 +41,8 @@ enum ParentRefresh {
             content.title = wellbeing ? "Wellbeing concern on \(device)" : "Hurtful message sent on \(device)"
             content.body = String((a["message"] as? String ?? "").prefix(180))
         } else {
-            content.title = "\(alerts.count) new KindKeys alerts"
-            content.body = wellbeing ? "Including a wellbeing concern. Open KindKeys to see them." : "Open KindKeys to see them."
+            content.title = "\(alerts.count) new ReThink alerts"
+            content.body = wellbeing ? "Including a wellbeing concern. Open ReThink to see them." : "Open ReThink to see them."
         }
         content.sound = .default
         let request = UNNotificationRequest(identifier: "alerts-\(newest)", content: content, trigger: nil)

@@ -58,7 +58,7 @@ class ParentActivity : Activity() {
             if (alerts.length() == 0) {
                 p.card {
                     p.text("🌤  No alerts", 17f, bold = true, parent = this, bottom = 4)
-                    p.text("Nothing flagged has been sent. Alerts appear here when your child sends a message KindKeys flagged as hurtful, or one that suggests they may be struggling.", 14f, R.color.muted, parent = this)
+                    p.text("Nothing flagged has been sent. Alerts appear here when your child sends a message ReThink flagged as hurtful, or one that suggests they may be struggling.", 14f, R.color.muted, parent = this)
                 }
             }
             for (i in 0 until alerts.length()) alertCard(p, alerts.getJSONObject(i))
@@ -83,7 +83,7 @@ class ParentActivity : Activity() {
             AlertDialog.Builder(this).setTitle("Parent key").setMessage(prefs.parentKey)
                 .setPositiveButton("Copy") { _, _ ->
                     getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText("KindKeys parent key", prefs.parentKey))
+                        .setPrimaryClip(ClipData.newPlainText("ReThink parent key", prefs.parentKey))
                 }
                 .setNegativeButton("Close", null).show()
         }
@@ -161,7 +161,7 @@ class ParentActivity : Activity() {
                 AlertDialog.Builder(this)
                     .setTitle("Pairing code: ${j.getString("pairing_code")}")
                     .setMessage(
-                        "On your child's phone, open KindKeys and choose “This is my child's phone”.\n\n" +
+                        "On your child's phone, open ReThink and choose “This is my child's phone”.\n\n" +
                             "Server address: ${prefs.serverUrl}\nCode: ${j.getString("pairing_code")}\n\n" +
                             "The code works for 30 minutes.",
                     )

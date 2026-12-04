@@ -11,7 +11,7 @@ struct WelcomeView: View {
             Form {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("KindKeys").font(.largeTitle.bold())
+                        Text("ReThink").font(.largeTitle.bold())
                         Text("A keyboard that asks “Are you sure?” before a hurtful message is sent, and lets a parent know when one is.")
                             .foregroundStyle(.secondary)
                     }
@@ -23,9 +23,9 @@ struct WelcomeView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } header: {
-                    Text("KindKeys server address")
+                    Text("ReThink server address")
                 } footer: {
-                    Text("Shown in the window of the computer running the KindKeys server. This iPhone must be on the same Wi-Fi.")
+                    Text("Shown in the window of the computer running the ReThink server. This iPhone must be on the same Wi-Fi.")
                 }
                 Section {
                     NavigationLink("This is my child's iPhone") { ChildLinkView(server: server) }
@@ -48,17 +48,17 @@ struct ChildLinkView: View {
 
     var body: some View {
         Form {
-            Section("What KindKeys does") {
-                Text("KindKeys adds a keyboard to this iPhone. Each message typed with it is checked on this iPhone. If a message looks hurtful, the keyboard shows a warning and asks “Are you sure?”.")
+            Section("What ReThink does") {
+                Text("ReThink adds a keyboard to this iPhone. Each message typed with it is checked on this iPhone. If a message looks hurtful, the keyboard shows a warning and asks “Are you sure?”.")
                 Text("If a hurtful message is sent anyway, the message is shared with the parent who linked this iPhone. Other messages never leave this iPhone.")
-                Toggle("The person who uses this iPhone knows about KindKeys", isOn: $agreed)
+                Toggle("The person who uses this iPhone knows about ReThink", isOn: $agreed)
             }
             Section {
                 TextField("6-digit pairing code", text: $code)
                     .keyboardType(.numberPad)
                 TextField("Name for this iPhone", text: $name)
             } footer: {
-                Text("The parent gets the code from the KindKeys dashboard or the KindKeys app on their phone.")
+                Text("The parent gets the code from the ReThink dashboard or the ReThink app on their phone.")
             }
             if let error {
                 Section { Text(error).foregroundStyle(.red) }
@@ -109,10 +109,10 @@ struct ChildHomeView: View {
                 Section {
                     Label("Linked as “\(model.store.deviceName ?? "iPhone")”", systemImage: "checkmark.shield.fill")
                 }
-                Section("Turn on the KindKeys keyboard") {
+                Section("Turn on the ReThink keyboard") {
                     step(1, "Tap Open Settings, then Keyboards.")
-                    step(2, "Turn on KindKeys, then turn on Allow Full Access (needed to tell the parent).")
-                    step(3, "In any app, touch and hold 🌐 or 😊 below the keyboard and choose KindKeys.")
+                    step(2, "Turn on ReThink, then turn on Allow Full Access (needed to tell the parent).")
+                    step(3, "In any app, touch and hold 🌐 or 😊 below the keyboard and choose ReThink.")
                     Button("Open Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                     }
@@ -123,13 +123,13 @@ struct ChildHomeView: View {
                               systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                     } else {
-                        Label("Not set up yet. Turn on KindKeys with Allow Full Access, then type something below.",
+                        Label("Not set up yet. Turn on ReThink with Allow Full Access, then type something below.",
                               systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                     }
                 }
                 Section {
-                    TextField("Type here with KindKeys", text: $test, axis: .vertical)
+                    TextField("Type here with ReThink", text: $test, axis: .vertical)
                         .lineLimit(3...6)
                 } header: {
                     Text("Try it")
@@ -140,13 +140,13 @@ struct ChildHomeView: View {
                     Button("Unlink this iPhone", role: .destructive) { confirmUnlink = true }
                 }
             }
-            .navigationTitle("KindKeys")
+            .navigationTitle("ReThink")
             .onChange(of: model.activations) { _ in usedAt = SharedStore.shared.keyboardUsedAt }
             .onAppear { usedAt = SharedStore.shared.keyboardUsedAt }
             .confirmationDialog("Unlink this iPhone?", isPresented: $confirmUnlink, titleVisibility: .visible) {
                 Button("Unlink", role: .destructive) { Task { await model.unlinkChild() } }
             } message: {
-                Text("The parent will be told that KindKeys was unlinked.")
+                Text("The parent will be told that ReThink was unlinked.")
             }
         }
     }

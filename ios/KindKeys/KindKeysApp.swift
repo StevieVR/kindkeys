@@ -68,9 +68,9 @@ final class AppModel: ObservableObject {
                 "level": "info",
                 "score": 0,
                 "reason": "unlinked",
-                "message": "KindKeys was unlinked on this iPhone.",
+                "message": "ReThink was unlinked on this iPhone.",
                 "app_package": "",
-                "app_name": "KindKeys",
+                "app_name": "ReThink",
                 "recipient": "",
                 "occurred_at": ISOTime.now(),
             ])

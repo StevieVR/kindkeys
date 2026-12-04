@@ -1,4 +1,4 @@
-# Xcode project for the KindKeys iPhone app and keyboard. Generate it on a Mac with:  xcodegen generate
+# Xcode project for the ReThink iPhone app and keyboard. Generate it on a Mac with:  xcodegen generate
 name: KindKeys
 options:
   bundleIdPrefix: com.kindkeys
@@ -28,14 +28,14 @@ targets:
     info:
       path: KindKeys/Info.plist
       properties:
-        CFBundleDisplayName: KindKeys
+        CFBundleDisplayName: ReThink
         UILaunchScreen: {}
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-        NSLocalNetworkUsageDescription: KindKeys connects to your family's KindKeys server on your Wi-Fi.
+        NSLocalNetworkUsageDescription: ReThink connects to your family's ReThink server on your Wi-Fi.
         BGTaskSchedulerPermittedIdentifiers:
           - com.kindkeys.app.refresh
         UIBackgroundModes:
@@ -56,7 +56,7 @@ targets:
     info:
       path: KindKeysKeyboard/Info.plist
       properties:
-        CFBundleDisplayName: KindKeys
+        CFBundleDisplayName: ReThink
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSExtension:

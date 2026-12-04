@@ -174,7 +174,7 @@ struct ParentHomeView: View {
                     Button("Sign out of this family", role: .destructive) { confirmSignOut = true }
                 }
             }
-            .navigationTitle("KindKeys")
+            .navigationTitle("ReThink")
             .refreshable { await model.refresh() }
             .task {
                 while !Task.isCancelled {
@@ -198,7 +198,7 @@ struct ParentHomeView: View {
             let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
             if !granted {
                 notify = false
-                model.error = "Notifications are off for KindKeys. Turn them on in Settings."
+                model.error = "Notifications are off for ReThink. Turn them on in Settings."
                 return
             }
             if let newest = model.alerts.first?.id { store.lastSeenAlertID = max(store.lastSeenAlertID, newest) }
@@ -253,7 +253,7 @@ struct PairingView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 18) {
-                Text("On your child's phone, open KindKeys, choose “This is my child's phone” and enter:")
+                Text("On your child's phone, open ReThink, choose “This is my child's phone” and enter:")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                 if let code = model.pairingCode, let expires = model.pairingExpires, expires > Date() {

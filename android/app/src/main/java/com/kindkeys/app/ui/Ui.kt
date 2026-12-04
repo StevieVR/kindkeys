@@ -39,7 +39,7 @@ fun <T> Activity.bg(work: () -> T, done: (Result<T>) -> Unit) {
 fun friendly(e: Throwable, server: String): String = when (e) {
     is ApiException -> e.message ?: "Server error"
     is ConnectException, is SocketTimeoutException, is NoRouteToHostException, is UnknownHostException ->
-        "Can't reach the KindKeys server at $server. Check the address, that the server is running, " +
+        "Can't reach the ReThink server at $server. Check the address, that the server is running, " +
             "and that this phone is on the same Wi-Fi."
     else -> e.message ?: e.toString()
 }

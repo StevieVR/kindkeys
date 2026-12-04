@@ -37,7 +37,7 @@ struct Api {
         do {
             (data, response) = try await URLSession.shared.data(for: req)
         } catch {
-            throw ApiError(status: 0, message: "Can't reach the KindKeys server at \(base). Check the address, that the server is running, and that this iPhone is on the same Wi-Fi.")
+            throw ApiError(status: 0, message: "Can't reach the ReThink server at \(base). Check the address, that the server is running, and that this iPhone is on the same Wi-Fi.")
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let json = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
