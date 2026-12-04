@@ -650,7 +650,7 @@ final class KeyboardViewController: UIInputViewController {
         // The keys always sit at the bottom, right above iOS's globe bar, whatever height iOS gives us.
         // The strip above them gets what's left; if iOS won't make room for a warning, the warning covers
         // the top of the keys instead of pushing keys off the bottom.
-        let lower = showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight
+        let lower = showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight - m.bottomOverhang
         let keysY = view.bounds.height - lower
         let barHeight = banner != nil ? min(top, view.bounds.height) : min(top, max(0, keysY))
         let barY = max(0, keysY - barHeight)
@@ -662,7 +662,8 @@ final class KeyboardViewController: UIInputViewController {
             root.bringSubviewToFront(keyboardView)
         }
         keyboardView.isHidden = showingEmoji
-        keyboardView.frame = CGRect(x: 0, y: view.bounds.height - m.keysHeight, width: m.width, height: m.keysHeight)
+        keyboardView.frame = CGRect(x: 0, y: view.bounds.height - m.keysHeight + m.bottomOverhang,
+                                    width: m.width, height: m.keysHeight)
         if let panel = emojiPanel {
             panel.isHidden = !showingEmoji
             panel.frame = CGRect(x: 0, y: keysY, width: m.width, height: lower)

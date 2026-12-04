@@ -117,7 +117,9 @@ final class KeyboardView: UIView {
                 : lower ? .systemFont(ofSize: 25, weight: modern ? .regular : .light)
                 : .systemFont(ofSize: modern ? 22 : 23)
             kv.keepsColorWhenPressed = showsCallout(for: kv)
-            kv.configure(title: upper ? s.uppercased() : s, font: font, style: .character, theme: theme,
+            // iOS 26+ shows the quote keys as curly marks (they still type straight quotes).
+            let shown = modern ? (s == "\"" ? "”" : (s == "'" ? "’" : s)) : s
+            kv.configure(title: upper ? s.uppercased() : shown, font: font, style: .character, theme: theme,
                          labelOffset: lower ? (modern ? -2 : -1.5) : (modern && s.count == 1 ? -1.3 : 0))
         case .shift:
             let symbol = c.shift == .locked ? "capslock.fill" : (c.shift == .on ? "shift.fill" : "shift")
@@ -126,7 +128,11 @@ final class KeyboardView: UIView {
             kv.configure(symbol: "delete.left", pressedSymbol: "delete.left.fill", font: systemFont, style: .system, theme: theme)
         case .mode(let m):
             let title = m == .letters ? "ABC" : (m == .numbers ? "123" : "#+=")
-            kv.configure(title: title, font: systemFont, style: .system, theme: theme, labelOffset: modern ? -0.8 : 0)
+            // iOS 26+: the narrow 123 / #+= key where shift usually is has a smaller label (measured ~15.5
+            // and ~13pt against 19pt on the bottom row).
+            let narrow = modern && kv.key.frame.width < 2 * metrics.pitch
+            let font = narrow ? UIFont.systemFont(ofSize: m == .symbols ? 13 : 15.5) : systemFont
+            kv.configure(title: title, font: font, style: .system, theme: theme, labelOffset: modern ? -0.8 : 0)
         case .space:
             kv.configure(title: nil, font: systemFont, style: .character, theme: theme) // blank, as on iOS 26
         case .returnKey:
