@@ -44,6 +44,41 @@ final class CalloutView: UIView {
         selectedIndex = nil
     }
 
+    /// iOS 26+ key preview: a separate rounded bubble floating just above the pressed key, no neck.
+    /// Measured from a screen recording of Apple's keyboard: 23.5pt wider than the key, 65pt tall,
+    /// its bottom 3.3pt above the key, shown and hidden without animation.
+    /// A third-party keyboard can't draw above its own view, so near the top the bubble slides down
+    /// over the key instead of being cut off.
+    func showBubble(_ text: String, font: UIFont, key k: CGRect, container: CGRect, topLimit: CGFloat,
+                    theme: KeyboardTheme, labelOffset: CGFloat = 0) {
+        self.theme = theme
+        labels.forEach { $0.removeFromSuperview() }
+        labels = []
+        highlight.path = nil
+        let w = k.width + 23.5, h: CGFloat = 65
+        var b = CGRect(x: k.midX - w / 2, y: k.minY - 3.3 - h, width: w, height: h)
+        b.origin.x = min(max(b.minX, container.minX + 1), container.maxX - 1 - w)
+        b.origin.y = max(b.minY, topLimit)
+        let pad: CGFloat = 10
+        frame = b.insetBy(dx: -pad, dy: -pad)
+        let path = UIBezierPath(roundedRect: CGRect(x: pad, y: pad, width: w, height: h), cornerRadius: 13)
+        shape.frame = bounds
+        highlight.frame = bounds
+        shape.path = path.cgPath
+        shape.shadowPath = path.cgPath
+        shape.fillColor = theme.bubbleColor.cgColor
+        shape.strokeColor = nil
+        shape.lineWidth = 0
+        shape.shadowOpacity = theme.dark ? 0.35 : 0.16
+        shape.shadowRadius = 6
+        shape.shadowOffset = CGSize(width: 0, height: 2)
+        let label = makeLabel(text, font: font)
+        label.adjustsFontSizeToFitWidth = false
+        label.frame = CGRect(x: pad, y: pad + labelOffset, width: w, height: h)
+        options = [text]
+        selectedIndex = nil
+    }
+
     /// The row of alternatives shown after holding a key. Slide to choose; the one under the finger is blue.
     func showOptions(_ opts: [String], key k: CGRect, container: CGRect, topLimit: CGFloat, balloonHeight h: CGFloat,
                      cellWidth: CGFloat, font: UIFont, theme: KeyboardTheme) {

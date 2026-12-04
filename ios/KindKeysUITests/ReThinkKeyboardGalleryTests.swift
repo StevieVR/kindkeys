@@ -56,6 +56,24 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         _ = app.rethink("rethink.banner.title").waitForExistence(timeout: 6)
         sleep(1)
         capture("rethink-\(tag)-warning", app)
+
+        // Keys held down (f in the middle row, q in the top row, delete), to compare the pop-ups and
+        // pressed colours with a screen recording of Apple's keyboard. Typing "h" first turns shift off.
+        app.terminate()
+        app.launchArguments = ["-keyboardGallery", "-holdKeys", "f,q,delete"]
+        app.launch()
+        let box = app.textFields["gallery.default"]
+        if box.waitForExistence(timeout: 10) {
+            box.tap()
+            if !space.waitForExistence(timeout: 4) { report += "switch: \(app.switchToReThinkKeyboard())\n" }
+            tap("rethink.key.h", app)
+            app.buttons["gallery.hide"].tap()
+            sleep(1)
+            box.tap()
+            _ = space.waitForExistence(timeout: 6)
+            sleep(1)
+            capture("rethink-\(tag)-held", app)
+        }
         save(Data(report.utf8), "rethink-\(tag)-keys.txt")
     }
 

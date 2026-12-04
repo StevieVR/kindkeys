@@ -25,6 +25,11 @@ targets:
       - target: KindKeysKeyboard
     entitlements:
       path: KindKeys/KindKeys.entitlements
+      # XcodeGen rewrites this file from these properties, so the App Group must be listed here
+      # (without it the app and keyboard can't share the child's link or settings).
+      properties:
+        com.apple.security.application-groups:
+          - group.com.kindkeys.app
     info:
       path: KindKeys/Info.plist
       properties:
@@ -68,6 +73,11 @@ targets:
       - path: Shared
     entitlements:
       path: KindKeysKeyboard/KindKeysKeyboard.entitlements
+      # XcodeGen rewrites this file from these properties, so the App Group must be listed here
+      # (without it the app and keyboard can't share the child's link or settings).
+      properties:
+        com.apple.security.application-groups:
+          - group.com.kindkeys.app
     info:
       path: KindKeysKeyboard/Info.plist
       properties:

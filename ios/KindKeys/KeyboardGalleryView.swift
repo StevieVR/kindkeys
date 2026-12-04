@@ -52,6 +52,12 @@ struct KeyboardGalleryView: View {
         } else {
             defaults.removeObject(forKey: "debug.height_method")
         }
+        // "-holdKeys f,q,delete": the keyboard shows those keys held down, for screenshots of the pop-ups.
+        if let i = args.firstIndex(of: "-holdKeys"), i + 1 < args.count {
+            defaults.set(args[i + 1], forKey: "debug.hold_keys")
+        } else {
+            defaults.removeObject(forKey: "debug.hold_keys")
+        }
         defaults.synchronize()
     }
 }

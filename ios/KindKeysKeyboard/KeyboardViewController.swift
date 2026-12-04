@@ -130,6 +130,13 @@ final class KeyboardViewController: UIInputViewController {
             break
         }
         debugLog("appeared")
+        #if DEBUG
+        // UI tests: the gallery started with "-holdKeys f,q,delete" shows those keys held down.
+        let held = SharedStore.shared.defaults.string(forKey: "debug.hold_keys") ?? ""
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.keyboardView.holdForTest(held.split(separator: ",").map { "rethink.key.\($0)" })
+        }
+        #endif
     }
 
     override func updateViewConstraints() {

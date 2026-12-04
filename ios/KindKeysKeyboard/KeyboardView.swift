@@ -320,7 +320,15 @@ final class KeyboardView: UIView {
         guard showsCallout(for: kv), let title = kv.title else { return }
         let callout = CalloutView()
         let lower = title == title.lowercased() && (title.first?.isLetter ?? false)
-        // On iOS 26+ there is less room above the top row (iOS adds its own strip above the keyboard).
+        if metrics.modern {
+            // iOS 26+: a bubble above the key (letters about 1.5× their size on the key).
+            callout.showBubble(title, font: .systemFont(ofSize: lower ? 38 : 33), key: kv.key.frame,
+                               container: bounds, topLimit: -frame.minY, theme: theme,
+                               labelOffset: lower ? -3 : -2)
+            addSubview(callout)
+            s.callout = callout
+            return
+        }
         let size = min(lower ? 38 : 34, balloonHeight + 2)
         callout.showKey(title,
                         font: lower ? .systemFont(ofSize: size, weight: .light) : .systemFont(ofSize: size),
@@ -329,6 +337,23 @@ final class KeyboardView: UIView {
         addSubview(callout)
         s.callout = callout
     }
+
+    #if DEBUG
+    private var heldForTest: [TouchState] = []
+
+    /// UI tests: holds these keys down (by accessibility id, e.g. "rethink.key.f") as if a finger were
+    /// on them, so a screenshot shows their pop-ups and pressed colours. An empty list lets go.
+    func holdForTest(_ ids: [String]) {
+        heldForTest.forEach { unpress($0) }
+        heldForTest = ids.compactMap { id in
+            guard let kv = keyViews.first(where: { $0.accessibilityIdentifier == id }) else { return nil }
+            let s = TouchState(CGPoint(x: kv.key.frame.midX, y: kv.key.frame.midY))
+            s.keyView = kv
+            press(s)
+            return s
+        }
+    }
+    #endif
 
     private func unpress(_ s: TouchState) {
         if let kv = s.keyView, !states.values.contains(where: { $0 !== s && $0.keyView === kv && !$0.done }) {

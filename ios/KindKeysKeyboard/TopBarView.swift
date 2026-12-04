@@ -88,6 +88,7 @@ final class TopBarView: UIView {
 
     func apply(slots: [TextAssist.Slot], banner: Banner?, theme: KeyboardTheme) {
         self.slots = slots
+        if banner != nil && banner != self.banner { bannerShownAt = CACurrentMediaTime() }
         self.banner = banner
         self.theme = theme
         let showBanner = banner != nil
@@ -100,7 +101,9 @@ final class TopBarView: UIView {
             let slot = i < slots.count ? slots[i] : nil
             let title = slot.map { $0.isOriginal ? "“\($0.text)”" : $0.text }
             slotButtons[i].setTitle(title, for: .normal)
-            slotButtons[i].setTitleColor(theme.suggestionText, for: .normal)
+            // iOS 26+: the word in the pill is full black or white; the others are grey.
+            let picked = theme.modern && slot?.highlighted == true
+            slotButtons[i].setTitleColor(picked ? theme.textColor : theme.suggestionText, for: .normal)
             slotButtons[i].isEnabled = slot != nil
             slotBackgrounds[i].backgroundColor = slot?.highlighted == true ? theme.suggestionHighlight : .clear
         }
@@ -146,7 +149,13 @@ final class TopBarView: UIView {
         for i in 0..<3 {
             let f = CGRect(x: CGFloat(i) * slotWidth, y: 0, width: slotWidth, height: bounds.height)
             slotButtons[i].frame = f.insetBy(dx: 4, dy: 0)
-            slotBackgrounds[i].frame = f.insetBy(dx: 4, dy: isModernKeyboard ? 1 : 6)
+            if isModernKeyboard {
+                // iOS 26+: a capsule filling the whole slot (measured 133pt of a 134pt slot).
+                slotBackgrounds[i].frame = f.insetBy(dx: 1, dy: 1)
+                slotBackgrounds[i].layer.cornerRadius = slotBackgrounds[i].frame.height / 2
+            } else {
+                slotBackgrounds[i].frame = f.insetBy(dx: 4, dy: 6)
+            }
         }
         for (i, divider) in dividers.enumerated() {
             // iOS 26+: a 1pt line, 24pt tall, centred on the words.
@@ -171,6 +180,11 @@ final class TopBarView: UIView {
     }
 
     @objc private func slotTapped(_ sender: UIButton) { onSuggestion?(sender.tag) }
-    @objc private func hideTapped() { onHide?() }
-    @objc private func deleteTapped() { onDeleteMessage?() }
+    /// The warning can appear under a finger that is still typing (when iOS keeps the keyboard short it
+    /// covers the top rows), so its buttons ignore taps for a moment: a key press must never delete the message.
+    private var bannerShownAt: CFTimeInterval = 0
+    private var bannerSettled: Bool { CACurrentMediaTime() - bannerShownAt > 0.8 }
+
+    @objc private func hideTapped() { if bannerSettled { onHide?() } }
+    @objc private func deleteTapped() { if bannerSettled { onDeleteMessage?() } }
 }

@@ -43,6 +43,11 @@ jobs:
           # Ad-hoc signature only to record the App Group entitlement; sideloading tools re-sign it.
           codesign -f -s - --entitlements KindKeysKeyboard/KindKeysKeyboard.entitlements Payload/KindKeys.app/PlugIns/KindKeysKeyboard.appex
           codesign -f -s - --entitlements KindKeys/KindKeys.entitlements Payload/KindKeys.app
+          # Without the App Group the keyboard can't see the child's link, so the parent is never told.
+          for b in Payload/KindKeys.app Payload/KindKeys.app/PlugIns/KindKeysKeyboard.appex; do
+            codesign -d --entitlements :- "$b" 2>/dev/null | grep -q "group.com.kindkeys.app" \
+              || { echo "::error::$b has no App Group entitlement"; exit 1; }
+          done
           zip -qry KindKeys.ipa Payload
           ls -la KindKeys.ipa
 

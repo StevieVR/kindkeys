@@ -120,17 +120,26 @@ final class KeyView: UIView {
         var text = theme.textColor
         switch style {
         case .character:
-            background = isPressed && !keepsColorWhenPressed ? theme.pressedKeyColor : theme.keyColor
+            // A letter with a pop-up: before iOS 26 the balloon hides it, so it keeps its colour;
+            // since, it turns a paler grey under the bubble. Keys without one darken like delete.
+            if !isPressed { background = theme.keyColor }
+            else if keepsColorWhenPressed { background = theme.modern ? theme.pressedCharacterColor : theme.keyColor }
+            else { background = theme.pressedKeyColor }
         case .system:
             // Before iOS 26 grey keys go white when pressed; since, every key darkens.
             background = isPressed ? (theme.modern ? theme.pressedKeyColor : theme.keyColor) : theme.systemKeyColor
         case .systemActive:
             background = theme.keyColor
         case .primary:
-            background = isPressed ? (theme.modern ? theme.pressedKeyColor : theme.keyColor) : theme.blue
-            text = isPressed ? theme.textColor : .white
+            if theme.modern {
+                background = isPressed ? theme.pressedBlue : theme.blue
+                text = .white
+            } else {
+                background = isPressed ? theme.keyColor : theme.blue
+                text = isPressed ? theme.textColor : .white
+            }
         case .disabled:
-            background = theme.systemKeyColor
+            background = theme.disabledKeyColor
             text = theme.secondaryText
         }
         backgroundColor = background

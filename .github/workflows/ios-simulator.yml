@@ -78,6 +78,10 @@ jobs:
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             > "$OUT/build.log" 2>&1 || { grep -E "error:|failed" "$OUT/build.log" | sort -u | head -100; exit 1; }
           grep -E "warning:" "$OUT/build.log" | grep -v "contentEdgeInsets" | sort -u | head -20 || true
+          # The app and keyboard share the child's link and settings through the App Group.
+          for x in build/Build/Intermediates.noindex/KindKeys.build/Debug-iphonesimulator/*.build/*-Simulated.xcent; do
+            echo "$x:"; plutil -p "$x" || true
+          done
 
       - name: Photograph Apple's keyboard for reference (light and dark)
         if: inputs.reference
@@ -155,7 +159,7 @@ jobs:
             xcrun simctl ui "$UDID" appearance $look
             TEST_RUNNER_RETHINK_REFERENCE_TAG=$look xcodebuild test-without-building -project KindKeys.xcodeproj \
               -scheme KindKeys -destination "id=$UDID" -derivedDataPath build \
-              -only-testing:KindKeysUITests/ReThinkKeyboardGalleryTests \
+              -only-testing:KindKeysUITests/ReThinkKeyboardGalleryTests/testReThinkKeyboardGallery \
               -resultBundlePath "$RUNNER_TEMP/gallery-$look.xcresult" > "$OUT/gallery-$look.log" 2>&1 || true
             grep -E "error:|Test Case.*(passed|failed)" "$OUT/gallery-$look.log" | head -10 || true
           done

@@ -24,10 +24,25 @@ struct KeyboardTheme {
     }
     /// Shift, delete, 123 and return: a darker shade before iOS 26, the same colour as letters since.
     var systemKeyColor: UIColor { modern ? keyColor : pressedKeyColor }
-    /// A key while it is held down (keys without a balloon).
+    /// A key while it is held down (keys without a balloon). iOS 26+ values measured from a screen
+    /// recording of Apple's keyboard (delete held down).
     var pressedKeyColor: UIColor {
-        if dark { return modern ? UIColor(white: 0.42, alpha: 1) : UIColor(white: 0.28, alpha: 1) }
-        return Self.rgb(171, 176, 186)
+        if modern { return dark ? Self.rgb(125, 125, 125) : Self.rgb(189, 190, 195) }
+        return dark ? UIColor(white: 0.28, alpha: 1) : Self.rgb(171, 176, 186)
+    }
+    /// iOS 26+: a letter key under its pop-up bubble turns a lighter grey (dark) or a pale grey (light).
+    var pressedCharacterColor: UIColor {
+        guard modern else { return pressedKeyColor }
+        return dark ? Self.rgb(101, 101, 101) : Self.rgb(223, 224, 228)
+    }
+    /// The iOS 26+ pop-up bubble above a pressed letter.
+    var bubbleColor: UIColor { dark ? Self.rgb(81, 81, 81) : .white }
+    /// The blue return key while held down.
+    var pressedBlue: UIColor { Self.rgb(0, 96, 214) }
+    /// iOS 26+ return key when there is nothing to send or search yet (greyed out).
+    var disabledKeyColor: UIColor {
+        guard modern else { return systemKeyColor }
+        return dark ? Self.rgb(50, 50, 50) : Self.rgb(188, 189, 193)
     }
     /// iOS 26 keys are flat; earlier ones have a 1pt shadow underneath.
     var keyShadow: Bool { !modern }
@@ -46,7 +61,11 @@ struct KeyboardTheme {
         if modern { return dark ? Self.rgb(49, 49, 51) : Self.rgb(211, 212, 217) }
         return dark ? UIColor(white: 1, alpha: 0.18) : UIColor(white: 0, alpha: 0.16)
     }
-    var suggestionHighlight: UIColor { dark ? UIColor(white: 1, alpha: 0.22) : .white }
+    /// The suggestion that return or space will pick: a pill on iOS 26+ (white on light, grey on dark).
+    var suggestionHighlight: UIColor {
+        if modern { return dark ? Self.rgb(102, 102, 102) : .white }
+        return dark ? UIColor(white: 1, alpha: 0.22) : .white
+    }
     var cornerRadius: CGFloat { modern ? 8 : 5 }
     var calloutRadius: CGFloat { modern ? 12 : 9 }
 
