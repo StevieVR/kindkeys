@@ -44,12 +44,7 @@ final class KeyboardViewController: UIInputViewController {
         root.addSubview(topBar)
         root.addSubview(keyboardView) // above the bar, so key balloons can rise over it
 
-        let h = view.heightAnchor.constraint(equalToConstant: totalHeight)
-        h.priority = UILayoutPriority(999)
-        h.isActive = true
-        heightConstraint = h
-        // Let the height constraint decide the keyboard's height rather than iOS's default.
-        inputView?.allowsSelfSizing = true
+        installHeightConstraint()
 
         keyboardView.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         keyboardView.onCharacter = { [weak self] c in self?.insertCharacter(c) }
@@ -90,7 +85,24 @@ final class KeyboardViewController: UIInputViewController {
         updateShift()
         classifyNow()
         refresh()
+        installHeightConstraint()
         keyboardOpened()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // iOS first shows a keyboard taller than it asks for, and only accepts a new height once the
+        // keyboard is on screen, so ask again now.
+        installHeightConstraint()
+    }
+
+    /// A required height constraint on the keyboard's view: the way iOS lets a keyboard choose its height.
+    private func installHeightConstraint() {
+        heightConstraint?.isActive = false
+        let h = view.heightAnchor.constraint(equalToConstant: totalHeight)
+        h.isActive = true
+        heightConstraint = h
+        view.setNeedsLayout()
     }
 
     override func viewWillDisappear(_ animated: Bool) {

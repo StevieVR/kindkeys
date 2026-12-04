@@ -68,6 +68,22 @@ jobs:
             > "$OUT/build.log" 2>&1 || { grep -E "error:|failed" "$OUT/build.log" | sort -u | head -100; exit 1; }
           grep -E "warning:" "$OUT/build.log" | grep -v "contentEdgeInsets" | sort -u | head -20 || true
 
+      - name: Photograph Apple's keyboard for reference (light and dark)
+        working-directory: ios
+        env:
+          TEST_RUNNER_RETHINK_SHOTS: ${{ github.workspace }}/out/screenshots
+        run: |
+          for look in light dark; do
+            xcrun simctl ui "$UDID" appearance $look
+            TEST_RUNNER_RETHINK_REFERENCE_TAG=$look xcodebuild test-without-building -project KindKeys.xcodeproj \
+              -scheme KindKeys -destination "id=$UDID" -derivedDataPath build \
+              -only-testing:KindKeysUITests/AppleKeyboardReferenceTests \
+              -resultBundlePath "$RUNNER_TEMP/reference-$look.xcresult" > "$OUT/reference-$look.log" 2>&1 || true
+            grep -E "error:|Test Case.*(passed|failed)" "$OUT/reference-$look.log" | head -10 || true
+          done
+          xcrun simctl ui "$UDID" appearance light
+          ls -la "$OUT/screenshots/reference" || true
+
       - name: Walk through ReThink on the simulator (recorded)
         working-directory: ios
         env:
@@ -84,7 +100,7 @@ jobs:
           status=0
           xcodebuild test-without-building -project KindKeys.xcodeproj -scheme KindKeys \
             -destination "id=$UDID" -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
-            > "$OUT/test.log" 2>&1 || status=$?
+            -only-testing:KindKeysUITests/ReThinkFlowTests > "$OUT/test.log" 2>&1 || status=$?
           kill -INT $rec; wait $rec || true
           kill $logs || true
           grep -E "Test Case|error:|Couldn't find|XCTAssert|didn't|ReThink frames" "$OUT/test.log" | head -40 || true

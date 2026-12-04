@@ -84,6 +84,11 @@ final class ReThinkFlowTests: XCTestCase {
         print("ReThink frames: q \(key("rethink.key.q", in: app).frame), space \(key("rethink.key.space", in: app).frame), "
               + "globe bar \(app.buttons["Next keyboard"].firstMatch.frame), window \(app.windows.firstMatch.frame)")
         shot("rethink-keyboard", app)
+        tapKeyboardElement("rethink.key.numbers", in: app)
+        shot("rethink-numbers", app)
+        tapKeyboardElement("rethink.key.symbols", in: app)
+        shot("rethink-symbols", app)
+        tapKeyboardElement("rethink.key.letters", in: app)
         type(message, in: app)
         find(banner(in: app), in: app, "the warning above the keyboard", timeout: 8)
         shot("warning-in-app", app)

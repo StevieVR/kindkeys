@@ -123,7 +123,7 @@ final class KeyboardView: UIView {
             let title = m == .letters ? "ABC" : (m == .numbers ? "123" : "#+=")
             kv.configure(title: title, font: systemFont, style: .system, theme: theme)
         case .space:
-            kv.configure(title: "space", font: systemFont, style: .character, theme: theme)
+            kv.configure(title: nil, font: systemFont, style: .character, theme: theme) // blank, as on iOS 26
         case .returnKey:
             let style: KeyStyle = !c.returnEnabled ? .disabled : (c.returnPrimary ? .primary : .system)
             kv.configure(title: c.returnTitle, font: systemFont, style: style, theme: theme)
