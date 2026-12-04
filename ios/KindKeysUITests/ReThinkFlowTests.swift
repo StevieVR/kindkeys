@@ -54,10 +54,21 @@ final class ReThinkFlowTests: XCTestCase {
         // 2. Settings › ReThink › Keyboards: turn on the keyboard and Allow Full Access.
         openSettings.tap()
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20), "Settings didn't open")
-        let keyboardsRow = settings.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == 'Keyboards' OR label BEGINSWITH 'Keyboards,'")).firstMatch
-        find(keyboardsRow, in: settings, "the Keyboards row in ReThink's settings", timeout: 20).tap()
-        turnOn(find(settings.switches["ReThink"], in: settings, "the ReThink keyboard switch"))
+        if row("Keyboards", in: settings).waitForExistence(timeout: 8) {
+            // ReThink's own page in Settings.
+            tapRow("Keyboards", in: settings)
+            turnOn(find(settings.switches["ReThink"], in: settings, "the ReThink keyboard switch"))
+        } else {
+            // Settings opened on its main page: General › Keyboard › Keyboards › Add New Keyboard.
+            find(settings.buttons["com.apple.settings.general"], in: settings, "General in Settings").tap()
+            tapRow("Keyboard", in: settings)
+            tapRow("Keyboards", in: settings)
+            shot("keyboards-list", settings)
+            tapRow("Add New Keyboard", in: settings, prefix: true)
+            tapRow("ReThink", in: settings, prefix: true)
+            sleep(1)
+            tapRow("ReThink", in: settings, prefix: true)
+        }
         turnOn(find(settings.switches["Allow Full Access"], in: settings, "the Allow Full Access switch"))
         let allow = settings.alerts.buttons["Allow"]
         if allow.waitForExistence(timeout: 6) { allow.tap() }
@@ -120,6 +131,28 @@ final class ReThinkFlowTests: XCTestCase {
             XCTFail("Couldn't find \(what)")
         }
         return element
+    }
+
+    /// A Settings row by its title ("Keyboards" also matches "Keyboards, 3").
+    private func row(_ title: String, in host: XCUIApplication, prefix: Bool = false) -> XCUIElement {
+        let predicate = prefix
+            ? NSPredicate(format: "label BEGINSWITH %@", title)
+            : NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title + ",")
+        let buttons = host.buttons.matching(predicate)
+        let cells = host.cells.matching(predicate)
+        let texts = host.staticTexts.matching(predicate)
+        return buttons.count > 0 ? buttons.firstMatch : (cells.count > 0 ? cells.firstMatch : texts.firstMatch)
+    }
+
+    /// Taps a Settings row, scrolling down to it if needed.
+    private func tapRow(_ title: String, in host: XCUIApplication, prefix: Bool = false) {
+        var element = row(title, in: host, prefix: prefix)
+        for _ in 0..<6 {
+            if element.waitForExistence(timeout: 4) && element.isHittable { break }
+            host.swipeUp()
+            element = row(title, in: host, prefix: prefix)
+        }
+        find(element, in: host, "the \(title) row", timeout: 3).tap()
     }
 
     private func turnOn(_ toggle: XCUIElement) {
