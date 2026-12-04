@@ -54,7 +54,7 @@ final class TopBarView: UIView {
             slotBackgrounds[i].isUserInteractionEnabled = false
             slotBackgrounds[i].layer.cornerRadius = 7
             addSubview(slotBackgrounds[i])
-            button.titleLabel?.font = .systemFont(ofSize: 16.5)
+            button.titleLabel?.font = .systemFont(ofSize: isModernKeyboard ? 17 : 16.5)
             button.titleLabel?.lineBreakMode = .byTruncatingMiddle
             button.tag = i
             button.addTarget(self, action: #selector(slotTapped(_:)), for: .touchUpInside)
@@ -100,7 +100,7 @@ final class TopBarView: UIView {
             let slot = i < slots.count ? slots[i] : nil
             let title = slot.map { $0.isOriginal ? "“\($0.text)”" : $0.text }
             slotButtons[i].setTitle(title, for: .normal)
-            slotButtons[i].setTitleColor(theme.textColor, for: .normal)
+            slotButtons[i].setTitleColor(theme.suggestionText, for: .normal)
             slotButtons[i].isEnabled = slot != nil
             slotBackgrounds[i].backgroundColor = slot?.highlighted == true ? theme.suggestionHighlight : .clear
         }
@@ -146,11 +146,13 @@ final class TopBarView: UIView {
         for i in 0..<3 {
             let f = CGRect(x: CGFloat(i) * slotWidth, y: 0, width: slotWidth, height: bounds.height)
             slotButtons[i].frame = f.insetBy(dx: 4, dy: 0)
-            slotBackgrounds[i].frame = f.insetBy(dx: 4, dy: 6)
+            slotBackgrounds[i].frame = f.insetBy(dx: 4, dy: isModernKeyboard ? 1 : 6)
         }
         for (i, divider) in dividers.enumerated() {
-            let h = min(24, bounds.height - 16)
-            divider.frame = CGRect(x: slotWidth * CGFloat(i + 1) - 0.25, y: (bounds.height - h) / 2, width: 0.5, height: h)
+            // iOS 26+: a 1pt line, 24pt tall, centred on the words.
+            let h = isModernKeyboard ? min(24, bounds.height) : min(24, bounds.height - 16)
+            let w: CGFloat = isModernKeyboard ? 1 : 0.5
+            divider.frame = CGRect(x: slotWidth * CGFloat(i + 1) - w / 2, y: (bounds.height - h) / 2, width: w, height: h)
         }
 
         card.frame = CGRect(x: 6, y: 6, width: w - 12, height: bounds.height - 10)

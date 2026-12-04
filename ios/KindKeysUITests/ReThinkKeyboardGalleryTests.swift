@@ -8,9 +8,11 @@ enum GalleryBoxes {
 
 /// ReThink's keyboard on the same boxes Apple's keyboard was photographed on, for side-by-side
 /// comparison. Runs after ReThinkFlowTests has turned the keyboard on. Screenshots go to
-/// TEST_RUNNER_RETHINK_SHOTS/reference, named rethink-<tag>-gallery-<box>.png.
+/// TEST_RUNNER_RETHINK_SHOTS/reference, named like Apple's: rethink-<tag>-1-shift.png …,
+/// rethink-<tag>-gallery-<box>.png.
 final class ReThinkKeyboardGalleryTests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
+    private var report = ""
 
     override func setUp() {
         continueAfterFailure = true
@@ -21,30 +23,115 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-keyboardGallery"]
         app.launch()
-        let space = app.descendants(matching: .any)["rethink.key.space"]
-        for (index, name) in GalleryBoxes.names.enumerated() {
+        let space = app.rethink("rethink.key.space")
+
+        // The four pages, as on Apple's reference shots: shift on, lowercase letters, 123, #+=.
+        let first = app.textFields["gallery.default"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        first.tap()
+        report += "switch: \(app.switchToReThinkKeyboard())\n"
+        XCTAssertTrue(space.waitForExistence(timeout: 6), "ReThink keyboard not showing")
+        sleep(1)
+        capture("rethink-\(tag)-1-shift", app)
+        tap("rethink.key.h", app)
+        capture("rethink-\(tag)-2-letters", app)
+        tap("rethink.key.numbers", app)
+        capture("rethink-\(tag)-3-numbers", app)
+        tap("rethink.key.symbols", app)
+        capture("rethink-\(tag)-4-symbols", app)
+        tap("rethink.key.letters", app)
+        tap("rethink.key.delete", app)
+
+        for name in GalleryBoxes.names {
             let field = app.textFields["gallery.\(name)"]
             guard field.waitForExistence(timeout: 10) else { continue }
             field.tap()
-            if index == 0 {
-                for _ in 0..<6 where !space.waitForExistence(timeout: 4) {
-                    let globe = app.buttons["Next keyboard"]
-                    if globe.exists { globe.tap() }
-                }
-            }
-            XCTAssertTrue(space.waitForExistence(timeout: 6), "ReThink keyboard not showing on \(name)")
+            XCTAssertTrue(space.waitForExistence(timeout: 6) || app.rethink("rethink.key.letters").exists,
+                          "ReThink keyboard not showing on \(name)")
             sleep(1)
-            save(XCUIScreen.main.screenshot().pngRepresentation, "rethink-\(tag)-gallery-\(name).png")
+            capture("rethink-\(tag)-gallery-\(name)", app)
+        }
+        // The warning, on a box that already holds a hurtful message.
+        app.textFields["gallery.warning"].tap()
+        _ = app.rethink("rethink.banner.title").waitForExistence(timeout: 6)
+        sleep(1)
+        capture("rethink-\(tag)-warning", app)
+        save(Data(report.utf8), "rethink-\(tag)-keys.txt")
+    }
+
+    /// One of the keyboard's ways of asking iOS for its height (TEST_RUNNER_RETHINK_HEIGHT_METHOD):
+    /// opens the keyboard, shows the warning (which needs more room), goes back, closes and reopens it,
+    /// and records where the keys ended up each time. Output: heights/method-N-*.png and method-N.txt.
+    func testHeightMethod() throws {
+        let method = env["RETHINK_HEIGHT_METHOD"] ?? "1"
+        let app = XCUIApplication()
+        app.launchArguments = ["-keyboardGallery", "-heightMethod", method]
+        app.launch()
+        report += "method \(method)\n"
+        let plain = app.textFields["gallery.default"]
+        XCTAssertTrue(plain.waitForExistence(timeout: 10))
+        plain.tap()
+        report += "switch: \(app.switchToReThinkKeyboard())\n"
+
+        func record(_ step: String) {
+            sleep(2)
+            var line = "\(step):"
+            for id in ["rethink.keyboard", "rethink.key.q", "rethink.key.space", "rethink.banner.title"] {
+                let e = app.rethink(id)
+                line += " \(id.replacingOccurrences(of: "rethink.", with: "")) " + (e.exists ? "\(e.frame)" : "-")
+            }
+            line += " globe " + (app.buttons["Next keyboard"].exists ? "\(app.buttons["Next keyboard"].firstMatch.frame)" : "-")
+            report += line + "\n"
+            save(XCUIScreen.main.screenshot().pngRepresentation, "method-\(method)-\(step).png", folder: "heights")
+        }
+        record("1-open")
+        app.textFields["gallery.warning"].tap()
+        record("2-warning")
+        plain.tap()
+        record("3-back")
+        app.buttons["gallery.hide"].tap()
+        sleep(1)
+        plain.tap()
+        record("4-reopen")
+        app.textFields["gallery.send"].tap()
+        record("5-other-box")
+        save(Data(report.utf8), "method-\(method).txt", folder: "heights")
+    }
+
+    private func tap(_ id: String, _ app: XCUIApplication) {
+        let e = app.rethink(id)
+        if e.waitForExistence(timeout: 4) {
+            e.tap()
+            sleep(1)
+        } else {
+            report += "!! no \(id)\n"
         }
     }
 
-    private func save(_ data: Data, _ file: String) {
-        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+    /// Screenshot plus every ReThink key's frame (same format as Apple's reference key lists).
+    private func capture(_ name: String, _ app: XCUIApplication) {
+        save(XCUIScreen.main.screenshot().pngRepresentation, "\(name).png")
+        report += "=== \(name)\n"
+        // One snapshot of the whole screen is much quicker than asking for each key.
+        guard let snap = try? app.snapshot() else { return }
+        func walk(_ s: XCUIElementSnapshot) {
+            if s.identifier.hasPrefix("rethink.") {
+                let f = s.frame
+                report += "  '\(s.label)' id='\(s.identifier)' "
+                    + String(format: "x=%.2f y=%.2f w=%.2f h=%.2f\n", f.minX, f.minY, f.width, f.height)
+            }
+            s.children.forEach(walk)
+        }
+        walk(snap)
+    }
+
+    private func save(_ data: Data, _ file: String, folder: String = "reference") {
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: file.hasSuffix(".png") ? "public.png" : "public.plain-text")
         attachment.name = file
         attachment.lifetime = .keepAlways
         add(attachment)
         guard let dir = env["RETHINK_SHOTS"] else { return }
-        let url = URL(fileURLWithPath: dir, isDirectory: true).appendingPathComponent("reference", isDirectory: true)
+        let url = URL(fileURLWithPath: dir, isDirectory: true).appendingPathComponent(folder, isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         try? data.write(to: url.appendingPathComponent(file))
     }

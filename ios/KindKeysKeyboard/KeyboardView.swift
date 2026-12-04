@@ -104,17 +104,21 @@ final class KeyboardView: UIView {
 
     private func style(_ kv: KeyView) {
         guard let c = config else { return }
-        let systemFont = UIFont.systemFont(ofSize: 16)
+        // iOS 26+ sizes, measured on Apple's keyboard: lowercase 25pt, capitals, digits and punctuation
+        // 22pt (sitting a little above the middle), 123 / ABC 19pt.
+        let modern = metrics.modern
+        let systemFont = UIFont.systemFont(ofSize: modern ? 19 : 16)
         switch kv.key.action {
         case .character(let s):
             let isLetter = c.mode == .letters && s.count == 1 && (s.first?.isLetter ?? false)
             let upper = isLetter && c.shift != .off
             let lower = isLetter && !upper
-            let font: UIFont = s.count > 1 ? systemFont
-                : lower ? .systemFont(ofSize: 25, weight: theme.modern ? .regular : .light) : .systemFont(ofSize: 23)
+            let font: UIFont = s.count > 1 ? (modern ? .systemFont(ofSize: 17) : systemFont)
+                : lower ? .systemFont(ofSize: 25, weight: modern ? .regular : .light)
+                : .systemFont(ofSize: modern ? 22 : 23)
             kv.keepsColorWhenPressed = showsCallout(for: kv)
             kv.configure(title: upper ? s.uppercased() : s, font: font, style: .character, theme: theme,
-                         labelOffset: lower ? -1.5 : 0)
+                         labelOffset: lower ? (modern ? -2 : -1.5) : (modern && s.count == 1 ? -1.3 : 0))
         case .shift:
             let symbol = c.shift == .locked ? "capslock.fill" : (c.shift == .on ? "shift.fill" : "shift")
             kv.configure(symbol: symbol, font: systemFont, style: c.shift == .off ? .system : .systemActive, theme: theme)
@@ -122,7 +126,7 @@ final class KeyboardView: UIView {
             kv.configure(symbol: "delete.left", pressedSymbol: "delete.left.fill", font: systemFont, style: .system, theme: theme)
         case .mode(let m):
             let title = m == .letters ? "ABC" : (m == .numbers ? "123" : "#+=")
-            kv.configure(title: title, font: systemFont, style: .system, theme: theme)
+            kv.configure(title: title, font: systemFont, style: .system, theme: theme, labelOffset: modern ? -0.8 : 0)
         case .space:
             kv.configure(title: nil, font: systemFont, style: .character, theme: theme) // blank, as on iOS 26
         case .returnKey:
@@ -316,8 +320,10 @@ final class KeyboardView: UIView {
         guard showsCallout(for: kv), let title = kv.title else { return }
         let callout = CalloutView()
         let lower = title == title.lowercased() && (title.first?.isLetter ?? false)
+        // On iOS 26+ there is less room above the top row (iOS adds its own strip above the keyboard).
+        let size = min(lower ? 38 : 34, balloonHeight + 2)
         callout.showKey(title,
-                        font: lower ? .systemFont(ofSize: 38, weight: .light) : .systemFont(ofSize: 34),
+                        font: lower ? .systemFont(ofSize: size, weight: .light) : .systemFont(ofSize: size),
                         key: kv.key.frame, container: bounds, balloonHeight: balloonHeight,
                         theme: theme, labelOffset: lower ? -2 : 0)
         addSubview(callout)
@@ -334,7 +340,7 @@ final class KeyboardView: UIView {
 
     /// Balloons are the same height on every row: as tall as fits above the top row.
     private var balloonHeight: CGFloat {
-        min(52, metrics.verticalGap / 2 + metrics.topBarHeight - CalloutView.neck - 1)
+        min(52, metrics.firstRowTop + metrics.topBarHeight - CalloutView.neck - 1)
     }
 
     private func scheduleAccents(_ s: TouchState, for c: String) {

@@ -5,6 +5,11 @@ name: iPhone simulator test
 # and uploads screenshots, a video and the alerts the server received.
 on:
   workflow_dispatch:
+    inputs:
+      reference:
+        description: Photograph Apple's own keyboard again (light and dark)
+        type: boolean
+        default: false
 
 jobs:
   simulator:
@@ -59,6 +64,9 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
           xcrun simctl spawn "$udid" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
+          # The keyboard's own log lines (heights, appearing) for the whole run.
+          nohup xcrun simctl spawn "$udid" log stream --style compact \
+            --predicate 'process == "KindKeysKeyboard" AND eventMessage CONTAINS "ReThink"' > "$OUT/keyboard.log" 2>&1 &
 
       - name: Build the app, keyboard and UI test
         working-directory: ios
@@ -72,6 +80,7 @@ jobs:
           grep -E "warning:" "$OUT/build.log" | grep -v "contentEdgeInsets" | sort -u | head -20 || true
 
       - name: Photograph Apple's keyboard for reference (light and dark)
+        if: inputs.reference
         working-directory: ios
         env:
           TEST_RUNNER_RETHINK_SHOTS: ${{ github.workspace }}/out/screenshots
@@ -94,9 +103,6 @@ jobs:
           TEST_RUNNER_RETHINK_SHOTS: ${{ github.workspace }}/out/screenshots
         run: |
           export TEST_RUNNER_RETHINK_CODE="$PAIRING_CODE"
-          xcrun simctl spawn "$UDID" log stream --style compact \
-            --predicate 'process == "KindKeysKeyboard" AND eventMessage CONTAINS "ReThink"' > "$OUT/keyboard.log" 2>&1 &
-          logs=$!
           xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone.mp4" &
           rec=$!
           sleep 2
@@ -105,9 +111,8 @@ jobs:
             -destination "id=$UDID" -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
             -only-testing:KindKeysUITests/ReThinkFlowTests > "$OUT/test.log" 2>&1 || status=$?
           kill -INT $rec; wait $rec || true
-          kill $logs || true
-          grep -E "Test Case|error:|Couldn't find|XCTAssert|didn't|ReThink frames" "$OUT/test.log" | head -40 || true
-          grep "ReThink keyboard" "$OUT/keyboard.log" | cut -c1-400 | head -10 || true
+          grep -E "Test Case|error:|Couldn't find|XCTAssert|didn't|ReThink frames|Switching to ReThink" "$OUT/test.log" | head -40 || true
+          grep "ReThink keyboard" "$OUT/keyboard.log" | cut -c1-300 | tail -20 || true
           if [ $status -ne 0 ]; then
             sed -n '/==== UI tree/,/==== end of UI tree/p' "$OUT/test.log" | head -400
           fi
@@ -116,6 +121,29 @@ jobs:
             --output-path "$OUT/attachments" > /dev/null 2>&1 || true
           exit $status
 
+      - name: Try each way of asking iOS for the keyboard's height
+        if: always()
+        working-directory: ios
+        env:
+          TEST_RUNNER_RETHINK_SHOTS: ${{ github.workspace }}/out/screenshots
+        run: |
+          for method in 1 2 3 4 5 6; do
+            # A fresh keyboard process each time, so each method starts from scratch.
+            pkill -9 -x KindKeysKeyboard || true
+            echo "--- method $method" >> "$OUT/keyboard.log"
+            TEST_RUNNER_RETHINK_HEIGHT_METHOD=$method xcodebuild test-without-building -project KindKeys.xcodeproj \
+              -scheme KindKeys -destination "id=$UDID" -derivedDataPath build \
+              -only-testing:KindKeysUITests/ReThinkKeyboardGalleryTests/testHeightMethod \
+              -resultBundlePath "$RUNNER_TEMP/height-$method.xcresult" > "$OUT/height-$method.log" 2>&1 || true
+            cat "$OUT/screenshots/heights/method-$method.txt" 2>/dev/null || grep -E "error:|failed" "$OUT/height-$method.log" | head -5
+          done
+          {
+            echo "### Keyboard heights"
+            echo '```'
+            cat "$OUT"/screenshots/heights/method-*.txt 2>/dev/null
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Photograph ReThink's keyboard on the same boxes (light and dark)
         if: always()
         working-directory: ios
@@ -123,6 +151,7 @@ jobs:
           TEST_RUNNER_RETHINK_SHOTS: ${{ github.workspace }}/out/screenshots
         run: |
           for look in light dark; do
+            pkill -9 -x KindKeysKeyboard || true
             xcrun simctl ui "$UDID" appearance $look
             TEST_RUNNER_RETHINK_REFERENCE_TAG=$look xcodebuild test-without-building -project KindKeys.xcodeproj \
               -scheme KindKeys -destination "id=$UDID" -derivedDataPath build \
@@ -143,6 +172,13 @@ jobs:
             cat "$OUT/alerts.json"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep any keyboard crash reports
+        if: always()
+        run: |
+          mkdir -p "$OUT/crashes"
+          find ~/Library/Logs/DiagnosticReports -iname "*KindKeys*" -newer "$OUT/build.log" -exec cp {} "$OUT/crashes/" \; 2>/dev/null || true
+          ls "$OUT/crashes"
 
       - uses: actions/upload-artifact@v4
         if: always()

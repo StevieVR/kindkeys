@@ -1,34 +1,53 @@
 import UIKit
 
-/// Colours of the iPhone system keyboard (light and dark).
+/// iOS 26 and later draw the keyboard differently (flat keys, all one colour, symbols on the return key).
+let isModernKeyboard = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
+
+/// Colours of the iPhone system keyboard (light and dark). The iOS 26+ values were measured from
+/// screenshots of Apple's keyboard on the iOS 27 simulator.
 struct KeyboardTheme {
     let dark: Bool
-    /// iOS 26 and later draw rounder keys.
     let modern: Bool
 
     init(dark: Bool) {
         self.dark = dark
-        self.modern = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
+        self.modern = isModernKeyboard
     }
 
-    var keyColor: UIColor { dark ? UIColor(white: 0.42, alpha: 1) : .white }
+    private static func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> UIColor {
+        UIColor(red: r / 255, green: g / 255, blue: b / 255, alpha: 1)
+    }
+
+    var keyColor: UIColor {
+        guard dark else { return .white }
+        return modern ? Self.rgb(68, 68, 68) : UIColor(white: 0.42, alpha: 1)
+    }
     /// Shift, delete, 123 and return: a darker shade before iOS 26, the same colour as letters since.
     var systemKeyColor: UIColor { modern ? keyColor : pressedKeyColor }
     /// A key while it is held down (keys without a balloon).
     var pressedKeyColor: UIColor {
-        dark ? UIColor(white: 0.28, alpha: 1) : UIColor(red: 171 / 255, green: 176 / 255, blue: 186 / 255, alpha: 1)
+        if dark { return modern ? UIColor(white: 0.42, alpha: 1) : UIColor(white: 0.28, alpha: 1) }
+        return Self.rgb(171, 176, 186)
     }
     /// iOS 26 keys are flat; earlier ones have a 1pt shadow underneath.
     var keyShadow: Bool { !modern }
     var shadowColor: UIColor {
-        dark ? UIColor(white: 0, alpha: 0.45) : UIColor(red: 137 / 255, green: 138 / 255, blue: 141 / 255, alpha: 1)
+        dark ? UIColor(white: 0, alpha: 0.45) : Self.rgb(137, 138, 141)
     }
     var textColor: UIColor { dark ? .white : .black }
     var secondaryText: UIColor { dark ? UIColor(white: 1, alpha: 0.55) : UIColor(white: 0, alpha: 0.45) }
-    var blue: UIColor { UIColor(red: 0, green: 122 / 255, blue: 1, alpha: 1) }
-    var divider: UIColor { dark ? UIColor(white: 1, alpha: 0.18) : UIColor(white: 0, alpha: 0.16) }
+    /// The words in the suggestion bar (grey on iOS 26+, as on Apple's keyboard).
+    var suggestionText: UIColor {
+        guard modern else { return textColor }
+        return dark ? Self.rgb(166, 166, 166) : Self.rgb(74, 74, 76)
+    }
+    var blue: UIColor { Self.rgb(0, 122, 255) }
+    var divider: UIColor {
+        if modern { return dark ? Self.rgb(49, 49, 51) : Self.rgb(211, 212, 217) }
+        return dark ? UIColor(white: 1, alpha: 0.18) : UIColor(white: 0, alpha: 0.16)
+    }
     var suggestionHighlight: UIColor { dark ? UIColor(white: 1, alpha: 0.22) : .white }
-    var cornerRadius: CGFloat { modern ? 8.5 : 5 }
+    var cornerRadius: CGFloat { modern ? 8 : 5 }
     var calloutRadius: CGFloat { modern ? 12 : 9 }
 
     // KindKeys warning colours (same as the Android app and dashboard)
@@ -39,25 +58,37 @@ struct KeyboardTheme {
 }
 
 /// Key sizes and spacing of the iPhone system keyboard.
+///
+/// iOS 26+ portrait, measured on Apple's keyboard (iPhone 17, 402pt wide): keys 6.5pt from the edges with
+/// 6pt between them (so letters are 33.5pt wide), 43pt tall on a 54pt row, the first row 8pt below the
+/// top of the keys area. Shift and delete are a letter pitch + 6 wide; 123 and return 2.5 pitches − 6.
 struct KeyboardMetrics {
     let width: CGFloat
     let landscape: Bool
+    let modern: Bool
 
     init(width: CGFloat) {
         self.width = width
         self.landscape = width > 500
+        self.modern = isModernKeyboard && width <= 500
     }
 
     var rowHeight: CGFloat { landscape ? 40 : 54 }
-    var verticalGap: CGFloat { landscape ? 6 : 12 }
+    var verticalGap: CGFloat { landscape ? 6 : (modern ? 11 : 12) }
     var keyHeight: CGFloat { rowHeight - verticalGap }
-    var sideInset: CGFloat { 3 }
+    /// Top of the first row of keys inside the keys area.
+    var firstRowTop: CGFloat { modern ? 8 : verticalGap / 2 }
+    var sideInset: CGFloat { modern ? 6.5 : 3 }
     var gap: CGFloat { landscape ? 5 : 6 }
-    var letterWidth: CGFloat { (width - 2 * sideInset - 9 * gap) / 10 }
-    var systemWidth: CGFloat { (letterWidth * 1.29).rounded() }
-    var returnWidth: CGFloat { (letterWidth * 2.65).rounded() }
-    var topBarHeight: CGFloat { landscape ? 36 : 45 }
-    var keysHeight: CGFloat { rowHeight * 4 }
+    /// Distance from one letter key to the next.
+    var pitch: CGFloat { (width - 2 * sideInset + gap) / 10 }
+    var letterWidth: CGFloat { pitch - gap }
+    var systemWidth: CGFloat { modern ? pitch + gap : (letterWidth * 1.29).rounded() }
+    var returnWidth: CGFloat { modern ? 2.5 * pitch - gap : (letterWidth * 2.65).rounded() }
+    /// The suggestion bar. On iOS 26+ iOS adds its own strip above the keyboard, so ours is short.
+    var topBarHeight: CGFloat { landscape ? 36 : (modern ? 26 : 45) }
+    /// The keys area: on iOS 26+ the last row ends at the bottom, right above iOS's globe and mic bar.
+    var keysHeight: CGFloat { modern ? firstRowTop + 3 * rowHeight + keyHeight : rowHeight * 4 }
     var showsCallouts: Bool { !landscape }
 }
 

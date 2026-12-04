@@ -139,7 +139,8 @@ final class KeyView: UIView {
         label.textColor = text
         icon.tintColor = text
         if let name = (isPressed ? pressedSymbolName : nil) ?? symbolName {
-            let config = UIImage.SymbolConfiguration(pointSize: 20, weight: theme.modern ? .regular : .light)
+            // iOS 26+: shift, delete and the return symbols measure as 19pt regular.
+            let config = UIImage.SymbolConfiguration(pointSize: theme.modern ? 19 : 20, weight: theme.modern ? .regular : .light)
             icon.image = UIImage(systemName: name, withConfiguration: config)
         } else {
             icon.image = nil

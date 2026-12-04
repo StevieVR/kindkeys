@@ -16,17 +16,43 @@ struct KeyboardGalleryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Keyboard gallery").font(.headline)
+            HStack {
+                Text("Keyboard gallery").font(.headline)
+                Spacer()
+                Button("Hide keyboard") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+                .accessibilityIdentifier("gallery.hide")
+            }
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 ForEach(Self.boxes, id: \.name) { box in
                     GalleryField(name: box.name, keyboard: box.keyboard, returnKey: box.returnKey)
                         .frame(height: 34)
                 }
             }
+            // Already holds a hurtful message, so the keyboard shows its warning as soon as it opens here.
+            GalleryField(name: "warning", keyboard: .default, returnKey: .send, text: Self.hurtful)
+                .frame(height: 34)
             Spacer()
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
+        .onAppear(perform: Self.passHeightMethod)
+    }
+
+    static let hurtful = "nobody likes you just go away"
+
+    /// UI tests start this screen with "-heightMethod N" to try one of the keyboard's ways of asking iOS
+    /// for its height (debug builds of the keyboard read it from the App Group).
+    static func passHeightMethod() {
+        let args = ProcessInfo.processInfo.arguments
+        let defaults = SharedStore.shared.defaults
+        if let i = args.firstIndex(of: "-heightMethod"), i + 1 < args.count, let n = Int(args[i + 1]) {
+            defaults.set(n, forKey: "debug.height_method")
+        } else {
+            defaults.removeObject(forKey: "debug.height_method")
+        }
+        defaults.synchronize()
     }
 }
 
@@ -34,10 +60,12 @@ private struct GalleryField: UIViewRepresentable {
     let name: String
     let keyboard: UIKeyboardType
     let returnKey: UIReturnKeyType
+    var text: String? = nil
 
     func makeUIView(context: Context) -> UITextField {
         let field = UITextField()
         field.placeholder = name
+        field.text = text
         field.accessibilityIdentifier = "gallery.\(name)"
         field.keyboardType = keyboard
         field.returnKeyType = returnKey

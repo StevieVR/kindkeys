@@ -196,14 +196,9 @@ final class ReThinkFlowTests: XCTestCase {
 
     /// Switches to the ReThink keyboard with the globe key if another keyboard is showing.
     private func useReThinkKeyboard(in host: XCUIApplication) {
-        let letter = key("rethink.key.q", in: host)
-        for _ in 0..<6 {
-            if letter.waitForExistence(timeout: 4) { return }
-            dismissKeyboardTips(host)
-            let globe = host.buttons["Next keyboard"]
-            if globe.exists { globe.tap() }
-        }
-        _ = find(letter, in: host, "the ReThink keyboard", timeout: 2)
+        let log = host.switchToReThinkKeyboard()
+        print("Switching to ReThink: \(log)")
+        _ = find(key("rethink.key.q", in: host), in: host, "the ReThink keyboard (\(log))", timeout: 2)
     }
 
     private func type(_ text: String, in host: XCUIApplication) {

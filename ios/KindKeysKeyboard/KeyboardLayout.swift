@@ -81,7 +81,7 @@ enum KeyboardLayout {
         case .numbers: rows = numbers
         case .symbols: rows = symbols
         }
-        func top(_ row: Int) -> CGFloat { CGFloat(row) * m.rowHeight + m.verticalGap / 2 }
+        func top(_ row: Int) -> CGFloat { m.firstRowTop + CGFloat(row) * m.rowHeight }
         func centered(_ chars: [String], row: Int, width: CGFloat) -> [Key] {
             let total = CGFloat(chars.count) * width + CGFloat(chars.count - 1) * m.gap
             var x = (m.width - total) / 2
@@ -117,6 +117,10 @@ enum KeyboardLayout {
             keys.append(Key(action: a, frame: CGRect(x: x, y: top(3), width: w, height: m.keyHeight)))
             x += w + m.gap
         }
+        if m.modern {
+            keys += modernBottomRow(mode: mode, metrics: m, y: top(3), showGlobe: showGlobe, bottom: bottom)
+            return keys
+        }
         add(.mode(mode == .letters ? .numbers : .letters), m.systemWidth)
         if showGlobe { add(.globe, m.systemWidth) }
         add(.emoji, m.systemWidth)
@@ -142,6 +146,65 @@ enum KeyboardLayout {
             add(.character(".com"), returnX - m.gap - x)
         }
         add(.returnKey, m.returnWidth)
+        return keys
+    }
+
+    /// The bottom row of Apple's iOS 26+ keyboard: 123 · space · return, all on one grid. Emoji and the
+    /// globe live in iOS's own bar under the keyboard. Measured on iOS 27 for each keyboard type:
+    /// 123 and return are 2.5 letter pitches − 6 wide; email splits the right half of the space bar into
+    /// @ and .; URL turns the space bar into . / .com; web search adds a . key and a narrower return;
+    /// Twitter puts @ and # where return would be.
+    private static func modernBottomRow(mode: KeyboardMode, metrics m: KeyboardMetrics, y: CGFloat,
+                                        showGlobe: Bool, bottom: BottomRow) -> [Key] {
+        let p = m.pitch, g = m.gap
+        let left = m.sideInset, right = m.width - m.sideInset
+        func key(_ a: KeyAction, _ x0: CGFloat, _ x1: CGFloat) -> Key {
+            Key(action: a, frame: CGRect(x: x0, y: y, width: x1 - x0, height: m.keyHeight))
+        }
+        /// n keys filling x0...x1 with the usual gaps.
+        func split(_ actions: [KeyAction], _ x0: CGFloat, _ x1: CGFloat) -> [Key] {
+            let w = (x1 - x0 - CGFloat(actions.count - 1) * g) / CGFloat(actions.count)
+            return actions.enumerated().map { i, a in
+                let start = x0 + CGFloat(i) * (w + g)
+                return key(a, start, start + w)
+            }
+        }
+
+        var keys = [Key]()
+        let modeKey = KeyAction.mode(mode == .letters ? .numbers : .letters)
+        var spaceStart = left + 2.5 * p
+        if showGlobe {
+            // Phones with a Home button: iOS draws no globe bar, so the keyboard has its own globe key.
+            keys.append(key(modeKey, left, left + m.systemWidth))
+            keys.append(key(.globe, left + m.systemWidth + g, left + 2 * m.systemWidth + g))
+            spaceStart = left + 2 * (m.systemWidth + g)
+        } else {
+            keys.append(key(modeKey, left, left + 2.5 * p - g))
+        }
+        let spaceEnd = right - 2.5 * p      // where the return key's slot begins, less the gap
+        let returnStart = spaceEnd + g
+
+        switch bottom {
+        case .standard:
+            keys.append(key(.space, spaceStart, spaceEnd))
+            keys.append(key(.returnKey, returnStart, right))
+        case .email:
+            let atStart = max(spaceStart + 2.5 * p, left + 5 * p)
+            keys.append(key(.space, spaceStart, atStart - g))
+            keys += split([.character("@"), .character(".")], atStart, spaceEnd)
+            keys.append(key(.returnKey, returnStart, right))
+        case .url:
+            keys += split([.character("."), .character("/"), .character(".com")], spaceStart, spaceEnd)
+            keys.append(key(.returnKey, returnStart, right))
+        case .webSearch:
+            let dot = left + 7.25 * p
+            keys.append(key(.space, spaceStart, dot - g))
+            keys.append(key(.character("."), dot, dot + m.letterWidth))
+            keys.append(key(.returnKey, dot + p, right))
+        case .twitter:
+            keys.append(key(.space, spaceStart, spaceEnd))
+            keys += split([.character("@"), .character("#")], returnStart, right)
+        }
         return keys
     }
 }

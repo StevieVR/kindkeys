@@ -43,8 +43,16 @@ final class KeyboardViewController: UIInputViewController {
         view.addSubview(root)
         root.addSubview(topBar)
         root.addSubview(keyboardView) // above the bar, so key balloons can rise over it
+        view.accessibilityIdentifier = "rethink.keyboard"
 
-        applyHeight()
+        readHeightMethod()
+        debugLog("loaded")
+        switch heightMethod {
+        case .requiredOnLoad: installHeight(.required)
+        case .highOnLoad: installHeight(.defaultHigh)
+        case .reassert: installHeight(UILayoutPriority(999))
+        default: break
+        }
 
         keyboardView.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         keyboardView.onCharacter = { [weak self] c in self?.insertCharacter(c) }
@@ -85,54 +93,109 @@ final class KeyboardViewController: UIInputViewController {
         updateShift()
         classifyNow()
         refresh()
-        applyHeight()
+        readHeightMethod()
+        switch heightMethod {
+        case .onceOnAppear:
+            if heightConstraint == nil && view.frame.height > 0 { installHeight(UILayoutPriority(999)) }
+        case .requiredEachAppear:
+            // Replace any height constraint with a fresh one each time the keyboard comes up.
+            view.constraints.filter { $0.firstAttribute == .height && $0.firstItem === view }
+                .forEach { view.removeConstraint($0) }
+            heightConstraint = nil
+            installHeight(.required)
+        default:
+            break
+        }
+        debugLog("appearing")
         keyboardOpened()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // iOS 26 first shows a custom keyboard taller than it asks for and only takes a new height once
-        // the keyboard is on screen, so ask again now.
-        applyHeight()
-        view.setNeedsUpdateConstraints()
-        if abs(view.bounds.height - totalHeight) > 1, let h = heightConstraint {
-            // Still the wrong height: change the constraint now that we're on screen, then put it back.
-            h.constant = totalHeight + 1
-            view.layoutIfNeeded()
-            DispatchQueue.main.async { [weak self] in self?.applyHeight() }
+        switch heightMethod {
+        case .onceOnAppear:
+            if heightConstraint == nil { installHeight(UILayoutPriority(999)) }
+        case .requiredAfterAppear:
+            // Apple: a keyboard can only change its height after its view has first been drawn.
+            if heightConstraint == nil { installHeight(.required) }
+        case .reassert:
+            updateHeight()
+            view.setNeedsUpdateConstraints()
+            if abs(view.bounds.height - totalHeight) > 1, let h = heightConstraint {
+                h.constant = totalHeight + 1
+                view.layoutIfNeeded()
+                DispatchQueue.main.async { [weak self] in self?.updateHeight() }
+            }
+        default:
+            break
         }
-        #if DEBUG
-        NSLog("ReThink keyboard: appeared, height %.1f, wanted %.1f", view.bounds.height, totalHeight)
-        #endif
+        debugLog("appeared")
     }
 
     override func updateViewConstraints() {
-        applyHeight()
+        if heightMethod == .reassert { updateHeight() }
         super.updateViewConstraints()
     }
 
-    /// The keyboard's height: one constraint on its view at priority 999. Not required, because iOS adds
-    /// its own required height while it settles the keyboard, and a clash makes iOS keep its own.
-    private func applyHeight() {
-        let h: NSLayoutConstraint
-        if let existing = heightConstraint {
-            h = existing
-        } else {
-            h = view.heightAnchor.constraint(equalToConstant: totalHeight)
-            h.priority = UILayoutPriority(999)
-            h.identifier = "rethink-keyboard-height"
-            heightConstraint = h
+    // MARK: - Height
+
+    /// How the keyboard asks iOS for its height. iOS 26 and 27 don't always take a custom keyboard's
+    /// height, so test builds can try each way (the simulator workflow sets it through the App Group).
+    enum HeightMethod: Int {
+        /// One constraint at priority 999, made when the keyboard first comes up; later only its constant changes.
+        case onceOnAppear = 1
+        /// One required constraint made when the view loads.
+        case requiredOnLoad = 2
+        /// A fresh required constraint every time the keyboard comes up.
+        case requiredEachAppear = 3
+        /// One constraint at default-high priority made when the view loads.
+        case highOnLoad = 4
+        /// Priority 999 made on load, re-applied in updateViewConstraints and nudged once on screen.
+        case reassert = 5
+        /// One required constraint made once the keyboard is on screen.
+        case requiredAfterAppear = 6
+    }
+
+    private var heightMethod = HeightMethod.onceOnAppear
+
+    private func readHeightMethod() {
+        #if DEBUG
+        let raw = SharedStore.shared.defaults.integer(forKey: "debug.height_method")
+        let method = HeightMethod(rawValue: raw) ?? .onceOnAppear
+        if method != heightMethod {
+            heightConstraint?.isActive = false
+            heightConstraint = nil
+            heightMethod = method
         }
-        var changed = false
+        #endif
+    }
+
+    private func installHeight(_ priority: UILayoutPriority) {
+        heightConstraint?.isActive = false
+        let h = view.heightAnchor.constraint(equalToConstant: totalHeight)
+        h.priority = priority
+        h.identifier = "rethink-keyboard-height"
+        h.isActive = true
+        heightConstraint = h
+        view.setNeedsLayout()
+    }
+
+    /// Asks for the height the keyboard needs now (taller while a warning shows).
+    private func updateHeight() {
+        guard let h = heightConstraint else { return }
         if h.constant != totalHeight {
             h.constant = totalHeight
-            changed = true
+            view.setNeedsLayout()
         }
-        if !h.isActive {
-            h.isActive = true
-            changed = true
-        }
-        if changed { view.setNeedsLayout() }
+        if !h.isActive { h.isActive = true }
+    }
+
+    private func debugLog(_ event: String) {
+        #if DEBUG
+        NSLog("ReThink keyboard: %@, method %ld, height %.1f, wanted %.1f, constraint %@",
+              event, heightMethod.rawValue, view.bounds.height, totalHeight,
+              heightConstraint.map { "\($0.constant)@\($0.priority.rawValue)\($0.isActive ? "" : " (off)")" } ?? "none")
+        #endif
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -471,19 +534,38 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// The return key's name, its symbol (iOS 26 draws symbols, not words) and whether it is blue.
+    /// iOS 26+ values as on Apple's keyboard (iOS 27): blue for send, go, search, done, join, route and
+    /// emergency call; grey-key colour for return, next and continue.
     private var returnKey: (title: String, symbol: String?, primary: Bool) {
-        let modern = KeyboardTheme(dark: false).modern
+        guard isModernKeyboard else {
+            switch proxy.returnKeyType ?? .default {
+            case .go: return ("go", nil, true)
+            case .google, .yahoo, .search: return ("search", nil, true)
+            case .join: return ("join", nil, true)
+            case .next: return ("next", nil, false)
+            case .route: return ("route", nil, true)
+            case .send: return ("send", nil, true)
+            case .done: return ("done", nil, true)
+            case .emergencyCall: return ("emergency call", nil, true)
+            case .continue: return ("continue", nil, true)
+            default: return ("return", nil, false)
+            }
+        }
+        let iOS27 = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
         switch proxy.returnKeyType ?? .default {
-        case .go: return ("go", modern ? "arrow.right" : nil, true)
-        case .google, .yahoo, .search: return ("search", modern ? "magnifyingglass" : nil, true)
-        case .join: return ("join", nil, true)
-        case .next: return ("next", modern ? "arrow.right" : nil, modern)
-        case .route: return ("route", nil, true)
-        case .send: return ("send", modern ? "arrow.up" : nil, true)
-        case .done: return ("done", modern ? "checkmark" : nil, true)
-        case .emergencyCall: return ("emergency call", nil, true)
-        case .continue: return ("continue", nil, true)
-        default: return ("return", modern ? "return.left" : nil, modern)
+        case .go: return ("go", "arrow.right", true)
+        case .google, .yahoo, .search:
+            // iOS 26 draws a magnifying glass; iOS 27's web search keyboard an arrow.
+            let arrow = iOS27 && proxy.keyboardType == .webSearch
+            return ("search", arrow ? "arrow.right" : "magnifyingglass", true)
+        case .join: return ("join", "arrow.right", true)
+        case .next: return ("next", "chevron.right", false)
+        case .route: return ("route", "arrow.right", true)
+        case .send: return ("send", "arrow.up", true)
+        case .done: return ("done", "checkmark", true)
+        case .emergencyCall: return ("emergency call", "phone", true)
+        case .continue: return ("continue", "chevron.right", false)
+        default: return ("return", "return.left", false)
         }
     }
 
@@ -541,7 +623,7 @@ final class KeyboardViewController: UIInputViewController {
         topBar.apply(slots: suggestions.slots, banner: banner, theme: theme)
         refreshKeys()
         emojiPanel?.apply(theme: theme)
-        applyHeight()
+        updateHeight()
         view.setNeedsLayout()
     }
 
@@ -558,22 +640,30 @@ final class KeyboardViewController: UIInputViewController {
         let m = metrics
         let top = topHeight
         root.frame = view.bounds
-        // If iOS makes the keyboard taller than asked, the keys stay at the bottom, next to the globe bar.
-        let y = max(0, view.bounds.height - totalHeight)
+        // The keys always sit at the bottom, right above iOS's globe bar, whatever height iOS gives us.
+        // The strip above them gets what's left; if iOS won't make room for a warning, the warning covers
+        // the top of the keys instead of pushing keys off the bottom.
+        let lower = showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight
+        let keysY = view.bounds.height - lower
+        let barHeight = banner != nil ? min(top, view.bounds.height) : min(top, max(0, keysY))
+        let barY = max(0, keysY - barHeight)
         topBar.isHidden = top == 0
-        topBar.frame = CGRect(x: 0, y: y, width: m.width, height: top)
+        topBar.frame = CGRect(x: 0, y: barY, width: m.width, height: barHeight)
+        if barY + barHeight > keysY + 0.5 {
+            root.bringSubviewToFront(topBar)
+        } else {
+            root.bringSubviewToFront(keyboardView)
+        }
         keyboardView.isHidden = showingEmoji
-        keyboardView.frame = CGRect(x: 0, y: y + top, width: m.width, height: m.keysHeight)
+        keyboardView.frame = CGRect(x: 0, y: view.bounds.height - m.keysHeight, width: m.width, height: m.keysHeight)
         if let panel = emojiPanel {
             panel.isHidden = !showingEmoji
-            panel.frame = CGRect(x: 0, y: y + top, width: m.width, height: m.topBarHeight + m.keysHeight)
+            panel.frame = CGRect(x: 0, y: keysY, width: m.width, height: lower)
         }
         #if DEBUG
         if view.bounds.height != loggedHeight {
             loggedHeight = view.bounds.height
-            NSLog("ReThink keyboard: height %.1f, wanted %.1f, width %.1f, constraints %@",
-                  view.bounds.height, totalHeight, view.bounds.width,
-                  view.constraintsAffectingLayout(for: .vertical).map(\.description).joined(separator: " | "))
+            debugLog("laid out")
         }
         #endif
     }
