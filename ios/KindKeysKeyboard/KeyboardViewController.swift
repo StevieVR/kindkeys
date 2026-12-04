@@ -28,6 +28,8 @@ final class KeyboardViewController: UIInputViewController {
     private var autoSpace = false
 
     private var lastText = ""
+    /// The text box lastText came from. Moving to another, empty box is not sending the message.
+    private var lastDocument: UUID?
     private var verdict = Verdict.ok
     private var dismissedLevel: Level?
     private var confirmingSend = false
@@ -86,6 +88,7 @@ final class KeyboardViewController: UIInputViewController {
         mode = initialMode
         showingEmoji = false
         lastText = currentText
+        lastDocument = proxy.documentIdentifier
         reportedText = nil
         confirmingSend = false
         dismissedLevel = nil
@@ -237,11 +240,15 @@ final class KeyboardViewController: UIInputViewController {
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         let text = currentText
-        // The app emptied the text box by itself: the message was sent.
-        if Self.isBlank(text), lastText.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2,
+        let document = proxy.documentIdentifier
+        // The app emptied the same text box by itself: the message was sent. (An empty box after
+        // tapping into another field is not a sent message, so the parent isn't told about drafts.)
+        if Self.isBlank(text), document == lastDocument,
+           lastText.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2,
            CACurrentMediaTime() > ownEditUntil {
             messageSent(lastText)
         }
+        lastDocument = document
         if text != lastText {
             lastText = text
             confirmingSend = false
