@@ -113,7 +113,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     private var sections: [Section] = []
     private var sectionStarts: [CGFloat] = []
     private var theme = KeyboardTheme(dark: false)
-    private let layout = UICollectionViewFlowLayout()
+    private let layout: UICollectionViewFlowLayout
     private let collection: UICollectionView
     private let titleLabel = UILabel()
     private let abcButton = UIButton(type: .custom)
@@ -127,7 +127,9 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     private var landscape = false
 
     override init(frame: CGRect) {
-        collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        let flow = UICollectionViewFlowLayout()
+        layout = flow
+        collection = UICollectionView(frame: .zero, collectionViewLayout: flow)
         super.init(frame: frame)
         layout.scrollDirection = .horizontal
         layout.minimumLineSpacing = 0

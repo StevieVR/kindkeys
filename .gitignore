@@ -17,3 +17,6 @@ ios/build/
 ios/KindKeys.xcodeproj/
 ios/Payload/
 *.ipa
+
+# Built phone apps
+dist/
