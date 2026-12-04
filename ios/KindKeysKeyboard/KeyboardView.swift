@@ -65,6 +65,8 @@ final class KeyboardView: UIView {
         isMultipleTouchEnabled = true
         isExclusiveTouch = false
         addSubview(globeButton)
+        globeButton.accessibilityLabel = "Next keyboard"
+        globeButton.accessibilityIdentifier = "rethink.key.globe"
         globeButton.addTarget(self, action: #selector(globeDown), for: .touchDown)
         globeButton.addTarget(self, action: #selector(globeUp), for: [.touchUpInside, .touchUpOutside, .touchCancel])
     }

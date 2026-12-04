@@ -44,7 +44,22 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kindkeys.app
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-    scheme: {}
+    scheme:
+      testTargets:
+        - KindKeysUITests
+  # Walks through setup and typing on an iPhone simulator (see .github/workflows/ios-simulator.yml).
+  KindKeysUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: KindKeysUITests
+    dependencies:
+      - target: KindKeys
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kindkeys.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: KindKeys
   KindKeysKeyboard:
     type: app-extension
     platform: iOS

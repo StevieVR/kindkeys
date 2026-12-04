@@ -1,0 +1,205 @@
+import XCTest
+
+/// Sets up a child's iPhone with ReThink the way a person would, taking screenshots along the way:
+/// link to the parent's server, turn on the keyboard and Allow Full Access in Settings, type a hurtful
+/// message with the ReThink keyboard (in the app, then in Messages) and send it.
+///
+/// Needs the server address and a pairing code, passed to xcodebuild as the environment variables
+/// TEST_RUNNER_RETHINK_SERVER and TEST_RUNNER_RETHINK_CODE. Screenshots also go to
+/// TEST_RUNNER_RETHINK_SHOTS (a folder) when it is set.
+final class ReThinkFlowTests: XCTestCase {
+    private let env = ProcessInfo.processInfo.environment
+    private let app = XCUIApplication()
+    private let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+    private let messages = XCUIApplication(bundleIdentifier: "com.apple.MobileSMS")
+    private let message = "nobody likes you just go away"
+    private var shotCount = 0
+
+    override func setUp() {
+        continueAfterFailure = false
+        addUIInterruptionMonitor(withDescription: "System alerts") { alert in
+            for title in ["Allow", "Allow While Using App", "OK", "Continue"] where alert.buttons[title].exists {
+                alert.buttons[title].tap()
+                return true
+            }
+            return false
+        }
+    }
+
+    func testChildPhoneFlow() throws {
+        let server = try XCTUnwrap(env["RETHINK_SERVER"], "Set TEST_RUNNER_RETHINK_SERVER")
+        let code = try XCTUnwrap(env["RETHINK_CODE"], "Set TEST_RUNNER_RETHINK_CODE")
+
+        // 1. Link this iPhone to the parent.
+        app.launch()
+        let serverField = find(app.textFields.firstMatch, in: app, "the server address field")
+        serverField.tap()
+        dismissKeyboardTips(app)
+        serverField.typeText(server)
+        shot("welcome", app)
+        find(app.buttons["This is my child's iPhone"], in: app, "the child's iPhone button").tap()
+
+        let agree = find(app.switches.firstMatch, in: app, "the 'knows about ReThink' switch")
+        turnOn(agree)
+        let codeField = find(app.textFields["6-digit pairing code"], in: app, "the pairing code field")
+        codeField.tap()
+        codeField.typeText(code)
+        shot("child-link", app)
+        let link = find(app.buttons["Link this iPhone"], in: app, "the Link this iPhone button")
+        if !link.isHittable { app.swipeUp() }
+        link.tap()
+        let openSettings = find(app.buttons["Open Settings"], in: app, "the linked screen", timeout: 20)
+        shot("linked", app)
+
+        // 2. Settings › ReThink › Keyboards: turn on the keyboard and Allow Full Access.
+        openSettings.tap()
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20), "Settings didn't open")
+        let keyboardsRow = settings.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == 'Keyboards' OR label BEGINSWITH 'Keyboards,'")).firstMatch
+        find(keyboardsRow, in: settings, "the Keyboards row in ReThink's settings", timeout: 20).tap()
+        turnOn(find(settings.switches["ReThink"], in: settings, "the ReThink keyboard switch"))
+        turnOn(find(settings.switches["Allow Full Access"], in: settings, "the Allow Full Access switch"))
+        let allow = settings.alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 6) { allow.tap() }
+        sleep(1)
+        shot("keyboard-settings", settings)
+
+        // 3. Back in ReThink: type a hurtful message in the practice box with the ReThink keyboard.
+        app.activate()
+        let practice = textBox(in: app, labelled: "Type here with ReThink")
+        practice.tap()
+        useReThinkKeyboard(in: app)
+        shot("rethink-keyboard", app)
+        type(message, in: app)
+        find(banner(in: app), in: app, "the warning above the keyboard", timeout: 8)
+        shot("warning-in-app", app)
+        tapKeyboardElement("rethink.banner.delete", in: app)
+        sleep(1)
+
+        // 4. Messages: type the same message and send it. iOS lets keyboards see the text but not the send
+        //    button, so ReThink spots the send when Messages empties the text box.
+        if #available(iOS 16.4, *) {
+            XCUIDevice.shared.system.open(URL(string: "sms:5551234")!)
+        } else {
+            messages.launch()
+        }
+        XCTAssertTrue(messages.wait(for: .runningForeground, timeout: 25), "Messages didn't open")
+        dismissSheets(messages)
+        let body = textBox(in: messages, labelled: "messageBodyField")
+        body.tap()
+        useReThinkKeyboard(in: messages)
+        type(message, in: messages)
+        find(banner(in: messages), in: messages, "the warning in Messages", timeout: 8)
+        shot("warning-in-messages", messages)
+        let send = messages.buttons.matching(NSPredicate(format: "identifier == 'sendButton' OR label == 'Send'")).firstMatch
+        find(send, in: messages, "Messages' send button").tap()
+        sleep(3)
+        dismissSheets(messages)
+        shot("sent-in-messages", messages)
+        sleep(4) // time for the keyboard to tell the server
+
+        // 5. ReThink shows the keyboard is working.
+        app.activate()
+        sleep(2)
+        shot("app-status", app)
+    }
+
+    // MARK: - Helpers
+
+    @discardableResult
+    private func find(_ element: XCUIElement, in host: XCUIApplication, _ what: String,
+                      timeout: TimeInterval = 15) -> XCUIElement {
+        if !element.waitForExistence(timeout: timeout) {
+            shot("missing", host)
+            let tree = host.debugDescription
+            print("==== UI tree while looking for \(what) ====\n\(tree)\n==== end of UI tree ====")
+            let attachment = XCTAttachment(string: tree)
+            attachment.name = "UI tree: \(what)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            XCTFail("Couldn't find \(what)")
+        }
+        return element
+    }
+
+    private func turnOn(_ toggle: XCUIElement) {
+        if toggle.value as? String == "1" { return }
+        toggle.tap()
+        if toggle.value as? String != "1" {
+            // SwiftUI rows: the switch itself sits at the right-hand end.
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(toggle.value as? String, "1", "\(toggle.label) didn't turn on")
+    }
+
+    private func textBox(in host: XCUIApplication, labelled label: String) -> XCUIElement {
+        let match = NSPredicate(format: "identifier == %@ OR label == %@ OR placeholderValue == %@", label, label, label)
+        let views = host.textViews.matching(match).firstMatch
+        if views.waitForExistence(timeout: 10) { return views }
+        let fields = host.textFields.matching(match).firstMatch
+        if fields.exists { return fields }
+        return find(host.textViews.firstMatch, in: host, "a text box (\(label))")
+    }
+
+    private func key(_ id: String, in host: XCUIApplication) -> XCUIElement {
+        host.descendants(matching: .any)[id]
+    }
+
+    private func banner(in host: XCUIApplication) -> XCUIElement {
+        key("rethink.banner.title", in: host)
+    }
+
+    /// Switches to the ReThink keyboard with the globe key if another keyboard is showing.
+    private func useReThinkKeyboard(in host: XCUIApplication) {
+        let letter = key("rethink.key.q", in: host)
+        for _ in 0..<6 {
+            if letter.waitForExistence(timeout: 4) { return }
+            dismissKeyboardTips(host)
+            let globe = host.buttons["Next keyboard"]
+            if globe.exists { globe.tap() }
+        }
+        _ = find(letter, in: host, "the ReThink keyboard", timeout: 2)
+    }
+
+    private func type(_ text: String, in host: XCUIApplication) {
+        for ch in text {
+            let id = ch == " " ? "rethink.key.space" : "rethink.key." + String(ch).lowercased()
+            tapKeyboardElement(id, in: host)
+        }
+    }
+
+    private func tapKeyboardElement(_ id: String, in host: XCUIApplication) {
+        find(key(id, in: host), in: host, "keyboard element \(id)", timeout: 5).tap()
+    }
+
+    private func dismissKeyboardTips(_ host: XCUIApplication) {
+        for title in ["Continue", "Not Now"] where host.buttons[title].exists {
+            host.buttons[title].tap()
+        }
+    }
+
+    private func dismissSheets(_ host: XCUIApplication) {
+        for title in ["Continue", "Not Now", "OK", "Close", "Cancel"] {
+            let button = host.buttons[title]
+            if button.exists && button.isHittable { button.tap() }
+        }
+        for alert in host.alerts.allElementsBoundByIndex {
+            alert.buttons.firstMatch.tap()
+        }
+    }
+
+    private func shot(_ name: String, _ host: XCUIApplication) {
+        shotCount += 1
+        let screenshot = XCUIScreen.main.screenshot()
+        let file = String(format: "%02d-%@.png", shotCount, name)
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = file
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let dir = env["RETHINK_SHOTS"] {
+            let url = URL(fileURLWithPath: dir, isDirectory: true)
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            try? screenshot.pngRepresentation.write(to: url.appendingPathComponent(file))
+        }
+    }
+}

@@ -1,0 +1,111 @@
+name: iPhone simulator test
+
+# Runs only when started by hand (Actions tab, or: gh workflow run ios-simulator.yml).
+# Starts a ReThink server on the Mac, then walks through the app on an iPhone simulator
+# and uploads screenshots, a video and the alerts the server received.
+on:
+  workflow_dispatch:
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 50
+    env:
+      OUT: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start a ReThink server with a test family
+        run: |
+          mkdir -p "$OUT/screenshots"
+          nohup python3 server/kindkeys_server.py --host 127.0.0.1 --port 8787 --db "$RUNNER_TEMP/test.db" \
+            > "$OUT/server.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/ > /dev/null && break; sleep 1; done
+          reply=$(curl -sf -X POST http://127.0.0.1:8787/api/families)
+          key=$(echo "$reply" | python3 -c 'import json,sys; print(json.load(sys.stdin)["parent_key"])')
+          code=$(echo "$reply" | python3 -c 'import json,sys; print(json.load(sys.stdin)["pairing_code"])')
+          echo "::add-mask::$key"
+          echo "PARENT_KEY=$key" >> "$GITHUB_ENV"
+          echo "PAIRING_CODE=$code" >> "$GITHUB_ENV"
+          echo "Pairing code: $code"
+
+      - name: Pick and boot an iPhone simulator
+        run: |
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          devices = json.load(sys.stdin)["devices"]
+          found = []
+          for runtime, items in devices.items():
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not m:
+                  continue
+              for d in items:
+                  if d["name"].startswith("iPhone"):
+                      plain = bool(re.fullmatch(r"iPhone \d+", d["name"]))
+                      found.append(((int(m[1]), int(m[2]), plain), d["udid"], d["name"], runtime))
+          found.sort()
+          best = found[-1]
+          print(best[1])
+          print("Using", best[2], best[3], file=sys.stderr)
+          ')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          # Show the on-screen keyboard instead of using the Mac's keyboard.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+          xcrun simctl spawn "$udid" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
+
+      - name: Build the app, keyboard and UI test
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild build-for-testing -project KindKeys.xcodeproj -scheme KindKeys \
+            -destination "id=$UDID" -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            > "$OUT/build.log" 2>&1 || { grep -E "error:|failed" "$OUT/build.log" | sort -u | head -100; exit 1; }
+          grep -E "warning:" "$OUT/build.log" | grep -v "contentEdgeInsets" | sort -u | head -20 || true
+
+      - name: Walk through ReThink on the simulator (recorded)
+        working-directory: ios
+        env:
+          TEST_RUNNER_RETHINK_SERVER: http://127.0.0.1:8787
+          TEST_RUNNER_RETHINK_SHOTS: ${{ github.workspace }}/out/screenshots
+        run: |
+          export TEST_RUNNER_RETHINK_CODE="$PAIRING_CODE"
+          xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone.mp4" &
+          rec=$!
+          sleep 2
+          status=0
+          xcodebuild test-without-building -project KindKeys.xcodeproj -scheme KindKeys \
+            -destination "id=$UDID" -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
+            > "$OUT/test.log" 2>&1 || status=$?
+          kill -INT $rec; wait $rec || true
+          grep -E "Test Case|error:|Couldn't find|XCTAssert|didn't" "$OUT/test.log" | head -40 || true
+          if [ $status -ne 0 ]; then
+            sed -n '/==== UI tree/,/==== end of UI tree/p' "$OUT/test.log" | head -400
+          fi
+          # Keep every screenshot the test attached, in case writing them to the folder didn't work.
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" \
+            --output-path "$OUT/attachments" > /dev/null 2>&1 || true
+          exit $status
+
+      - name: What the parent's server received
+        if: always()
+        run: |
+          curl -s -H "Authorization: Bearer $PARENT_KEY" http://127.0.0.1:8787/api/alerts | python3 -m json.tool | tee "$OUT/alerts.json"
+          curl -s -H "Authorization: Bearer $PARENT_KEY" http://127.0.0.1:8787/api/family | python3 -m json.tool > "$OUT/family.json"
+          {
+            echo "### Alerts on the parent's server"
+            echo '```json'
+            cat "$OUT/alerts.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-simulator-run
+          path: out/

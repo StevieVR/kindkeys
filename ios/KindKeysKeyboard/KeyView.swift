@@ -47,6 +47,36 @@ final class KeyView: UIView {
         addSubview(label)
         icon.contentMode = .center
         addSubview(icon)
+        // VoiceOver (and UI tests) see each key; the globe button on top speaks for the globe key.
+        isAccessibilityElement = key.action != .globe
+        accessibilityTraits = .keyboardKey
+        accessibilityIdentifier = Self.identifier(for: key.action)
+    }
+
+    static func identifier(for action: KeyAction) -> String {
+        switch action {
+        case .character(let s): return "rethink.key." + s.lowercased()
+        case .shift: return "rethink.key.shift"
+        case .delete: return "rethink.key.delete"
+        case .space: return "rethink.key.space"
+        case .returnKey: return "rethink.key.return"
+        case .globe: return "rethink.key.globe"
+        case .emoji: return "rethink.key.emoji"
+        case .mode(let m): return m == .letters ? "rethink.key.letters" : (m == .numbers ? "rethink.key.numbers" : "rethink.key.symbols")
+        }
+    }
+
+    private var spokenName: String {
+        switch key.action {
+        case .character: return title ?? ""
+        case .shift: return "shift"
+        case .delete: return "delete"
+        case .space: return "space"
+        case .returnKey: return title ?? "return"
+        case .globe: return "Next keyboard"
+        case .emoji: return "emoji"
+        case .mode(let m): return m == .letters ? "letters" : (m == .numbers ? "numbers" : "more symbols")
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -63,6 +93,7 @@ final class KeyView: UIView {
         label.font = font
         label.isHidden = title == nil
         icon.isHidden = symbol == nil
+        accessibilityLabel = spokenName
         layer.cornerRadius = theme.cornerRadius
         setNeedsLayout()
         applyColors()

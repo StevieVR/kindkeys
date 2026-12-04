@@ -79,6 +79,9 @@ final class TopBarView: UIView {
         hideButton.addTarget(self, action: #selector(hideTapped), for: .touchUpInside)
         deleteButton.setTitle("Delete message", for: .normal)
         deleteButton.addTarget(self, action: #selector(deleteTapped), for: .touchUpInside)
+        titleLabel.accessibilityIdentifier = "rethink.banner.title"
+        hideButton.accessibilityIdentifier = "rethink.banner.hide"
+        deleteButton.accessibilityIdentifier = "rethink.banner.delete"
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
