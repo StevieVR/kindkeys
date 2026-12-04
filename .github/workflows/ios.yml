@@ -1,0 +1,58 @@
+name: iOS build
+
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Check the Swift classifier gives the same answers as the Python model
+        run: |
+          swiftc -O Shared/ToxicityClassifier.swift Tests/main.swift -o "$RUNNER_TEMP/parity"
+          "$RUNNER_TEMP/parity" Shared/Resources/model.bin Shared/Resources/model.json Tests/parity_vectors.json
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build the app and keyboard (no signing)
+        run: |
+          xcodebuild -project KindKeys.xcodeproj -scheme KindKeys -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || { grep -E "error:|failed" build.log | sort -u | head -150; exit 1; }
+          grep -E "warning:" build.log | sort -u | head -40 || true
+
+      - name: Package the IPA
+        run: |
+          rm -rf Payload && mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/KindKeys.app Payload/
+          # Ad-hoc signature only to record the App Group entitlement; sideloading tools re-sign it.
+          codesign -f -s - --entitlements KindKeysKeyboard/KindKeysKeyboard.entitlements Payload/KindKeys.app/PlugIns/KindKeysKeyboard.appex
+          codesign -f -s - --entitlements KindKeys/KindKeys.entitlements Payload/KindKeys.app
+          zip -qry KindKeys.ipa Payload
+          ls -la KindKeys.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KindKeys-ipa
+          path: ios/KindKeys.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: ios/build.log

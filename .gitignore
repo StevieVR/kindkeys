@@ -1,0 +1,19 @@
+# Training data and outputs (large; re-created by ml/train.py)
+ml/data/raw/
+ml/out/
+__pycache__/
+
+# Server database (has family keys and alerts)
+server/data/
+
+# Android build output and local SDK path
+android/.gradle/
+android/.kotlin/
+**/build/
+android/local.properties
+
+# iOS build output and generated project
+ios/build/
+ios/KindKeys.xcodeproj/
+ios/Payload/
+*.ipa

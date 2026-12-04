@@ -1,0 +1,391 @@
+import UIKit
+
+enum ClickKind {
+    case character, delete, modifier
+}
+
+/// The four rows of keys. Handles touches itself (like the system keyboard) so that:
+/// a touch goes to the nearest key, several fingers can type at once, letters are typed
+/// when the finger lifts, and press-and-hold, delete repeat and the space-bar trackpad work.
+final class KeyboardView: UIView {
+    struct Config: Equatable {
+        var width: CGFloat
+        var mode: KeyboardMode
+        var shift: ShiftState
+        var bottom: BottomRow
+        var showGlobe: Bool
+        var dark: Bool
+        var returnTitle: String
+        var returnPrimary: Bool
+        var returnEnabled: Bool
+    }
+
+    var onCharacter: ((String) -> Void)?
+    var onDelete: ((_ wholeWord: Bool) -> Void)?
+    var onSpace: (() -> Void)?
+    var onReturn: (() -> Void)?
+    var onEmoji: (() -> Void)?
+    var onShift: (() -> Void)?
+    var onMode: ((KeyboardMode) -> Void)?
+    var onCursorMove: ((Int) -> Void)?
+    var onClick: ((ClickKind) -> Void)?
+
+    /// The globe key must be a control so the system can show its keyboard list on long press.
+    let globeButton = UIButton(type: .custom)
+
+    private(set) var config: Config?
+    private var keyViews: [KeyView] = []
+    private var theme = KeyboardTheme(dark: false)
+    private var metrics = KeyboardMetrics(width: 320)
+    private var states: [UITouch: TouchState] = [:]
+
+    private final class TouchState {
+        var keyView: KeyView?
+        let start: CGPoint
+        var last: CGPoint
+        var timer: Timer?
+        var repeats = 0
+        /// Set when this finger pressed 123/ABC: sliding onto a key and letting go types it and switches back.
+        var slideReturnMode: KeyboardMode?
+        var accent = false
+        var trackpad = false
+        var trackX: CGFloat = 0
+        var done = false
+        var callout: CalloutView?
+
+        init(_ p: CGPoint) {
+            start = p
+            last = p
+        }
+        var action: KeyAction? { keyView?.key.action }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true
+        isExclusiveTouch = false
+        addSubview(globeButton)
+        globeButton.addTarget(self, action: #selector(globeDown), for: .touchDown)
+        globeButton.addTarget(self, action: #selector(globeUp), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func apply(_ c: Config) {
+        let relayout = config == nil || config!.width != c.width || config!.mode != c.mode
+            || config!.bottom != c.bottom || config!.showGlobe != c.showGlobe || config!.dark != c.dark
+        config = c
+        theme = KeyboardTheme(dark: c.dark)
+        metrics = KeyboardMetrics(width: c.width)
+        if relayout { rebuild() }
+        keyViews.forEach { style($0) }
+    }
+
+    private func rebuild() {
+        guard let c = config else { return }
+        keyViews.forEach { $0.removeFromSuperview() }
+        keyViews = KeyboardLayout.keys(mode: c.mode, metrics: metrics, showGlobe: c.showGlobe, bottom: c.bottom)
+            .map { KeyView(key: $0, theme: theme) }
+        for kv in keyViews { insertSubview(kv, belowSubview: globeButton) }
+        if let globe = keyViews.first(where: { $0.key.action == .globe }) {
+            globeButton.frame = slot(globe.key.frame)
+            globeButton.isHidden = false
+        } else {
+            globeButton.isHidden = true
+        }
+        // Fingers that are still down now point at the keys of the new layout.
+        for (touch, s) in states where !s.done && !s.trackpad && !s.accent {
+            s.keyView = keyView(at: touch.location(in: self))
+        }
+    }
+
+    private func style(_ kv: KeyView) {
+        guard let c = config else { return }
+        let systemFont = UIFont.systemFont(ofSize: 16)
+        switch kv.key.action {
+        case .character(let s):
+            let isLetter = c.mode == .letters && s.count == 1 && (s.first?.isLetter ?? false)
+            let upper = isLetter && c.shift != .off
+            let lower = isLetter && !upper
+            let font: UIFont = s.count > 1 ? systemFont
+                : lower ? .systemFont(ofSize: 25, weight: .light) : .systemFont(ofSize: 23)
+            kv.keepsColorWhenPressed = showsCallout(for: kv)
+            kv.configure(title: upper ? s.uppercased() : s, font: font, style: .character, theme: theme,
+                         labelOffset: lower ? -1.5 : 0)
+        case .shift:
+            let symbol = c.shift == .locked ? "capslock.fill" : (c.shift == .on ? "shift.fill" : "shift")
+            kv.configure(symbol: symbol, font: systemFont, style: c.shift == .off ? .system : .systemActive, theme: theme)
+        case .delete:
+            kv.configure(symbol: "delete.left", pressedSymbol: "delete.left.fill", font: systemFont, style: .system, theme: theme)
+        case .mode(let m):
+            let title = m == .letters ? "ABC" : (m == .numbers ? "123" : "#+=")
+            kv.configure(title: title, font: systemFont, style: .system, theme: theme)
+        case .space:
+            kv.configure(title: "space", font: systemFont, style: .character, theme: theme)
+        case .returnKey:
+            let style: KeyStyle = !c.returnEnabled ? .disabled : (c.returnPrimary ? .primary : .system)
+            kv.configure(title: c.returnTitle, font: systemFont, style: style, theme: theme)
+        case .globe:
+            kv.configure(symbol: "globe", font: systemFont, style: .system, theme: theme)
+        case .emoji:
+            kv.configure(symbol: "face.smiling", font: systemFont, style: .system, theme: theme)
+        }
+    }
+
+    private func showsCallout(for kv: KeyView) -> Bool {
+        guard metrics.showsCallouts, case .character(let s) = kv.key.action, s.count == 1 else { return false }
+        return kv.key.frame.width < metrics.letterWidth * 1.6
+    }
+
+    // MARK: - Hit testing
+
+    /// The key's touch area: the key plus half the gap around it.
+    private func slot(_ frame: CGRect) -> CGRect {
+        frame.insetBy(dx: -metrics.gap / 2, dy: -metrics.verticalGap / 2)
+    }
+
+    private func keyView(at p: CGPoint) -> KeyView? {
+        var best: KeyView?
+        var bestDistance = CGFloat.greatestFiniteMagnitude
+        for kv in keyViews where kv.key.action != .globe {
+            let f = slot(kv.key.frame)
+            if f.contains(p) { return kv }
+            let dx = max(f.minX - p.x, 0, p.x - f.maxX)
+            let dy = max(f.minY - p.y, 0, p.y - f.maxY)
+            let d = dx * dx + dy * dy
+            if d < bestDistance {
+                bestDistance = d
+                best = kv
+            }
+        }
+        return best
+    }
+
+    // MARK: - Touches
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            // A second finger types the letter the first one is still holding (fast two-thumb typing).
+            for s in states.values where !s.done && !s.accent && !s.trackpad && (s.action?.isCharacter ?? false) {
+                commit(s)
+            }
+            let p = touch.location(in: self)
+            let s = TouchState(p)
+            states[touch] = s
+            s.keyView = keyView(at: p)
+            began(s)
+        }
+    }
+
+    private func began(_ s: TouchState) {
+        guard let action = s.action else { return }
+        switch action {
+        case .character(let c):
+            onClick?(.character)
+            press(s)
+            scheduleAccents(s, for: c)
+        case .delete:
+            onClick?(.delete)
+            press(s)
+            onDelete?(false)
+            s.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self, weak s] _ in
+                guard let self, let s else { return }
+                self.startDeleteRepeat(s)
+            }
+        case .shift:
+            onClick?(.modifier)
+            onShift?()
+        case .mode(let m):
+            onClick?(.modifier)
+            s.slideReturnMode = config?.mode
+            onMode?(m)
+        case .space:
+            onClick?(.character)
+            press(s)
+            s.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self, weak s] _ in
+                guard let self, let s else { return }
+                self.startTrackpad(s)
+            }
+        case .returnKey, .emoji:
+            onClick?(.modifier)
+            press(s)
+        case .globe:
+            break
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            guard let s = states[touch], !s.done else { continue }
+            let p = touch.location(in: self)
+            if s.trackpad {
+                s.trackX += p.x - s.last.x
+                s.last = p
+                let step: CGFloat = 9
+                while s.trackX >= step { onCursorMove?(1); s.trackX -= step }
+                while s.trackX <= -step { onCursorMove?(-1); s.trackX += step }
+                continue
+            }
+            s.last = p
+            if s.accent {
+                s.callout?.select(atX: p.x)
+                continue
+            }
+            guard let action = s.action else { continue }
+            let slides = action.isCharacter || s.slideReturnMode != nil
+            guard slides, let kv = keyView(at: p), kv !== s.keyView else { continue }
+            // The finger slid onto another key: that one is typed on release instead.
+            unpress(s)
+            s.timer?.invalidate()
+            s.keyView = kv
+            if case .character(let c) = kv.key.action {
+                press(s)
+                scheduleAccents(s, for: c)
+            }
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            guard let s = states.removeValue(forKey: touch) else { continue }
+            s.timer?.invalidate()
+            defer { unpress(s) }
+            if s.done { continue }
+            if s.trackpad {
+                keyViews.forEach { $0.setContentHidden(false) }
+                continue
+            }
+            if s.accent {
+                if let text = s.callout?.selectedText { onCharacter?(text) }
+                continue
+            }
+            guard let kv = s.keyView else { continue }
+            let inside = slot(kv.key.frame).insetBy(dx: -12, dy: -12).contains(touch.location(in: self))
+            switch kv.key.action {
+            case .character(let c):
+                let back = s.slideReturnMode
+                onCharacter?(c)
+                if let back, config?.mode != back { onMode?(back) }
+            case .space:
+                if inside { onSpace?() }
+            case .returnKey:
+                if inside { onReturn?() }
+            case .emoji:
+                if inside { onEmoji?() }
+            default:
+                break
+            }
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            guard let s = states.removeValue(forKey: touch) else { continue }
+            s.timer?.invalidate()
+            if s.trackpad { keyViews.forEach { $0.setContentHidden(false) } }
+            unpress(s)
+        }
+    }
+
+    /// Drops all fingers (e.g. when the keyboard goes away).
+    func cancelAllTouches() {
+        for s in states.values {
+            s.timer?.invalidate()
+            unpress(s)
+        }
+        states.removeAll()
+        keyViews.forEach { $0.setContentHidden(false) }
+    }
+
+    private func commit(_ s: TouchState) {
+        s.timer?.invalidate()
+        if case .character(let c)? = s.action { onCharacter?(c) }
+        s.done = true
+        unpress(s)
+    }
+
+    // MARK: - Press feedback
+
+    private func press(_ s: TouchState) {
+        guard let kv = s.keyView else { return }
+        kv.isPressed = true
+        guard showsCallout(for: kv), let title = kv.title else { return }
+        let callout = CalloutView()
+        let lower = title == title.lowercased() && (title.first?.isLetter ?? false)
+        callout.showKey(title,
+                        font: lower ? .systemFont(ofSize: 38, weight: .light) : .systemFont(ofSize: 34),
+                        key: kv.key.frame, container: bounds, balloonHeight: balloonHeight,
+                        theme: theme, labelOffset: lower ? -2 : 0)
+        addSubview(callout)
+        s.callout = callout
+    }
+
+    private func unpress(_ s: TouchState) {
+        if let kv = s.keyView, !states.values.contains(where: { $0 !== s && $0.keyView === kv && !$0.done }) {
+            kv.isPressed = false
+        }
+        s.callout?.removeFromSuperview()
+        s.callout = nil
+    }
+
+    /// Balloons are the same height on every row: as tall as fits above the top row.
+    private var balloonHeight: CGFloat {
+        min(52, metrics.verticalGap / 2 + metrics.topBarHeight - CalloutView.neck - 1)
+    }
+
+    private func scheduleAccents(_ s: TouchState, for c: String) {
+        guard let alternates = KeyboardLayout.alternates[c.lowercased()], !alternates.isEmpty else { return }
+        s.timer = Timer.scheduledTimer(withTimeInterval: 0.42, repeats: false) { [weak self, weak s] _ in
+            guard let self, let s, !s.done, let kv = s.keyView else { return }
+            var options = alternates
+            if let cfg = self.config, cfg.mode == .letters, cfg.shift != .off {
+                options = options.map { $0 == "ß" ? $0 : $0.uppercased() }
+            }
+            s.callout?.removeFromSuperview()
+            let callout = CalloutView()
+            let wide = c.count > 1
+            callout.showOptions(options, key: kv.key.frame, container: self.bounds,
+                                topLimit: -self.metrics.topBarHeight,
+                                balloonHeight: self.balloonHeight,
+                                cellWidth: wide ? 56 : max(kv.key.frame.width, 28),
+                                font: wide ? .systemFont(ofSize: 17) : .systemFont(ofSize: 27),
+                                theme: self.theme)
+            self.addSubview(callout)
+            s.callout = callout
+            s.accent = true
+            kv.isPressed = true
+        }
+    }
+
+    private func startDeleteRepeat(_ s: TouchState) {
+        guard !s.done else { return }
+        s.timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self, weak s] timer in
+            guard let self, let s, !s.done else { timer.invalidate(); return }
+            s.repeats += 1
+            // After a couple of seconds the system keyboard starts deleting whole words, more slowly.
+            let words = s.repeats > 20
+            if words && s.repeats % 2 == 1 { return }
+            self.onClick?(.delete)
+            self.onDelete?(words)
+        }
+    }
+
+    private func startTrackpad(_ s: TouchState) {
+        guard !s.done else { return }
+        s.trackpad = true
+        s.trackX = 0
+        unpress(s)
+        keyViews.forEach { $0.setContentHidden(true) }
+    }
+
+    // MARK: - Globe
+
+    @objc private func globeDown() {
+        onClick?(.modifier)
+        keyViews.first { $0.key.action == .globe }?.isPressed = true
+    }
+
+    @objc private func globeUp() {
+        keyViews.first { $0.key.action == .globe }?.isPressed = false
+    }
+}

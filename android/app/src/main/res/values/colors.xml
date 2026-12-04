@@ -1,0 +1,22 @@
+<resources>
+    <color name="bg">#F6F4EF</color>
+    <color name="card">#FFFFFF</color>
+    <color name="ink">#1F2328</color>
+    <color name="muted">#6A6F76</color>
+    <color name="line">#E4E0D8</color>
+    <color name="accent">#2F6F5E</color>
+    <color name="accent_ink">#FFFFFF</color>
+    <color name="ok">#1F6B4F</color>
+    <color name="warn_bg">#FFF1D6</color>
+    <color name="warn_ink">#7A4300</color>
+    <color name="well_bg">#E3EEFB</color>
+    <color name="well_ink">#1D4F8C</color>
+    <color name="danger">#B3261E</color>
+    <color name="kb_bg">#D5D8DE</color>
+    <color name="kb_key">#FFFFFF</color>
+    <color name="kb_key_pressed">#C4C8CF</color>
+    <color name="kb_special">#B4B9C2</color>
+    <color name="kb_special_pressed">#9DA3AD</color>
+    <color name="kb_text">#1F2328</color>
+    <color name="icon_bg">#2F6F5E</color>
+</resources>

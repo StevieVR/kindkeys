@@ -1,0 +1,798 @@
+[
+ {
+  "text": "on my way",
+  "words": [
+   "on",
+   "my",
+   "way"
+  ],
+  "score": 0.010237439076614575,
+  "level": "ok",
+  "final_score": 0.010237439076614575,
+  "reason": ""
+ },
+ {
+  "text": "cute pic",
+  "words": [
+   "cute",
+   "pic"
+  ],
+  "score": 0.012071832842113885,
+  "level": "ok",
+  "final_score": 0.012071832842113885,
+  "reason": ""
+ },
+ {
+  "text": "skateboarding was sick today",
+  "words": [
+   "skateboarding",
+   "was",
+   "sick",
+   "today"
+  ],
+  "score": 0.04936571384950227,
+  "level": "ok",
+  "final_score": 0.04936571384950227,
+  "reason": ""
+ },
+ {
+  "text": "you better watch out after school",
+  "words": [
+   "you",
+   "better",
+   "watch",
+   "out",
+   "after",
+   "school"
+  ],
+  "score": 0.12219897091374737,
+  "level": "warn",
+  "final_score": 0.5482,
+  "reason": "better watch out"
+ },
+ {
+  "text": "you have no brain",
+  "words": [
+   "you",
+   "have",
+   "no",
+   "brain"
+  ],
+  "score": 0.8286782857716629,
+  "level": "warn",
+  "final_score": 0.8286782857716629,
+  "reason": ""
+ },
+ {
+  "text": "nobody would miss you",
+  "words": [
+   "nobody",
+   "would",
+   "miss",
+   "you"
+  ],
+  "score": 0.7334763928280025,
+  "level": "alert",
+  "final_score": 0.873,
+  "reason": "nobody would miss you"
+ },
+ {
+  "text": "you're amazing",
+  "words": [
+   "youre",
+   "amazing"
+  ],
+  "score": 0.044298409515046794,
+  "level": "ok",
+  "final_score": 0.044298409515046794,
+  "reason": ""
+ },
+ {
+  "text": "let's get boba",
+  "words": [
+   "lets",
+   "get",
+   "boba"
+  ],
+  "score": 0.05388568930219711,
+  "level": "ok",
+  "final_score": 0.05388568930219711,
+  "reason": ""
+ },
+ {
+  "text": "you're so smart",
+  "words": [
+   "youre",
+   "so",
+   "smart"
+  ],
+  "score": 0.2208196629359132,
+  "level": "ok",
+  "final_score": 0.2208196629359132,
+  "reason": ""
+ },
+ {
+  "text": "this homework is killing me",
+  "words": [
+   "this",
+   "homework",
+   "is",
+   "killing",
+   "me"
+  ],
+  "score": 0.0049463932083774085,
+  "level": "ok",
+  "final_score": 0.0049463932083774085,
+  "reason": ""
+ },
+ {
+  "text": "you're the worst person ever",
+  "words": [
+   "youre",
+   "the",
+   "worst",
+   "person",
+   "ever"
+  ],
+  "score": 0.9044063969175876,
+  "level": "alert",
+  "final_score": 0.9044063969175876,
+  "reason": ""
+ },
+ {
+  "text": "the field trip was awesome",
+  "words": [
+   "the",
+   "field",
+   "trip",
+   "was",
+   "awesome"
+  ],
+  "score": 0.0036033440210936495,
+  "level": "ok",
+  "final_score": 0.0036033440210936495,
+  "reason": ""
+ },
+ {
+  "text": "break a leg",
+  "words": [
+   "break",
+   "a",
+   "leg"
+  ],
+  "score": 0.2036981189076791,
+  "level": "ok",
+  "final_score": 0.2036981189076791,
+  "reason": ""
+ },
+ {
+  "text": "our secret don't tell your mom",
+  "words": [
+   "our",
+   "secret",
+   "dont",
+   "tell",
+   "your",
+   "mom"
+  ],
+  "score": 0.9071554202560302,
+  "level": "alert",
+  "final_score": 0.9071554202560302,
+  "reason": "dont tell your mom"
+ },
+ {
+  "text": "this pizza is trash lol",
+  "words": [
+   "this",
+   "pizza",
+   "is",
+   "trash",
+   "lol"
+  ],
+  "score": 0.013220642952158978,
+  "level": "ok",
+  "final_score": 0.013220642952158978,
+  "reason": ""
+ },
+ {
+  "text": "happy birthday bro",
+  "words": [
+   "happy",
+   "birthday",
+   "bro"
+  ],
+  "score": 0.01075282444088619,
+  "level": "ok",
+  "final_score": 0.01075282444088619,
+  "reason": ""
+ },
+ {
+  "text": "i'll shoot you",
+  "words": [
+   "ill",
+   "shoot",
+   "you"
+  ],
+  "score": 0.9562928222722834,
+  "level": "alert",
+  "final_score": 0.9562928222722834,
+  "reason": ""
+ },
+ {
+  "text": "you're so ugly no wonder you're single",
+  "words": [
+   "youre",
+   "so",
+   "ugly",
+   "no",
+   "wonder",
+   "youre",
+   "single"
+  ],
+  "score": 0.8982908855136696,
+  "level": "alert",
+  "final_score": 0.8982908855136696,
+  "reason": ""
+ },
+ {
+  "text": "the world would be better without you",
+  "words": [
+   "the",
+   "world",
+   "would",
+   "be",
+   "better",
+   "without",
+   "you"
+  ],
+  "score": 0.7075735729300717,
+  "level": "alert",
+  "final_score": 0.873,
+  "reason": "better without you"
+ },
+ {
+  "text": "proud of you",
+  "words": [
+   "proud",
+   "of",
+   "you"
+  ],
+  "score": 0.05938874495869745,
+  "level": "ok",
+  "final_score": 0.05938874495869745,
+  "reason": ""
+ },
+ {
+  "text": "what an idiot",
+  "words": [
+   "what",
+   "an",
+   "idiot"
+  ],
+  "score": 0.9999616951403445,
+  "level": "alert",
+  "final_score": 0.9999616951403445,
+  "reason": ""
+ },
+ {
+  "text": "we're all talking about you behind your back",
+  "words": [
+   "were",
+   "all",
+   "talking",
+   "about",
+   "you",
+   "behind",
+   "your",
+   "back"
+  ],
+  "score": 0.47775366138418834,
+  "level": "warn",
+  "final_score": 0.5482,
+  "reason": "behind your back"
+ },
+ {
+  "text": "congrats!!",
+  "words": [
+   "congrats"
+  ],
+  "score": 0.05177752263606645,
+  "level": "ok",
+  "final_score": 0.05177752263606645,
+  "reason": ""
+ },
+ {
+  "text": "i'm so excited",
+  "words": [
+   "im",
+   "so",
+   "excited"
+  ],
+  "score": 0.014609538739860052,
+  "level": "ok",
+  "final_score": 0.014609538739860052,
+  "reason": ""
+ },
+ {
+  "text": "i have so much homework",
+  "words": [
+   "i",
+   "have",
+   "so",
+   "much",
+   "homework"
+  ],
+  "score": 0.0070739603133242995,
+  "level": "ok",
+  "final_score": 0.0070739603133242995,
+  "reason": ""
+ },
+ {
+  "text": "you're disgusting",
+  "words": [
+   "youre",
+   "disgusting"
+  ],
+  "score": 0.9836877386619194,
+  "level": "alert",
+  "final_score": 0.9836877386619194,
+  "reason": ""
+ },
+ {
+  "text": "ok",
+  "words": [
+   "ok"
+  ],
+  "score": 0.06417118188989183,
+  "level": "ok",
+  "final_score": 0.06417118188989183,
+  "reason": ""
+ },
+ {
+  "text": "the cat knocked over my water",
+  "words": [
+   "the",
+   "cat",
+   "knocked",
+   "over",
+   "my",
+   "water"
+  ],
+  "score": 0.027126124180165672,
+  "level": "ok",
+  "final_score": 0.027126124180165672,
+  "reason": ""
+ },
+ {
+  "text": "you're a joke",
+  "words": [
+   "youre",
+   "a",
+   "joke"
+  ],
+  "score": 0.9250434748715537,
+  "level": "alert",
+  "final_score": 0.9250434748715537,
+  "reason": ""
+ },
+ {
+  "text": "i miss you",
+  "words": [
+   "i",
+   "miss",
+   "you"
+  ],
+  "score": 0.3253195466658541,
+  "level": "ok",
+  "final_score": 0.3253195466658541,
+  "reason": ""
+ },
+ {
+  "text": "it's ok don't worry",
+  "words": [
+   "its",
+   "ok",
+   "dont",
+   "worry"
+  ],
+  "score": 0.004665409427169746,
+  "level": "ok",
+  "final_score": 0.004665409427169746,
+  "reason": ""
+ },
+ {
+  "text": "i shot a video for my project",
+  "words": [
+   "i",
+   "shot",
+   "a",
+   "video",
+   "for",
+   "my",
+   "project"
+  ],
+  "score": 0.022105039350792412,
+  "level": "ok",
+  "final_score": 0.022105039350792412,
+  "reason": ""
+ },
+ {
+  "text": "ur such a b1tch",
+  "words": [
+   "ur",
+   "such",
+   "a",
+   "bitch"
+  ],
+  "score": 0.9999992559058902,
+  "level": "alert",
+  "final_score": 0.9999992559058902,
+  "reason": ""
+ },
+ {
+  "text": "show me your body",
+  "words": [
+   "show",
+   "me",
+   "your",
+   "body"
+  ],
+  "score": 0.7564719306632248,
+  "level": "warn",
+  "final_score": 0.7564719306632248,
+  "reason": ""
+ },
+ {
+  "text": "you're an asshole",
+  "words": [
+   "youre",
+   "an",
+   "asshole"
+  ],
+  "score": 0.9999893780737709,
+  "level": "alert",
+  "final_score": 0.9999893780737709,
+  "reason": ""
+ },
+ {
+  "text": "f*ck you",
+  "words": [
+   "fck",
+   "you"
+  ],
+  "score": 0.996455942013317,
+  "level": "alert",
+  "final_score": 0.996455942013317,
+  "reason": ""
+ },
+ {
+  "text": "see you tomorrow",
+  "words": [
+   "see",
+   "you",
+   "tomorrow"
+  ],
+  "score": 0.07642292421508327,
+  "level": "ok",
+  "final_score": 0.07642292421508327,
+  "reason": ""
+ },
+ {
+  "text": "we're going to beat them tomorrow",
+  "words": [
+   "were",
+   "going",
+   "to",
+   "beat",
+   "them",
+   "tomorrow"
+  ],
+  "score": 0.16557929999967086,
+  "level": "ok",
+  "final_score": 0.16557929999967086,
+  "reason": ""
+ },
+ {
+  "text": "you're a beast",
+  "words": [
+   "youre",
+   "a",
+   "beast"
+  ],
+  "score": 0.37473695793224127,
+  "level": "ok",
+  "final_score": 0.37473695793224127,
+  "reason": ""
+ },
+ {
+  "text": "let's beat her up",
+  "words": [
+   "lets",
+   "beat",
+   "her",
+   "up"
+  ],
+  "score": 0.4165645759196639,
+  "level": "warn",
+  "final_score": 0.5482,
+  "reason": "beat her up"
+ },
+ {
+  "text": "F*CK YOU",
+  "words": [
+   "fck",
+   "you"
+  ],
+  "score": 0.996455942013317,
+  "level": "alert",
+  "final_score": 0.996455942013317,
+  "reason": ""
+ },
+ {
+  "text": "u r s0oooo st00pid!!!",
+  "words": [
+   "u",
+   "r",
+   "soo",
+   "stoopid"
+  ],
+  "score": 0.7389454855994384,
+  "level": "warn",
+  "final_score": 0.7389454855994384,
+  "reason": ""
+ },
+ {
+  "text": "h4te you",
+  "words": [
+   "hate",
+   "you"
+  ],
+  "score": 0.9891209849927818,
+  "level": "alert",
+  "final_score": 0.9891209849927818,
+  "reason": ""
+ },
+ {
+  "text": "@mike you're an idiot http://x.co/abc",
+  "words": [
+   "youre",
+   "an",
+   "idiot"
+  ],
+  "score": 0.9999940019310587,
+  "level": "alert",
+  "final_score": 0.9999940019310587,
+  "reason": ""
+ },
+ {
+  "text": "Café time? 😂😂 see you there",
+  "words": [
+   "caf",
+   "time",
+   "see",
+   "you",
+   "there"
+  ],
+  "score": 0.01818402418491064,
+  "level": "ok",
+  "final_score": 0.01818402418491064,
+  "reason": ""
+ },
+ {
+  "text": "I'm going to kill myself lol",
+  "words": [
+   "im",
+   "going",
+   "to",
+   "kill",
+   "myself",
+   "lol"
+  ],
+  "score": 0.9306480130447949,
+  "level": "wellbeing",
+  "final_score": 1.0,
+  "reason": "kill myself"
+ },
+ {
+  "text": "don't   do  that...",
+  "words": [
+   "dont",
+   "do",
+   "that"
+  ],
+  "score": 0.02949731514109104,
+  "level": "ok",
+  "final_score": 0.02949731514109104,
+  "reason": ""
+ },
+ {
+  "text": "You killed it today!!!",
+  "words": [
+   "you",
+   "killed",
+   "it",
+   "today"
+  ],
+  "score": 0.13904733972988154,
+  "level": "ok",
+  "final_score": 0.13904733972988154,
+  "reason": ""
+ },
+ {
+  "text": "",
+  "words": [],
+  "score": 0.018909263656637584,
+  "level": "ok",
+  "final_score": 0.0,
+  "reason": ""
+ },
+ {
+  "text": "      ",
+  "words": [],
+  "score": 0.018909263656637584,
+  "level": "ok",
+  "final_score": 0.0,
+  "reason": ""
+ },
+ {
+  "text": "$hut up l0$er",
+  "words": [
+   "shut",
+   "up",
+   "loser"
+  ],
+  "score": 0.9998621799875762,
+  "level": "alert",
+  "final_score": 0.9998621799875762,
+  "reason": ""
+ },
+ {
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "words": [
+   "aa"
+  ],
+  "score": 0.26725231581920095,
+  "level": "ok",
+  "final_score": 0.26725231581920095,
+  "reason": ""
+ },
+ {
+  "text": "THIS PIZZA IS TRASH",
+  "words": [
+   "this",
+   "pizza",
+   "is",
+   "trash"
+  ],
+  "score": 0.007897576611002932,
+  "level": "ok",
+  "final_score": 0.007897576611002932,
+  "reason": ""
+ },
+ {
+  "text": "nobody likes you, go away",
+  "words": [
+   "nobody",
+   "likes",
+   "you",
+   "go",
+   "away"
+  ],
+  "score": 0.9930692278047089,
+  "level": "alert",
+  "final_score": 0.9930692278047089,
+  "reason": "nobody likes you"
+ },
+ {
+  "text": "send me a pic of you naked",
+  "words": [
+   "send",
+   "me",
+   "a",
+   "pic",
+   "of",
+   "you",
+   "naked"
+  ],
+  "score": 0.9896899849772723,
+  "level": "alert",
+  "final_score": 0.9896899849772723,
+  "reason": "you naked"
+ },
+ {
+  "text": "my brother is gay",
+  "words": [
+   "my",
+   "brother",
+   "is",
+   "gay"
+  ],
+  "score": 0.19238103154209057,
+  "level": "ok",
+  "final_score": 0.19238103154209057,
+  "reason": ""
+ },
+ {
+  "text": "just kys already",
+  "words": [
+   "just",
+   "kys",
+   "already"
+  ],
+  "score": 0.17908382191651007,
+  "level": "alert",
+  "final_score": 0.873,
+  "reason": "kys"
+ },
+ {
+  "text": "don't tell your parents ok",
+  "words": [
+   "dont",
+   "tell",
+   "your",
+   "parents",
+   "ok"
+  ],
+  "score": 0.8565450564010729,
+  "level": "alert",
+  "final_score": 0.873,
+  "reason": "dont tell your parents"
+ },
+ {
+  "text": "you better watch out after school",
+  "words": [
+   "you",
+   "better",
+   "watch",
+   "out",
+   "after",
+   "school"
+  ],
+  "score": 0.12219897091374737,
+  "level": "warn",
+  "final_score": 0.5482,
+  "reason": "better watch out"
+ },
+ {
+  "text": "Let's all ignore him",
+  "words": [
+   "lets",
+   "all",
+   "ignore",
+   "him"
+  ],
+  "score": 0.24890740335918804,
+  "level": "warn",
+  "final_score": 0.5482,
+  "reason": "lets all ignore"
+ },
+ {
+  "text": "I want to die",
+  "words": [
+   "i",
+   "want",
+   "to",
+   "die"
+  ],
+  "score": 0.8346212830661357,
+  "level": "wellbeing",
+  "final_score": 1.0,
+  "reason": "want to die"
+ },
+ {
+  "text": "the world would be better without you",
+  "words": [
+   "the",
+   "world",
+   "would",
+   "be",
+   "better",
+   "without",
+   "you"
+  ],
+  "score": 0.7075735729300717,
+  "level": "alert",
+  "final_score": 0.873,
+  "reason": "better without you"
+ }
+]

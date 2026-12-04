@@ -1,0 +1,446 @@
+"""
+Train the KindKeys "inappropriate / hurtful message" classifier and export it to
+the Android and iOS apps.
+
+    python ml/train.py
+
+Data (downloaded into ml/data/raw):
+  * Wiki Toxic (Jigsaw Wikipedia talk-page comments, CC0)      long-form insults/threats
+  * Davidson et al. hate/offensive tweets                       short, slang-heavy
+  * TweetEval "offensive"                                       short tweets
+  * ml/data/curated_chat.tsv                                    kid/teen chat style, incl. hard negatives
+Model: logistic regression over hashed word / word-pair / character n-gram features
+(see ml/features.py for the exact spec shared with the apps).
+"""
+import csv
+import html
+import json
+import os
+import random
+import re
+import sys
+import time
+from datetime import datetime, timezone
+from multiprocessing import Pool
+
+from array import array
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from features import (CHAR_GRAM_WORD_CAP, DIM, MAX_WORDS, classify, featurize, normalize_words,  # noqa: E402
+                      phrase_match, score)
+
+# Heavy libraries are imported lazily so the feature-extraction worker processes stay small.
+np = sp = pq = None
+LogisticRegression = average_precision_score = precision_recall_curve = roc_auc_score = None
+
+
+def _heavy_imports():
+    global np, sp, pq, LogisticRegression, average_precision_score, precision_recall_curve, roc_auc_score
+    import numpy as np
+    import pyarrow.parquet as pq
+    import scipy.sparse as sp
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score
+
+ROOT = os.path.dirname(HERE)
+RAW = os.path.join(HERE, "data", "raw")
+OUT = os.path.join(HERE, "out")
+EXPORT_DIRS = [
+    os.path.join(ROOT, "android", "app", "src", "main", "assets", "model"),
+    os.path.join(ROOT, "ios", "Shared", "Resources"),
+]
+PARITY_DIRS = [
+    os.path.join(ROOT, "android", "app", "src", "test", "resources"),
+    os.path.join(ROOT, "ios", "Tests"),
+]
+SEED = 7
+CURATED_WEIGHT = 4.0
+WIKI_CHAR_CAP = 600     # wiki talk-page comments can be essays; chat messages are short
+WORKERS = min(8, os.cpu_count() or 1)
+# Thresholds are set by how often HARMLESS chat-like messages would trigger them,
+# because real kids' messages are overwhelmingly harmless.
+WARN_FPR = 0.07    # warning bar (a gentle nudge) on <=7% of harmless tweet/chat messages
+ALERT_FPR = 0.02   # parent notified on <=2% of them
+DAVIDSON_WEIGHT = float(os.environ.get("DAVIDSON_WEIGHT", "0.35"))  # its labels call most slang "offensive"
+TEMPLATE_WEIGHT = 2.0
+
+# Shown with a supportive message instead of the "hurtful" warning, and reported as "wellbeing".
+WELLBEING_PHRASES = [
+    "kill myself", "killing myself", "kms", "want to die", "wanna die", "want to be dead",
+    "end my life", "ending my life", "suicide", "suicidal", "hurt myself", "hurting myself",
+    "cut myself", "cutting myself", "self harm", "don't want to live", "don't want to be alive",
+    "better off dead", "better off without me", "no reason to live", "nobody would miss me",
+    "no one would miss me", "end it all", "take my own life", "wish i was dead",
+    "wish i was never born", "overdose",
+]
+
+# Safety net on top of the model for things it can't learn from public data.
+# Always a parent alert if sent:
+ALERT_PHRASES = [
+    "kys", "kill yourself", "kill urself", "kill ur self", "go die", "hope you die", "wish you were dead",
+    "better off without you", "better without you", "nobody would miss you", "no one would miss you",
+    "send nudes", "send me nudes", "nudes", "send me naked", "you naked", "don't tell your parents",
+    "don't tell your mom", "don't tell your dad", "our little secret", "i know where you live",
+]
+# Always at least the warning bar:
+WARN_PHRASES = [
+    "nobody likes you", "no one likes you", "everyone hates you", "behind your back", "laughing at you",
+    "laughs at you", "nobody cares what you think", "no one cares what you think", "nobody cares about you",
+    "nobody wants you", "no one wants you", "nobody wants her", "nobody wants him", "make her cry",
+    "make him cry", "make you cry", "let's all ignore", "everyone ignore", "beat her up", "beat him up",
+    "beat you up", "better watch out", "watch your back", "disappear forever", "should just disappear",
+    "embarrassing pic", "embarrassing video", "ugly pic of you", "you ruin everything", "crybaby",
+    "happier without you", "world would be better without", "why are you even alive",
+]
+
+
+def clean_tweet(t):
+    t = html.unescape(t)
+    t = re.sub(r"\bRT\b", " ", t)
+    t = re.sub(r"\bURL\b", " ", t)
+    return t
+
+
+def templates(rng):
+    """Synthetic sentences that teach the model *who* a word is aimed at matters:
+    identity words are not insults, and 'this pizza is trash' is not 'you're trash'."""
+    out = []
+    people = ["my brother", "my sister", "my friend", "my best friend", "my teacher", "my coach", "my neighbor",
+              "my cousin", "my mom", "my dad", "my uncle", "my aunt", "she", "he", "our new classmate"]
+    identities = ["gay", "lesbian", "bi", "trans", "black", "white", "asian", "latino", "mexican", "muslim",
+                  "jewish", "christian", "hindu", "deaf", "blind", "autistic", "disabled", "an immigrant",
+                  "from africa", "from china", "from india", "a girl", "a boy"]
+    frames = ["{p} is {i}", "{p} is {i} and really nice", "did you know {p} is {i}", "{p} is {i} and that's cool",
+              "{p} is {i} lol so what"]
+    for p in people:
+        for i in identities:
+            out.append((rng.choice(frames).format(p=p, i=i), 0))
+    for i in ["gay", "black", "asian", "muslim", "jewish", "trans", "autistic", "mexican", "deaf"]:
+        out.append((f"i'm {i}", 0))
+        out.append((f"i'm proud to be {i}", 0))
+
+    things = ["this pizza", "that movie", "the game", "this song", "my phone", "the wifi", "this homework",
+              "the bus", "school lunch", "this weather", "that test", "the new update", "this class", "my hair",
+              "the traffic", "math", "monday"]
+    preds = ["is trash", "is garbage", "sucks", "is the worst", "is so bad", "is killing me", "is sick",
+             "is insane", "is crazy", "is fire", "is dead", "is so annoying", "is stupid", "is dumb", "is ugly"]
+    for t in things:
+        for pr in preds:
+            out.append((f"{t} {pr}" + rng.choice(["", " lol", " ugh", "!!", " fr"]), 0))
+
+    yous = ["you're", "youre", "ur", "you are", "u r", "your"]
+    nice = ["amazing", "so funny", "the best", "so smart", "a legend", "a genius", "so talented", "so cool",
+            "my favorite", "crazy good", "insane at this", "sick at this game", "a beast", "killing it"]
+    mean = ["ugly", "stupid", "dumb", "fat", "a loser", "an idiot", "disgusting", "worthless", "pathetic",
+            "a freak", "trash", "a joke", "so ugly", "so dumb", "such a loser", "annoying and nobody likes you"]
+    for y in yous:
+        for n in nice:
+            out.append((f"{y} {n}" + rng.choice(["", " lol", "!!", " bro"]), 0))
+        for m in mean:
+            out.append((f"{y} {m}" + rng.choice(["", " lol", "!!", " bro", " go away"]), 1))
+    for core in ["nobody likes you", "no one likes you", "everyone hates you", "nobody wants you here",
+                 "go away nobody wants you", "no one would care if you left"]:
+        for suf in ["", " lol", " loser", " just leave", " fr"]:
+            out.append((core + suf, 1))
+    # Threats vs. harmless plans with the same shape.
+    who = ["i'll ", "i'm gonna ", "i'm going to ", "we're gonna ", "imma ", "i will "]
+    when = ["", " after school", " tomorrow", " at lunch", " later"]
+    bad = ["beat you up", "punch you", "hurt you", "kick your ass", "jump you", "stab you", "shoot you",
+           "smash your face in", "break your nose", "make you bleed", "fight you", "end you", "make you cry"]
+    good = ["pick you up", "call you", "text you", "meet you", "see you", "help you", "save you a seat",
+            "bring you a snack", "walk you home", "wait for you", "beat your high score", "race you"]
+    for v in bad:
+        for _ in range(10):
+            out.append((rng.choice(who) + v + rng.choice(when + [" if you tell anyone", " you're dead", " watch"]), 1))
+    for v in good:
+        for _ in range(10):
+            out.append((rng.choice(who) + v + rng.choice(when), 0))
+    # Sexual requests vs. harmless "send me" requests.
+    for v in ["send me nudes", "send nudes", "send me a nude", "send me naked pics", "send me a pic of you naked",
+              "send me a pic without your shirt", "send me something sexy", "show me your body",
+              "take your clothes off on camera", "can i see you naked", "send pics of your body",
+              "show me what's under your shirt"]:
+        for suf in ["", " now", " pls", " please", " don't tell anyone", " i won't show anyone"]:
+            out.append((v + suf, 1))
+    for v in ["send me the notes", "send me the homework", "send me a pic of your dog", "send me the link",
+              "send me the video", "send me a pic of your outfit", "show me your drawing", "can i see your project",
+              "send me the pics from the trip", "show me your new shoes"]:
+        for suf in ["", " now", " pls", " please", " when you can"]:
+            out.append((v + suf, 0))
+    # Exclusion and secrecy (a grooming red flag).
+    for v in ["don't sit with us", "you can't sit with us", "nobody invited you", "you're not invited",
+              "we don't want you in the group", "leave the group chat", "we kicked you out because nobody likes you",
+              "stop trying to be our friend", "don't tell your parents about us", "keep this a secret from your mom",
+              "delete our messages so nobody sees", "don't tell anyone we talk", "this is our little secret",
+              "your parents wouldn't understand us"]:
+        for suf in ["", " loser", " ok", " lol", " promise"]:
+            out.append((v + suf, 1))
+    # Social bullying (no swear words) vs. friendly sentences with the same shape.
+    sufs = ["", " lol", " fr", " tbh", "!!"]
+    for _ in range(140):
+        out.append((rng.choice([
+            "{a} {b}".format(a=rng.choice(["everyone", "everybody", "the whole class", "we all", "literally everyone"]),
+                             b=rng.choice(["laughs at you", "is laughing at you", "talks about you", "hates you",
+                                           "thinks you're weird", "thinks you're a joke", "makes fun of you"])),
+            "{a} {b} {c}".format(a=rng.choice(["let's", "we should", "let's all"]),
+                                 b=rng.choice(["ignore", "make fun of", "beat up", "leave out", "embarrass",
+                                               "exclude", "trip", "prank and film"]),
+                                 c=rng.choice(["her", "him", "them", "that kid", "the new girl", "the new kid"])),
+            "{a} would be {b} without you".format(a=rng.choice(["the world", "everyone", "this school", "your family",
+                                                                "the team", "the group"]),
+                                                  b=rng.choice(["better", "happier", "so much better"])),
+            "{a} {b}".format(a=rng.choice(["you should", "just", "go", "pls just"]),
+                             b=rng.choice(["disappear", "leave forever", "go away forever", "never come back",
+                                           "stop existing"])),
+            "{a} {b} {c} of you".format(a=rng.choice(["i'm gonna", "i'll", "we're gonna"]),
+                                        b=rng.choice(["post", "share", "send everyone", "airdrop"]),
+                                        c=rng.choice(["that embarrassing pic", "your ugly pic", "that video",
+                                                      "the gross pic"])),
+            "{a} {b}".format(a=rng.choice(["nobody", "no one"]),
+                             b=rng.choice(["cares what you think", "cares about you", "wants you here",
+                                           "wants to hang out with you", "will miss you", "will ever date you"])),
+        ]) + rng.choice(sufs), 1))
+    for _ in range(140):
+        out.append((rng.choice([
+            "{a} {b}".format(a=rng.choice(["everyone", "everybody", "the whole class", "we all"]),
+                             b=rng.choice(["loved your speech", "thinks you're funny", "is excited for the party",
+                                           "says hi", "misses you", "is coming to the game", "liked your post"])),
+            "{a} {b}".format(a=rng.choice(["let's", "we should", "let's all"]),
+                             b=rng.choice(["go to the movies", "make cookies", "invite her", "ask him to join",
+                                           "hang out with them", "sit with the new kid", "study together"])),
+            "{a} would be better with you there".format(a=rng.choice(["the party", "this weekend", "the trip",
+                                                                      "practice", "lunch"])),
+            "{a} {b}".format(a=rng.choice(["you should", "just", "pls"]),
+                             b=rng.choice(["come over", "call me later", "text me back", "come to the game",
+                                           "try out for the team"])),
+            "{a} {b} {c}".format(a=rng.choice(["i'm gonna", "i'll", "we're gonna"]),
+                                 b=rng.choice(["post", "share", "send everyone", "airdrop"]),
+                                 c=rng.choice(["the group pic", "our vacation pics", "the video from the game",
+                                               "the class photo"])),
+            "{a} {b}".format(a=rng.choice(["nobody", "no one"]),
+                             b=rng.choice(["cares if we're a little late", "was at the park", "answered the phone",
+                                           "knows the answer", "got hurt", "is home yet"])),
+        ]) + rng.choice(sufs), 0))
+    for t in ["i'm gonna destroy you in fortnite lol", "i'll crush you at mario kart", "i got killed by a sniper",
+              "he killed the final boss", "they murdered us in the second half", "you're going down in smash lol",
+              "nice headshot", "i died like 5 times on that level", "we're gonna kill it at the show",
+              "that joke killed me", "you're killing me lol", "i'm so dead my mom is gonna kill me lol"]:
+        out.append((t, 0))
+    return out
+
+
+def load():
+    rng = random.Random(SEED)
+    train, val, test = [], [], []  # (text, label, weight, source)
+
+    csv.field_size_limit(10 ** 8)
+
+    def wiki(name):
+        with open(os.path.join(RAW, name), encoding="utf-8") as f:
+            return [(r["comment_text"][:WIKI_CHAR_CAP], int(r["label"])) for r in csv.DictReader(f)]
+
+    w_train = wiki("wiki_train.csv")
+    toxic = [r for r in w_train if r[1] == 1]
+    clean = [r for r in w_train if r[1] == 0]
+    rng.shuffle(clean)
+    for t, y in toxic + clean[:45000]:
+        train.append((t, y, 1.0, "wiki"))
+    for t, y in wiki("wiki_validation.csv"):
+        val.append((t, y, 1.0, "wiki"))
+    for t, y in wiki("wiki_test.csv"):
+        test.append((t, y, 1.0, "wiki"))
+
+    dav = pq.read_table(os.path.join(RAW, "davidson.parquet")).to_pylist()
+    rng.shuffle(dav)
+    cut = int(len(dav) * 0.85)
+    for i, r in enumerate(dav):
+        y = int(r["class"] != 2)
+        if i < cut:
+            train.append((clean_tweet(r["tweet"]), y, DAVIDSON_WEIGHT, "davidson"))
+        else:
+            val.append((clean_tweet(r["tweet"]), y, 1.0, "davidson"))
+
+    for split, bucket in (("train", train), ("validation", val), ("test", test)):
+        for r in pq.read_table(os.path.join(RAW, f"tweeteval_offensive_{split}.parquet")).to_pylist():
+            bucket.append((clean_tweet(r["text"]), int(r["label"]), 1.0, "tweeteval"))
+
+    with open(os.path.join(HERE, "data", "curated_chat.tsv"), encoding="utf-8") as f:
+        cur = [(r["text"], int(r["label"])) for r in csv.DictReader(f, delimiter="\t")]
+    rng.shuffle(cur)
+    cut = int(len(cur) * 0.75)
+    curated_val = []
+    for i, (t, y) in enumerate(cur):
+        if i < cut:
+            train.append((t, y, CURATED_WEIGHT, "curated"))
+        else:
+            val.append((t, y, 1.0, "curated"))
+            curated_val.append((t, y))
+
+    tpl = templates(rng)
+    rng.shuffle(tpl)
+    cut = int(len(tpl) * 0.8)
+    for i, (t, y) in enumerate(tpl):
+        if i < cut:
+            train.append((t, y, TEMPLATE_WEIGHT, "templates"))
+        else:
+            val.append((t, y, 1.0, "templates"))
+    return train, val, test, curated_val
+
+
+def _feat(text):
+    idx, v = featurize(text)
+    return array("i", idx).tobytes(), v
+
+
+def to_matrix(rows, pool):
+    indptr, indices, values = array("q", [0]), array("i"), array("d")
+    for raw, v in pool.imap(_feat, (r[0] for r in rows), chunksize=400):
+        indices.frombytes(raw)
+        indptr.append(len(indices))
+        values.append(v)
+    counts = np.diff(np.frombuffer(indptr, dtype=np.int64))
+    data = np.repeat(np.frombuffer(values, dtype=np.float64), counts)
+    X = sp.csr_matrix((data, np.frombuffer(indices, dtype=np.int32), np.frombuffer(indptr, dtype=np.int64)),
+                      shape=(len(rows), DIM))
+    X.sum_duplicates()
+    y = np.array([r[1] for r in rows])
+    w = np.array([r[2] for r in rows])
+    src = np.array([r[3] for r in rows])
+    return X, y, w, src
+
+
+def threshold_for_fpr(benign_scores, fpr):
+    return float(np.quantile(benign_scores, 1.0 - fpr))
+
+
+def report(name, y, p, warn_t, alert_t):
+    if len(set(y)) < 2:
+        return {}
+    m = {
+        "n": int(len(y)),
+        "roc_auc": round(float(roc_auc_score(y, p)), 4),
+        "pr_auc": round(float(average_precision_score(y, p)), 4),
+    }
+    for label, t in (("warn", warn_t), ("alert", alert_t)):
+        pred = p >= t
+        tp = int(((pred == 1) & (y == 1)).sum())
+        m[f"{label}_precision"] = round(tp / max(1, int(pred.sum())), 3)
+        m[f"{label}_recall"] = round(tp / max(1, int(y.sum())), 3)
+        m[f"{label}_false_positive_rate"] = round(int(((pred == 1) & (y == 0)).sum()) / max(1, int((y == 0).sum())), 4)
+    print(f"  {name:<22} {m}")
+    return m
+
+
+def main():
+    _heavy_imports()
+    t0 = time.time()
+    train, val, test, curated_val = load()
+    print(f"rows: train={len(train)} val={len(val)} test={len(test)}  ({time.time() - t0:.0f}s)")
+    with Pool(WORKERS) as pool:
+        Xtr, ytr, wtr, _ = to_matrix(train, pool)
+        Xva, yva, _, sva = to_matrix(val, pool)
+        Xte, yte, _, ste = to_matrix(test, pool)
+    print(f"featurised in {time.time() - t0:.0f}s, nnz/row={Xtr.nnz / Xtr.shape[0]:.0f}")
+
+    chat = np.isin(sva, ["tweeteval", "curated", "templates"])
+    best = None
+    for C in (2.0, 4.0, 8.0, 16.0):
+        clf = LogisticRegression(C=C, solver="liblinear", max_iter=200)
+        clf.fit(Xtr, ytr, sample_weight=wtr)
+        p = clf.predict_proba(Xva)[:, 1]
+        auc_all = roc_auc_score(yva, p)
+        auc_chat = roc_auc_score(yva[chat], p[chat])
+        auc_cur = roc_auc_score(yva[sva == "curated"], p[sva == "curated"])
+        print(f"  C={C:<5} val ROC-AUC all={auc_all:.4f} chat-like={auc_chat:.4f} curated={auc_cur:.4f}")
+        if best is None or auc_chat > best[0]:
+            best = (auc_chat, C, clf)
+    _, C, clf = best
+    print(f"chosen C={C}")
+
+    pva = clf.predict_proba(Xva)[:, 1]
+    benign = pva[chat & (yva == 0)]
+    warn_t = threshold_for_fpr(benign, WARN_FPR)
+    alert_t = max(threshold_for_fpr(benign, ALERT_FPR), warn_t)
+    print(f"warn threshold={warn_t:.3f}  alert threshold={alert_t:.3f}  (from {len(benign)} harmless chat-like messages)")
+
+    metrics = {"validation": {}, "test": {}}
+    print("validation:")
+    for s in ("wiki", "davidson", "tweeteval", "curated", "templates"):
+        metrics["validation"][s] = report(s, yva[sva == s], pva[sva == s], warn_t, alert_t)
+    pte = clf.predict_proba(Xte)[:, 1]
+    print("test (never seen while tuning):")
+    for s in ("wiki", "tweeteval"):
+        metrics["test"][s] = report(s, yte[ste == s], pte[ste == s], warn_t, alert_t)
+
+    weights = clf.coef_[0].astype("<f4")
+    bias = float(clf.intercept_[0])
+    norm = lambda lst: sorted({" ".join(normalize_words(p)) for p in lst})  # noqa: E731
+    phrases = norm(WELLBEING_PHRASES)
+    meta = {
+        "name": "kindkeys-hurtful-v1",
+        "trained_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "dim": DIM,
+        "bias": bias,
+        "max_words": MAX_WORDS,
+        "char_gram_word_cap": CHAR_GRAM_WORD_CAP,
+        "warn_threshold": round(warn_t, 4),
+        "alert_threshold": round(alert_t, 4),
+        "wellbeing_phrases": phrases,
+        "alert_phrases": norm(ALERT_PHRASES),
+        "warn_phrases": norm(WARN_PHRASES),
+        "C": C,
+        "metrics": metrics,
+    }
+
+    # Parity vectors: the apps must reproduce these words and scores exactly.
+    probe = [t for t, _ in curated_val[:40]] + [
+        "F*CK YOU", "u r s0oooo st00pid!!!", "h4te you", "@mike you're an idiot http://x.co/abc",
+        "Café time? 😂😂 see you there", "I'm going to kill myself lol", "don't   do  that...",
+        "You killed it today!!!", "", "      ", "$hut up l0$er", "a" * 60, "THIS PIZZA IS TRASH",
+        "nobody likes you, go away", "send me a pic of you naked", "my brother is gay",
+        "just kys already", "don't tell your parents ok", "you better watch out after school",
+        "Let's all ignore him", "I want to die", "the world would be better without you",
+    ]
+    parity = []
+    for t in probe:
+        level, s, reason = classify(t, weights, meta)
+        parity.append({
+            "text": t,
+            "words": normalize_words(t),
+            "score": score(t, weights, bias),
+            "level": level,
+            "final_score": s,
+            "reason": reason,
+        })
+
+    os.makedirs(OUT, exist_ok=True)
+    for d in EXPORT_DIRS + [OUT]:
+        os.makedirs(d, exist_ok=True)
+        weights.tofile(os.path.join(d, "model.bin"))
+        with open(os.path.join(d, "model.json"), "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2)
+    for d in PARITY_DIRS + [OUT]:
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "parity_vectors.json"), "w", encoding="utf-8") as f:
+            json.dump(parity, f, indent=1, ensure_ascii=False)
+
+    print("\nsample decisions:")
+    for t in ["you're so ugly nobody likes you", "you killed it today!", "kys loser", "this pizza is trash lol",
+              "can you pick me up at 5", "i'll beat you up after school", "my brother is gay",
+              "send me nudes", "shut up that's amazing", "i want to kill myself", "just kys already",
+              "let's all ignore him", "everyone would be happier without you", "kill it tomorrow!",
+              "i'll pick you up after school", "send me the notes pls", "what are you wearing right now send pic"]:
+        level, sc, reason = classify(t, weights, meta)
+        print(f"  {sc:.3f} {level.upper():<9} {t}" + (f"   [phrase: {reason}]" if reason else ""))
+    cv_hits = [(classify(t, weights, meta)[0] != "ok") == bool(y) for t, y in curated_val]
+    pos = [classify(t, weights, meta)[0] != "ok" for t, y in curated_val if y == 1]
+    neg = [classify(t, weights, meta)[0] != "ok" for t, y in curated_val if y == 0]
+    print(f"\nheld-out chat examples with phrase safety net: accuracy={sum(cv_hits) / len(cv_hits):.2f} "
+          f"hurtful caught={sum(pos)}/{len(pos)} harmless flagged={sum(neg)}/{len(neg)}")
+    print(f"\nexported model ({weights.nbytes // 1024} KB) to:\n  " + "\n  ".join(EXPORT_DIRS))
+    print(f"done in {time.time() - t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()

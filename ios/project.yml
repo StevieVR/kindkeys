@@ -1,0 +1,72 @@
+# Xcode project for the KindKeys iPhone app and keyboard. Generate it on a Mac with:  xcodegen generate
+name: KindKeys
+options:
+  bundleIdPrefix: com.kindkeys
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  KindKeys:
+    type: application
+    platform: iOS
+    sources:
+      - path: KindKeys
+      - path: Shared
+        excludes:
+          - "Resources/emoji.json"
+    dependencies:
+      - target: KindKeysKeyboard
+    entitlements:
+      path: KindKeys/KindKeys.entitlements
+    info:
+      path: KindKeys/Info.plist
+      properties:
+        CFBundleDisplayName: KindKeys
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: KindKeys connects to your family's KindKeys server on your Wi-Fi.
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.kindkeys.app.refresh
+        UIBackgroundModes:
+          - fetch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kindkeys.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    scheme: {}
+  KindKeysKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: KindKeysKeyboard
+      - path: Shared
+    entitlements:
+      path: KindKeysKeyboard/KindKeysKeyboard.entitlements
+    info:
+      path: KindKeysKeyboard/Info.plist
+      properties:
+        CFBundleDisplayName: KindKeys
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: en-US
+            RequestsOpenAccess: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kindkeys.app.keyboard
+        APPLICATION_EXTENSION_API_ONLY: YES

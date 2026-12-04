@@ -1,0 +1,113 @@
+import UIKit
+
+enum KeyStyle {
+    /// White letter key (and the space bar).
+    case character
+    /// Grey key: shift, delete, 123, emoji, globe, return.
+    case system
+    /// Shift while it is on: white background.
+    case systemActive
+    /// Blue return key ("send", "go", "search" …).
+    case primary
+    /// Return key while the text field is empty and wants text first.
+    case disabled
+}
+
+/// One key, drawn like the iPhone keyboard: a rounded rectangle with a 1pt hard shadow underneath.
+final class KeyView: UIView {
+    let key: Key
+    private let label = UILabel()
+    private let icon = UIImageView()
+    private var theme: KeyboardTheme
+    private var symbolName: String?
+    private var pressedSymbolName: String?
+    private var labelOffset: CGFloat = 0
+
+    private(set) var style: KeyStyle = .character
+    private(set) var title: String?
+    /// A pressed letter key is hidden under its callout, so it keeps its colour.
+    var keepsColorWhenPressed = false
+
+    var isPressed = false {
+        didSet { if isPressed != oldValue { applyColors() } }
+    }
+
+    init(key: Key, theme: KeyboardTheme) {
+        self.key = key
+        self.theme = theme
+        super.init(frame: key.frame)
+        isUserInteractionEnabled = false
+        layer.shadowOffset = CGSize(width: 0, height: 1)
+        layer.shadowRadius = 0
+        layer.shadowOpacity = 1
+        label.textAlignment = .center
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.5
+        label.baselineAdjustment = .alignCenters
+        addSubview(label)
+        icon.contentMode = .center
+        addSubview(icon)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(title: String? = nil, symbol: String? = nil, pressedSymbol: String? = nil, font: UIFont,
+                   style: KeyStyle, theme: KeyboardTheme, labelOffset: CGFloat = 0) {
+        self.title = title
+        self.symbolName = symbol
+        self.pressedSymbolName = pressedSymbol
+        self.style = style
+        self.theme = theme
+        self.labelOffset = labelOffset
+        label.text = title
+        label.font = font
+        label.isHidden = title == nil
+        icon.isHidden = symbol == nil
+        layer.cornerRadius = theme.cornerRadius
+        setNeedsLayout()
+        applyColors()
+    }
+
+    func setContentHidden(_ hidden: Bool) {
+        UIView.animate(withDuration: 0.15) {
+            self.label.alpha = hidden ? 0 : 1
+            self.icon.alpha = hidden ? 0 : 1
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
+        label.frame = bounds.insetBy(dx: 3, dy: 0).offsetBy(dx: 0, dy: labelOffset)
+        icon.frame = bounds
+    }
+
+    private func applyColors() {
+        let background: UIColor
+        var text = theme.textColor
+        switch style {
+        case .character:
+            background = isPressed && !keepsColorWhenPressed ? theme.systemKeyColor : theme.keyColor
+        case .system:
+            background = isPressed ? theme.keyColor : theme.systemKeyColor
+        case .systemActive:
+            background = theme.keyColor
+        case .primary:
+            background = isPressed ? theme.keyColor : theme.blue
+            text = isPressed ? theme.textColor : .white
+        case .disabled:
+            background = theme.systemKeyColor
+            text = theme.secondaryText
+        }
+        backgroundColor = background
+        layer.shadowColor = theme.shadowColor.cgColor
+        label.textColor = text
+        icon.tintColor = text
+        if let name = (isPressed ? pressedSymbolName : nil) ?? symbolName {
+            let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .light)
+            icon.image = UIImage(systemName: name, withConfiguration: config)
+        } else {
+            icon.image = nil
+        }
+    }
+}
