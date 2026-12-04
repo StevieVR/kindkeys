@@ -16,6 +16,7 @@ final class KeyboardView: UIView {
         var showGlobe: Bool
         var dark: Bool
         var returnTitle: String
+        var returnSymbol: String?
         var returnPrimary: Bool
         var returnEnabled: Bool
     }
@@ -110,7 +111,7 @@ final class KeyboardView: UIView {
             let upper = isLetter && c.shift != .off
             let lower = isLetter && !upper
             let font: UIFont = s.count > 1 ? systemFont
-                : lower ? .systemFont(ofSize: 25, weight: .light) : .systemFont(ofSize: 23)
+                : lower ? .systemFont(ofSize: 25, weight: theme.modern ? .regular : .light) : .systemFont(ofSize: 23)
             kv.keepsColorWhenPressed = showsCallout(for: kv)
             kv.configure(title: upper ? s.uppercased() : s, font: font, style: .character, theme: theme,
                          labelOffset: lower ? -1.5 : 0)
@@ -126,7 +127,8 @@ final class KeyboardView: UIView {
             kv.configure(title: nil, font: systemFont, style: .character, theme: theme) // blank, as on iOS 26
         case .returnKey:
             let style: KeyStyle = !c.returnEnabled ? .disabled : (c.returnPrimary ? .primary : .system)
-            kv.configure(title: c.returnTitle, font: systemFont, style: style, theme: theme)
+            kv.configure(title: c.returnSymbol == nil ? c.returnTitle : nil, symbol: c.returnSymbol,
+                         font: systemFont, style: style, theme: theme, spoken: c.returnTitle)
         case .globe:
             kv.configure(symbol: "globe", font: systemFont, style: .system, theme: theme)
         case .emoji:

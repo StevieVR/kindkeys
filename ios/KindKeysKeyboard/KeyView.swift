@@ -22,6 +22,7 @@ final class KeyView: UIView {
     private var symbolName: String?
     private var pressedSymbolName: String?
     private var labelOffset: CGFloat = 0
+    private var spoken: String?
 
     private(set) var style: KeyStyle = .character
     private(set) var title: String?
@@ -72,7 +73,7 @@ final class KeyView: UIView {
         case .shift: return "shift"
         case .delete: return "delete"
         case .space: return "space"
-        case .returnKey: return title ?? "return"
+        case .returnKey: return spoken ?? title ?? "return"
         case .globe: return "Next keyboard"
         case .emoji: return "emoji"
         case .mode(let m): return m == .letters ? "letters" : (m == .numbers ? "numbers" : "more symbols")
@@ -82,7 +83,8 @@ final class KeyView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(title: String? = nil, symbol: String? = nil, pressedSymbol: String? = nil, font: UIFont,
-                   style: KeyStyle, theme: KeyboardTheme, labelOffset: CGFloat = 0) {
+                   style: KeyStyle, theme: KeyboardTheme, labelOffset: CGFloat = 0, spoken: String? = nil) {
+        self.spoken = spoken
         self.title = title
         self.symbolName = symbol
         self.pressedSymbolName = pressedSymbol
@@ -118,13 +120,14 @@ final class KeyView: UIView {
         var text = theme.textColor
         switch style {
         case .character:
-            background = isPressed && !keepsColorWhenPressed ? theme.systemKeyColor : theme.keyColor
+            background = isPressed && !keepsColorWhenPressed ? theme.pressedKeyColor : theme.keyColor
         case .system:
-            background = isPressed ? theme.keyColor : theme.systemKeyColor
+            // Before iOS 26 grey keys go white when pressed; since, every key darkens.
+            background = isPressed ? (theme.modern ? theme.pressedKeyColor : theme.keyColor) : theme.systemKeyColor
         case .systemActive:
             background = theme.keyColor
         case .primary:
-            background = isPressed ? theme.keyColor : theme.blue
+            background = isPressed ? (theme.modern ? theme.pressedKeyColor : theme.keyColor) : theme.blue
             text = isPressed ? theme.textColor : .white
         case .disabled:
             background = theme.systemKeyColor
@@ -132,10 +135,11 @@ final class KeyView: UIView {
         }
         backgroundColor = background
         layer.shadowColor = theme.shadowColor.cgColor
+        layer.shadowOpacity = theme.keyShadow ? 1 : 0
         label.textColor = text
         icon.tintColor = text
         if let name = (isPressed ? pressedSymbolName : nil) ?? symbolName {
-            let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .light)
+            let config = UIImage.SymbolConfiguration(pointSize: 20, weight: theme.modern ? .regular : .light)
             icon.image = UIImage(systemName: name, withConfiguration: config)
         } else {
             icon.image = nil

@@ -89,6 +89,14 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        if ProcessInfo.processInfo.arguments.contains("-keyboardGallery") {
+            KeyboardGalleryView()
+        } else {
+            home
+        }
+    }
+
+    @ViewBuilder private var home: some View {
         switch model.role {
         case "child": ChildHomeView()
         case "parent": ParentHomeView()

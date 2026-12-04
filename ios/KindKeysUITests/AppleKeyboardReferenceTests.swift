@@ -16,13 +16,26 @@ final class AppleKeyboardReferenceTests: XCTestCase {
     func testAppleKeyboardReference() throws {
         let tag = env["RETHINK_REFERENCE_TAG"] ?? "light"
         messages.launch()
-        let body = messages.textViews["messageBodyField"]
+        sleep(2)
+        // Messages' first-launch screens.
+        for title in ["Continue", "Not Now", "OK", "Close"] where messages.buttons[title].exists {
+            messages.buttons[title].tap()
+            sleep(1)
+        }
+        var body = messages.descendants(matching: .any)["messageBodyField"]
         if !body.waitForExistence(timeout: 5) {
             let chat = messages.cells.firstMatch
             XCTAssertTrue(chat.waitForExistence(timeout: 10), "No chat in Messages")
             chat.tap()
         }
-        XCTAssertTrue(body.waitForExistence(timeout: 10), "No message box in Messages")
+        if !body.waitForExistence(timeout: 8) {
+            body = messages.textViews.count > 0 ? messages.textViews.firstMatch : messages.textFields.firstMatch
+        }
+        guard body.waitForExistence(timeout: 5) else {
+            save(Data(messages.debugDescription.utf8), "\(tag)-messages-tree.txt")
+            XCTFail("No message box in Messages")
+            return
+        }
         body.tap()
         let keyboard = messages.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "Apple's keyboard didn't appear")
@@ -42,6 +55,28 @@ final class AppleKeyboardReferenceTests: XCTestCase {
         save(Data(report.utf8), "\(tag)-keys.txt")
     }
 
+    /// Apple's keyboard on every kind of return key and keyboard type (the app's test screen).
+    func testAppleKeyboardGallery() throws {
+        let tag = env["RETHINK_REFERENCE_TAG"] ?? "light"
+        let app = XCUIApplication()
+        app.launchArguments = ["-keyboardGallery"]
+        app.launch()
+        for name in GalleryBoxes.names {
+            let field = app.textFields["gallery.\(name)"]
+            guard field.waitForExistence(timeout: 10) else {
+                report += "!! no box \(name)\n"
+                continue
+            }
+            field.tap()
+            let keyboard = app.keyboards.firstMatch
+            _ = keyboard.waitForExistence(timeout: 8)
+            for title in ["Continue", "Not Now"] where app.buttons[title].exists { app.buttons[title].tap() }
+            sleep(1)
+            capture("\(tag)-gallery-\(name)", keyboard, in: app)
+        }
+        save(Data(report.utf8), "\(tag)-gallery-keys.txt")
+    }
+
     private func tap(_ labels: [String], in keyboard: XCUIElement) {
         for label in labels {
             let match = keyboard.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
@@ -54,10 +89,10 @@ final class AppleKeyboardReferenceTests: XCTestCase {
         report += "!! couldn't tap any of \(labels)\n"
     }
 
-    private func capture(_ name: String, _ keyboard: XCUIElement) {
+    private func capture(_ name: String, _ keyboard: XCUIElement, in host: XCUIApplication? = nil) {
         let shot = XCUIScreen.main.screenshot()
         save(shot.pngRepresentation, "\(name).png")
-        report += "=== \(name): screen \(messages.windows.firstMatch.frame), keyboard \(keyboard.frame)\n"
+        report += "=== \(name): screen \((host ?? messages).windows.firstMatch.frame), keyboard \(keyboard.frame)\n"
         if let snap = try? keyboard.snapshot() { dump(snap, 0) }
     }
 

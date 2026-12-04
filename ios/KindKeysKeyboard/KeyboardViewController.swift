@@ -44,7 +44,7 @@ final class KeyboardViewController: UIInputViewController {
         root.addSubview(topBar)
         root.addSubview(keyboardView) // above the bar, so key balloons can rise over it
 
-        installHeightConstraint()
+        applyHeight()
 
         keyboardView.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         keyboardView.onCharacter = { [weak self] c in self?.insertCharacter(c) }
@@ -85,24 +85,54 @@ final class KeyboardViewController: UIInputViewController {
         updateShift()
         classifyNow()
         refresh()
-        installHeightConstraint()
+        applyHeight()
         keyboardOpened()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // iOS first shows a keyboard taller than it asks for, and only accepts a new height once the
-        // keyboard is on screen, so ask again now.
-        installHeightConstraint()
+        // iOS 26 first shows a custom keyboard taller than it asks for and only takes a new height once
+        // the keyboard is on screen, so ask again now.
+        applyHeight()
+        view.setNeedsUpdateConstraints()
+        if abs(view.bounds.height - totalHeight) > 1, let h = heightConstraint {
+            // Still the wrong height: change the constraint now that we're on screen, then put it back.
+            h.constant = totalHeight + 1
+            view.layoutIfNeeded()
+            DispatchQueue.main.async { [weak self] in self?.applyHeight() }
+        }
+        #if DEBUG
+        NSLog("ReThink keyboard: appeared, height %.1f, wanted %.1f", view.bounds.height, totalHeight)
+        #endif
     }
 
-    /// A required height constraint on the keyboard's view: the way iOS lets a keyboard choose its height.
-    private func installHeightConstraint() {
-        heightConstraint?.isActive = false
-        let h = view.heightAnchor.constraint(equalToConstant: totalHeight)
-        h.isActive = true
-        heightConstraint = h
-        view.setNeedsLayout()
+    override func updateViewConstraints() {
+        applyHeight()
+        super.updateViewConstraints()
+    }
+
+    /// The keyboard's height: one constraint on its view at priority 999. Not required, because iOS adds
+    /// its own required height while it settles the keyboard, and a clash makes iOS keep its own.
+    private func applyHeight() {
+        let h: NSLayoutConstraint
+        if let existing = heightConstraint {
+            h = existing
+        } else {
+            h = view.heightAnchor.constraint(equalToConstant: totalHeight)
+            h.priority = UILayoutPriority(999)
+            h.identifier = "rethink-keyboard-height"
+            heightConstraint = h
+        }
+        var changed = false
+        if h.constant != totalHeight {
+            h.constant = totalHeight
+            changed = true
+        }
+        if !h.isActive {
+            h.isActive = true
+            changed = true
+        }
+        if changed { view.setNeedsLayout() }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -440,18 +470,20 @@ final class KeyboardViewController: UIInputViewController {
         return true
     }
 
-    private var returnKey: (title: String, primary: Bool) {
+    /// The return key's name, its symbol (iOS 26 draws symbols, not words) and whether it is blue.
+    private var returnKey: (title: String, symbol: String?, primary: Bool) {
+        let modern = KeyboardTheme(dark: false).modern
         switch proxy.returnKeyType ?? .default {
-        case .go: return ("go", true)
-        case .google, .yahoo, .search: return ("search", true)
-        case .join: return ("join", true)
-        case .next: return ("next", false)
-        case .route: return ("route", true)
-        case .send: return ("send", true)
-        case .done: return ("done", true)
-        case .emergencyCall: return ("emergency call", true)
-        case .continue: return ("continue", true)
-        default: return ("return", false)
+        case .go: return ("go", modern ? "arrow.right" : nil, true)
+        case .google, .yahoo, .search: return ("search", modern ? "magnifyingglass" : nil, true)
+        case .join: return ("join", nil, true)
+        case .next: return ("next", modern ? "arrow.right" : nil, modern)
+        case .route: return ("route", nil, true)
+        case .send: return ("send", modern ? "arrow.up" : nil, true)
+        case .done: return ("done", modern ? "checkmark" : nil, true)
+        case .emergencyCall: return ("emergency call", nil, true)
+        case .continue: return ("continue", nil, true)
+        default: return ("return", modern ? "return.left" : nil, modern)
         }
     }
 
@@ -509,8 +541,7 @@ final class KeyboardViewController: UIInputViewController {
         topBar.apply(slots: suggestions.slots, banner: banner, theme: theme)
         refreshKeys()
         emojiPanel?.apply(theme: theme)
-        let h = totalHeight
-        if heightConstraint?.constant != h { heightConstraint?.constant = h }
+        applyHeight()
         view.setNeedsLayout()
     }
 
@@ -519,7 +550,8 @@ final class KeyboardViewController: UIInputViewController {
         let enabled = !(proxy.enablesReturnKeyAutomatically ?? false) || proxy.hasText
         keyboardView.apply(.init(width: metrics.width, mode: mode, shift: shift,
                                  bottom: BottomRow(proxy.keyboardType ?? .default), showGlobe: needsInputModeSwitchKey,
-                                 dark: isDark, returnTitle: r.title, returnPrimary: r.primary, returnEnabled: enabled))
+                                 dark: isDark, returnTitle: r.title, returnSymbol: r.symbol, returnPrimary: r.primary,
+                                 returnEnabled: enabled))
     }
 
     private func layoutViews() {

@@ -12,9 +12,14 @@ struct KeyboardTheme {
     }
 
     var keyColor: UIColor { dark ? UIColor(white: 0.42, alpha: 1) : .white }
-    var systemKeyColor: UIColor {
+    /// Shift, delete, 123 and return: a darker shade before iOS 26, the same colour as letters since.
+    var systemKeyColor: UIColor { modern ? keyColor : pressedKeyColor }
+    /// A key while it is held down (keys without a balloon).
+    var pressedKeyColor: UIColor {
         dark ? UIColor(white: 0.28, alpha: 1) : UIColor(red: 171 / 255, green: 176 / 255, blue: 186 / 255, alpha: 1)
     }
+    /// iOS 26 keys are flat; earlier ones have a 1pt shadow underneath.
+    var keyShadow: Bool { !modern }
     var shadowColor: UIColor {
         dark ? UIColor(white: 0, alpha: 0.45) : UIColor(red: 137 / 255, green: 138 / 255, blue: 141 / 255, alpha: 1)
     }

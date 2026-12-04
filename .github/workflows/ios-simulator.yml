@@ -8,7 +8,7 @@ on:
 
 jobs:
   simulator:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 50
     env:
       OUT: ${{ github.workspace }}/out
@@ -31,6 +31,9 @@ jobs:
 
       - name: Pick and boot an iPhone simulator
         run: |
+          # The newest Xcode on the image, for the newest iOS simulator.
+          newest=$(ls -d /Applications/Xcode_[0-9]*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
           xcodebuild -version
           udid=$(xcrun simctl list devices available -j | python3 -c '
           import json, re, sys
@@ -112,6 +115,22 @@ jobs:
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" \
             --output-path "$OUT/attachments" > /dev/null 2>&1 || true
           exit $status
+
+      - name: Photograph ReThink's keyboard on the same boxes (light and dark)
+        if: always()
+        working-directory: ios
+        env:
+          TEST_RUNNER_RETHINK_SHOTS: ${{ github.workspace }}/out/screenshots
+        run: |
+          for look in light dark; do
+            xcrun simctl ui "$UDID" appearance $look
+            TEST_RUNNER_RETHINK_REFERENCE_TAG=$look xcodebuild test-without-building -project KindKeys.xcodeproj \
+              -scheme KindKeys -destination "id=$UDID" -derivedDataPath build \
+              -only-testing:KindKeysUITests/ReThinkKeyboardGalleryTests \
+              -resultBundlePath "$RUNNER_TEMP/gallery-$look.xcresult" > "$OUT/gallery-$look.log" 2>&1 || true
+            grep -E "error:|Test Case.*(passed|failed)" "$OUT/gallery-$look.log" | head -10 || true
+          done
+          xcrun simctl ui "$UDID" appearance light
 
       - name: What the parent's server received
         if: always()
