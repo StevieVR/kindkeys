@@ -48,6 +48,8 @@ final class KeyboardViewController: UIInputViewController {
         h.priority = UILayoutPriority(999)
         h.isActive = true
         heightConstraint = h
+        // Let the height constraint decide the keyboard's height rather than iOS's default.
+        inputView?.allowsSelfSizing = true
 
         keyboardView.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         keyboardView.onCharacter = { [weak self] c in self?.insertCharacter(c) }
@@ -512,13 +514,27 @@ final class KeyboardViewController: UIInputViewController {
         let m = metrics
         let top = topHeight
         root.frame = view.bounds
+        // If iOS makes the keyboard taller than asked, the keys stay at the bottom, next to the globe bar.
+        let y = max(0, view.bounds.height - totalHeight)
         topBar.isHidden = top == 0
-        topBar.frame = CGRect(x: 0, y: 0, width: m.width, height: top)
+        topBar.frame = CGRect(x: 0, y: y, width: m.width, height: top)
         keyboardView.isHidden = showingEmoji
-        keyboardView.frame = CGRect(x: 0, y: top, width: m.width, height: m.keysHeight)
+        keyboardView.frame = CGRect(x: 0, y: y + top, width: m.width, height: m.keysHeight)
         if let panel = emojiPanel {
             panel.isHidden = !showingEmoji
-            panel.frame = CGRect(x: 0, y: top, width: m.width, height: m.topBarHeight + m.keysHeight)
+            panel.frame = CGRect(x: 0, y: y + top, width: m.width, height: m.topBarHeight + m.keysHeight)
         }
+        #if DEBUG
+        if view.bounds.height != loggedHeight {
+            loggedHeight = view.bounds.height
+            NSLog("ReThink keyboard: height %.1f, wanted %.1f, width %.1f, constraints %@",
+                  view.bounds.height, totalHeight, view.bounds.width,
+                  view.constraintsAffectingLayout(for: .vertical).map(\.description).joined(separator: " | "))
+        }
+        #endif
     }
+
+    #if DEBUG
+    private var loggedHeight: CGFloat = -1
+    #endif
 }

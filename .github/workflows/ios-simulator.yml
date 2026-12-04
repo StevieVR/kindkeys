@@ -75,6 +75,9 @@ jobs:
           TEST_RUNNER_RETHINK_SHOTS: ${{ github.workspace }}/out/screenshots
         run: |
           export TEST_RUNNER_RETHINK_CODE="$PAIRING_CODE"
+          xcrun simctl spawn "$UDID" log stream --style compact \
+            --predicate 'process == "KindKeysKeyboard" AND eventMessage CONTAINS "ReThink"' > "$OUT/keyboard.log" 2>&1 &
+          logs=$!
           xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone.mp4" &
           rec=$!
           sleep 2
@@ -83,7 +86,9 @@ jobs:
             -destination "id=$UDID" -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
             > "$OUT/test.log" 2>&1 || status=$?
           kill -INT $rec; wait $rec || true
-          grep -E "Test Case|error:|Couldn't find|XCTAssert|didn't" "$OUT/test.log" | head -40 || true
+          kill $logs || true
+          grep -E "Test Case|error:|Couldn't find|XCTAssert|didn't|ReThink frames" "$OUT/test.log" | head -40 || true
+          grep "ReThink keyboard" "$OUT/keyboard.log" | cut -c1-400 | head -10 || true
           if [ $status -ne 0 ]; then
             sed -n '/==== UI tree/,/==== end of UI tree/p' "$OUT/test.log" | head -400
           fi

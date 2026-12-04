@@ -80,6 +80,9 @@ final class ReThinkFlowTests: XCTestCase {
         let practice = textBox(in: app, labelled: "Type here with ReThink")
         practice.tap()
         useReThinkKeyboard(in: app)
+        sleep(1)
+        print("ReThink frames: q \(key("rethink.key.q", in: app).frame), space \(key("rethink.key.space", in: app).frame), "
+              + "globe bar \(app.buttons["Next keyboard"].firstMatch.frame), window \(app.windows.firstMatch.frame)")
         shot("rethink-keyboard", app)
         type(message, in: app)
         find(banner(in: app), in: app, "the warning above the keyboard", timeout: 8)
@@ -96,6 +99,10 @@ final class ReThinkFlowTests: XCTestCase {
         }
         XCTAssertTrue(messages.wait(for: .runningForeground, timeout: 25), "Messages didn't open")
         dismissSheets(messages)
+        // The simulator's Messages has sample chats but no new-message button: open the first chat.
+        if !messages.textViews["messageBodyField"].waitForExistence(timeout: 4) {
+            find(messages.cells.firstMatch, in: messages, "a chat in Messages").tap()
+        }
         let body = textBox(in: messages, labelled: "messageBodyField")
         body.tap()
         useReThinkKeyboard(in: messages)
