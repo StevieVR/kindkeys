@@ -55,6 +55,8 @@ extension XCUIApplication {
 final class KeyTapper {
     private let host: XCUIApplication
     private var places: [String: CGPoint] = [:]
+    /// Keys looked for and not found: looking again for each one would cost seconds every time.
+    private var missing: Set<String> = []
 
     init(_ host: XCUIApplication) {
         self.host = host
@@ -63,8 +65,11 @@ final class KeyTapper {
     /// Taps the key with this identifier ("rethink.key.q"); false if the keyboard has no such key.
     @discardableResult
     func tap(_ id: String) -> Bool {
-        if places[id] == nil { look() }
-        guard let point = places[id] else { return false }
+        if places[id] == nil && !missing.contains(id) { look() }
+        guard let point = places[id] else {
+            missing.insert(id)
+            return false
+        }
         host.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
         return true
     }
@@ -79,7 +84,10 @@ final class KeyTapper {
         // A snapshot gives each key's frame inside the keyboard; the keyboard's own frame on screen,
         // asked for once, turns those into places on screen.
         let board = host.descendants(matching: .any)["rethink.keyboard"]
-        guard board.waitForExistence(timeout: 4), let snap = try? host.snapshot() else { return }
+        guard board.waitForExistence(timeout: 4), let snap = try? host.snapshot() else {
+            print("KeyTapper: no ReThink keyboard on screen")
+            return
+        }
         var boardInSnapshot: CGRect?
         var frames: [String: CGRect] = [:]
         func walk(_ s: XCUIElementSnapshot) {
@@ -88,11 +96,15 @@ final class KeyTapper {
             s.children.forEach(walk)
         }
         walk(snap)
-        guard let inSnapshot = boardInSnapshot else { return }
+        guard let inSnapshot = boardInSnapshot else {
+            print("KeyTapper: no keyboard in the snapshot")
+            return
+        }
         let dx = board.frame.minX - inSnapshot.minX, dy = board.frame.minY - inSnapshot.minY
         for (id, f) in frames {
             places[id] = CGPoint(x: f.midX + dx, y: f.midY + dy)
         }
+        print("KeyTapper: \(frames.count) keys, keyboard at \(board.frame), offset \(dx), \(dy)")
     }
 }
 

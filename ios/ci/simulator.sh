@@ -62,7 +62,7 @@ finish() {
   [ -n "${UDID:-}" ] && xcrun simctl ui "$UDID" appearance light > /dev/null 2>&1
   note "took about $(minutes) min"
   if [ "$ZIP" = true ]; then
-    (cd "$ROOT" && rm -f rethink-run.zip && zip -qry rethink-run.zip out)
+    (cd "$ROOT" && rm -f rethink-run.zip && zip -qry rethink-run.zip out && ls -la rethink-run.zip)
   fi
   exit $failed
 }
@@ -116,7 +116,7 @@ fi
 cd "$ROOT/ios"
 command -v xcodegen > /dev/null || brew install xcodegen > /dev/null
 xcodegen generate > /dev/null
-if ! with_limit 12 xcodebuild build-for-testing -project KindKeys.xcodeproj -scheme KindKeys \
+if ! with_limit 20 xcodebuild build-for-testing -project KindKeys.xcodeproj -scheme KindKeys \
     -destination "generic/platform=iOS Simulator" -derivedDataPath build ARCHS=arm64 \
     CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= > "$OUT/build.log" 2>&1; then
   note "!! build failed"
@@ -148,7 +148,7 @@ if [ "$IPA" = true ]; then
     mkdir -p "$ROOT/out-ipa" && rm -f "$ROOT/out-ipa/KindKeys.ipa"
     zip -qry "$ROOT/out-ipa/KindKeys.ipa" Payload
   }
-  if with_limit 12 build_ipa > "$OUT/ipa-build.log" 2>&1; then
+  if with_limit 15 build_ipa > "$OUT/ipa-build.log" 2>&1; then
     note "app file for the phone: built ($(du -h "$ROOT/out-ipa/KindKeys.ipa" | cut -f1))"
   else
     note "!! app file for the phone: FAILED"
@@ -157,8 +157,8 @@ if [ "$IPA" = true ]; then
   fi
 fi
 
-# The simulator should be ready by now; give it up to 6 more minutes.
-for i in $(seq 1 360); do kill -0 $boot 2>/dev/null || break; sleep 1; done
+# The simulator should be ready by now; give it up to 10 more minutes.
+for i in $(seq 1 600); do kill -0 $boot 2>/dev/null || break; sleep 1; done
 if kill -0 $boot 2>/dev/null || ! wait $boot; then
   note "!! the simulator didn't start"
   { echo '```'; tail -20 "$OUT/boot.log"; echo '```'; } >> "$SUMMARY"
@@ -191,6 +191,7 @@ export TEST_RUNNER_RETHINK_SHOTS="$OUT/screenshots"
 # One UI test (or class of them), at most N minutes: name for the log, minutes, -only-testing value.
 run_tests() {
   local name=$1 limit=$2 only=$3
+  echo "$name: starting ($(minutes) min, at most $limit more)"
   with_limit "$limit" xcodebuild test-without-building -project KindKeys.xcodeproj -scheme KindKeys \
     -destination "id=$UDID" -derivedDataPath build -only-testing:"$only" \
     -resultBundlePath "$RESULTS/$name.xcresult" > "$OUT/$name.log" 2>&1
@@ -199,7 +200,11 @@ run_tests() {
     note "$name: passed ($(minutes) min)"
   else
     note "!! $name: FAILED ($(minutes) min)"
-    { echo '```'; grep -E "error:|XCTAssert|Couldn't find|Test Case.*failed" "$OUT/$name.log" | head -15; echo '```'; } >> "$SUMMARY"
+    { echo '```'; grep -E "error:|XCTAssert|Couldn't find|Test Case.*failed|stopped after" "$OUT/$name.log" | head -15; echo '```'; } >> "$SUMMARY"
+    # Where it got to, in this run's log too (the service's log may be all there is to look at).
+    echo "---- last steps of $name:"
+    grep -E "^ *t = |error:|XCTAssert|Couldn't find|stopped after|KeyTapper" "$OUT/$name.log" | tail -60 | cut -c1-200
+    echo "----"
     failed=1
   fi
   return $status
@@ -208,7 +213,7 @@ run_tests() {
 if [ "$REFERENCE" = true ]; then
   for look in light dark; do
     xcrun simctl ui "$UDID" appearance $look
-    TEST_RUNNER_RETHINK_REFERENCE_TAG=$look run_tests "apple-$look" 8 KindKeysUITests/AppleKeyboardReferenceTests
+    TEST_RUNNER_RETHINK_REFERENCE_TAG=$look run_tests "apple-$look" 12 KindKeysUITests/AppleKeyboardReferenceTests
   done
   xcrun simctl ui "$UDID" appearance light
 fi
@@ -220,7 +225,7 @@ if [ "$FLOW" = true ]; then
   xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone.mp4" > /dev/null 2>&1 &
   rec=$!
   sleep 2
-  if ! run_tests flow 8 KindKeysUITests/ReThinkFlowTests; then
+  if ! run_tests flow 15 KindKeysUITests/ReThinkFlowTests; then
     sed -n '/==== UI tree/,/==== end of UI tree/p' "$OUT/flow.log" | head -400 > "$OUT/flow-ui-tree.txt"
   fi
   # Ctrl-C makes simctl finish the video; if it hasn't stopped after 10 seconds, stop it anyway.
@@ -237,7 +242,7 @@ if [ "$HEIGHTS" = true ]; then
     # A fresh keyboard process each time, so each method starts from scratch.
     pkill -9 -x KindKeysKeyboard
     echo "--- method $method" >> "$OUT/keyboard.log"
-    TEST_RUNNER_RETHINK_HEIGHT_METHOD=$method run_tests "height-$method" 3 \
+    TEST_RUNNER_RETHINK_HEIGHT_METHOD=$method run_tests "height-$method" 5 \
       KindKeysUITests/ReThinkKeyboardGalleryTests/testHeightMethod
   done
   { echo "### Keyboard heights"; echo '```'; cat "$OUT"/screenshots/heights/method-*.txt 2>/dev/null; echo '```'; } >> "$SUMMARY"
@@ -252,7 +257,7 @@ for look in $looks; do
   # ReThink's keyboard on the same boxes Apple's was photographed on.
   pkill -9 -x KindKeysKeyboard
   xcrun simctl ui "$UDID" appearance $look
-  TEST_RUNNER_RETHINK_REFERENCE_TAG=$look run_tests "pictures-$look" 10 \
+  TEST_RUNNER_RETHINK_REFERENCE_TAG=$look run_tests "pictures-$look" 15 \
     KindKeysUITests/ReThinkKeyboardGalleryTests/testReThinkKeyboardGallery
 done
 

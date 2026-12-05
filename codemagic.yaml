@@ -9,12 +9,13 @@
 #   REFERENCE  Apple's own keyboard again, light and dark (about 5 min)
 #   HEIGHTS    each way of asking iOS for the keyboard's height
 #   IPA        the app file for the phone (about 2 min)
-# Setting up (Mac, build, simulator) takes about 3 minutes on top.
+# Setting up (Mac, build, simulator) took about 5 minutes on the first run; the tests run slower here too.
 workflows:
   iphone-simulator:
     name: iPhone simulator test
     instance_type: mac_mini_m2
-    max_build_duration: 45
+    # Its free Mac builds about 3x slower than GitHub's; each part also has its own limit in the script.
+    max_build_duration: 60
     environment:
       xcode: latest
       vars:
@@ -26,10 +27,12 @@ workflows:
         ZIP: "true"
     scripts:
       - name: Run the chosen parts on an iPhone simulator
-        script: bash ios/ci/simulator.sh
+        script: ZIP=true bash ios/ci/simulator.sh
         # Keep the results even when a test fails: summary.md in them says what failed.
         ignore_failure: true
     artifacts:
       - rethink-run.zip
       - out/summary.md
+      - out/*.log
+      - out/*.txt
       - out-ipa/KindKeys.ipa
