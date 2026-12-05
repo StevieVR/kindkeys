@@ -1,14 +1,16 @@
 name: iOS build
 
+# Started by hand only (gh workflow run ios.yml): GitHub's free minutes count each Mac minute as 10,
+# so pushes don't build. The simulator test can build the same app file in its own run (ipa: true).
 on:
-  push:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
     defaults:
       run:
         working-directory: ios
@@ -25,7 +27,7 @@ jobs:
 
       - name: Generate the Xcode project
         run: |
-          brew install xcodegen
+          command -v xcodegen > /dev/null || brew install xcodegen
           xcodegen generate
 
       - name: Build the app and keyboard (no signing)
@@ -55,9 +57,11 @@ jobs:
         with:
           name: KindKeys-ipa
           path: ios/KindKeys.ipa
+          retention-days: 14
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: build-log
           path: ios/build.log
+          retention-days: 3

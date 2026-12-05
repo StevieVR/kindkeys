@@ -1,11 +1,27 @@
 name: iPhone simulator test
 
-# Runs only when started by hand (Actions tab, or: gh workflow run ios-simulator.yml).
+# Runs only when started by hand (Actions tab, or: gh workflow run ios-simulator.yml -f pictures=light).
 # Starts a ReThink server on the Mac, then walks through the app on an iPhone simulator
 # and uploads screenshots, a video and the alerts the server received.
+#
+# Mac time is scarce: GitHub's free 2,000 minutes a month count each Mac minute as 10. Pick only the
+# parts needed. Setting up takes about 3 minutes; then the walk-through about 3, keyboard pictures
+# about 5 per look (light, dark), Apple's keyboard about 5, the app file for the phone about 3.
 on:
   workflow_dispatch:
     inputs:
+      flow:
+        description: Walk through ReThink (linking, typing, the warning, the parent being told)
+        type: boolean
+        default: true
+      pictures:
+        description: Photograph ReThink's keyboard on every kind of text box
+        type: choice
+        options:
+          - none
+          - light
+          - light and dark
+        default: none
       reference:
         description: Photograph Apple's own keyboard again (light and dark)
         type: boolean
@@ -14,13 +30,20 @@ on:
         description: Try each way of asking iOS for the keyboard's height again
         type: boolean
         default: false
+      ipa:
+        description: Also build the app file for the phone (KindKeys.ipa)
+        type: boolean
+        default: false
 
 jobs:
   simulator:
     runs-on: xcode-27
-    timeout-minutes: 75
+    # Each step has its own limit too, so a stuck test can't use up the month's minutes.
+    timeout-minutes: 45
     env:
       OUT: ${{ github.workspace }}/out
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - uses: actions/checkout@v4
 
@@ -39,6 +62,7 @@ jobs:
           echo "Pairing code: $code"
 
       - name: Pick and boot an iPhone simulator
+        timeout-minutes: 6
         run: |
           # The newest Xcode on the image, for the newest iOS simulator.
           newest=$(ls -d /Applications/Xcode_[0-9]*.app | grep -v -i beta | sort -V | tail -1)
@@ -90,9 +114,10 @@ jobs:
             done' > "$OUT/hold-watcher.log" 2>&1 &
 
       - name: Build the app, keyboard and UI test
+        timeout-minutes: 12
         working-directory: ios
         run: |
-          brew install xcodegen
+          command -v xcodegen > /dev/null || brew install xcodegen
           xcodegen generate
           xcodebuild build-for-testing -project KindKeys.xcodeproj -scheme KindKeys \
             -destination "id=$UDID" -derivedDataPath build \
@@ -106,6 +131,7 @@ jobs:
 
       - name: Photograph Apple's keyboard for reference (light and dark)
         if: inputs.reference
+        timeout-minutes: 12
         working-directory: ios
         env:
           TEST_RUNNER_RETHINK_SHOTS: ${{ github.workspace }}/out/screenshots
@@ -122,6 +148,8 @@ jobs:
           ls -la "$OUT/screenshots/reference" || true
 
       - name: Walk through ReThink on the simulator (recorded)
+        if: inputs.flow
+        timeout-minutes: 10
         working-directory: ios
         env:
           TEST_RUNNER_RETHINK_SERVER: http://127.0.0.1:8787
@@ -148,6 +176,7 @@ jobs:
 
       - name: Try each way of asking iOS for the keyboard's height
         if: always() && inputs.heights
+        timeout-minutes: 15
         working-directory: ios
         env:
           TEST_RUNNER_RETHINK_SHOTS: ${{ github.workspace }}/out/screenshots
@@ -169,13 +198,15 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Photograph ReThink's keyboard on the same boxes (light and dark)
-        if: always()
+      - name: Photograph ReThink's keyboard on the same boxes (${{ inputs.pictures }})
+        if: always() && inputs.pictures != 'none'
+        timeout-minutes: 25
         working-directory: ios
         env:
           TEST_RUNNER_RETHINK_SHOTS: ${{ github.workspace }}/out/screenshots
+          LOOKS: ${{ inputs.pictures == 'light and dark' && 'light dark' || 'light' }}
         run: |
-          for look in light dark; do
+          for look in $LOOKS; do
             pkill -9 -x KindKeysKeyboard || true
             xcrun simctl ui "$UDID" appearance $look
             TEST_RUNNER_RETHINK_REFERENCE_TAG=$look xcodebuild test-without-building -project KindKeys.xcodeproj \
@@ -185,6 +216,40 @@ jobs:
             grep -E "error:|Test Case.*(passed|failed)" "$OUT/gallery-$look.log" | head -10 || true
           done
           xcrun simctl ui "$UDID" appearance light
+
+      - name: Build the app file for the phone (no signing)
+        if: inputs.ipa && !cancelled()
+        timeout-minutes: 12
+        working-directory: ios
+        run: |
+          # The Swift classifier must give the same answers as the Python model.
+          swiftc -O Shared/ToxicityClassifier.swift Tests/main.swift -o "$RUNNER_TEMP/parity"
+          "$RUNNER_TEMP/parity" Shared/Resources/model.bin Shared/Resources/model.json Tests/parity_vectors.json
+          xcodebuild -project KindKeys.xcodeproj -scheme KindKeys -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > "$OUT/device-build.log" 2>&1 || { grep -E "error:|failed" "$OUT/device-build.log" | sort -u | head -100; exit 1; }
+          rm -rf Payload && mkdir Payload
+          cp -R build-device/Build/Products/Release-iphoneos/KindKeys.app Payload/
+          # Ad-hoc signature only to record the App Group entitlement; sideloading tools re-sign it.
+          codesign -f -s - --entitlements KindKeysKeyboard/KindKeysKeyboard.entitlements Payload/KindKeys.app/PlugIns/KindKeysKeyboard.appex
+          codesign -f -s - --entitlements KindKeys/KindKeys.entitlements Payload/KindKeys.app
+          # Without the App Group the keyboard can't see the child's link, so the parent is never told.
+          for b in Payload/KindKeys.app Payload/KindKeys.app/PlugIns/KindKeysKeyboard.appex; do
+            codesign -d --entitlements :- "$b" 2>/dev/null | grep -q "group.com.kindkeys.app" \
+              || { echo "::error::$b has no App Group entitlement"; exit 1; }
+          done
+          mkdir -p "$RUNNER_TEMP/ipa"
+          zip -qry "$RUNNER_TEMP/ipa/KindKeys.ipa" Payload
+          ls -la "$RUNNER_TEMP/ipa/KindKeys.ipa"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.ipa && !cancelled()
+        with:
+          name: KindKeys-ipa
+          path: ${{ runner.temp }}/ipa/KindKeys.ipa
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: What the parent's server received
         if: always()
@@ -210,3 +275,5 @@ jobs:
         with:
           name: iphone-simulator-run
           path: out/
+          # GitHub's free plan stores 500 MB of these; a run is up to 100 MB.
+          retention-days: 3
