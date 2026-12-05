@@ -56,7 +56,22 @@ final class ReThinkFlowTests: XCTestCase {
         // 2. Settings › ReThink › Keyboards: turn on the keyboard and Allow Full Access.
         openSettings.tap()
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20), "Settings didn't open")
-        if row("Keyboards", in: settings).waitForExistence(timeout: 8) {
+        // Settings opens on ReThink's own page or on its main page: carry on with whichever comes up,
+        // rather than waiting out the first before trying the second.
+        let keyboardsRow = row("Keyboards", in: settings)
+        let general = settings.buttons["com.apple.settings.general"]
+        var onReThinkPage = false
+        for _ in 0..<16 {
+            if keyboardsRow.exists { onReThinkPage = true; break }
+            if general.exists {
+                // The main page can show for a moment on the way to ReThink's page.
+                sleep(1)
+                onReThinkPage = keyboardsRow.exists
+                break
+            }
+            usleep(500_000)
+        }
+        if onReThinkPage {
             // ReThink's own page in Settings.
             tapRow("Keyboards", in: settings)
             turnOn(find(settings.switches["ReThink"], in: settings, "the ReThink keyboard switch"))
@@ -112,7 +127,7 @@ final class ReThinkFlowTests: XCTestCase {
         XCTAssertTrue(messages.wait(for: .runningForeground, timeout: 25), "Messages didn't open")
         dismissSheets(messages)
         // The simulator's Messages has sample chats but no new-message button: open the first chat.
-        if !messages.textViews["messageBodyField"].waitForExistence(timeout: 4) {
+        if !textBoxQuery(in: messages, labelled: "messageBodyField").waitForExistence(timeout: 4) {
             find(messages.cells.firstMatch, in: messages, "a chat in Messages").tap()
         }
         let body = textBox(in: messages, labelled: "messageBodyField")
@@ -154,14 +169,16 @@ final class ReThinkFlowTests: XCTestCase {
     }
 
     /// A Settings row by its title ("Keyboards" also matches "Keyboards, 3").
+    /// Buttons, cells and plain text are looked for in one search, so waiting for a row doesn't sit on
+    /// one kind (while the page is still loading) when it turns out to be another.
     private func row(_ title: String, in host: XCUIApplication, prefix: Bool = false) -> XCUIElement {
-        let predicate = prefix
+        let label = prefix
             ? NSPredicate(format: "label BEGINSWITH %@", title)
             : NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title + ",")
-        let buttons = host.buttons.matching(predicate)
-        let cells = host.cells.matching(predicate)
-        let texts = host.staticTexts.matching(predicate)
-        return buttons.count > 0 ? buttons.firstMatch : (cells.count > 0 ? cells.firstMatch : texts.firstMatch)
+        let types = [XCUIElement.ElementType.button, .cell, .staticText].map { $0.rawValue } as NSArray
+        let kind = NSPredicate(format: "elementType IN %@", types)
+        return host.descendants(matching: .any)
+            .matching(NSCompoundPredicate(andPredicateWithSubpredicates: [kind, label])).firstMatch
     }
 
     /// Taps a Settings row, scrolling down to it if needed.
@@ -185,13 +202,22 @@ final class ReThinkFlowTests: XCTestCase {
         XCTAssertEqual(toggle.value as? String, "1", "\(toggle.label) didn't turn on")
     }
 
+    /// A text view or text field, found in one search (looking for a text view first cost 10 seconds
+    /// wherever the box turned out to be a text field: the practice box, and Messages on iOS 27, whose
+    /// text box is a text view up to iOS 26).
     private func textBox(in host: XCUIApplication, labelled label: String) -> XCUIElement {
-        let match = NSPredicate(format: "identifier == %@ OR label == %@ OR placeholderValue == %@", label, label, label)
-        let views = host.textViews.matching(match).firstMatch
-        if views.waitForExistence(timeout: 10) { return views }
-        let fields = host.textFields.matching(match).firstMatch
-        if fields.exists { return fields }
-        return find(host.textViews.firstMatch, in: host, "a text box (\(label))")
+        let box = textBoxQuery(in: host, labelled: label)
+        if box.waitForExistence(timeout: 10) { return box }
+        let any = host.textViews.firstMatch.exists ? host.textViews.firstMatch : host.textFields.firstMatch
+        return find(any, in: host, "a text box (\(label))")
+    }
+
+    /// The text view or text field with this identifier, label or placeholder, without waiting for it.
+    private func textBoxQuery(in host: XCUIApplication, labelled label: String) -> XCUIElement {
+        let types = [XCUIElement.ElementType.textView, .textField].map { $0.rawValue } as NSArray
+        let match = NSPredicate(format: "elementType IN %@ AND (identifier == %@ OR label == %@ OR placeholderValue == %@)",
+                                types, label, label, label)
+        return host.descendants(matching: .any).matching(match).firstMatch
     }
 
     private func key(_ id: String, in host: XCUIApplication) -> XCUIElement {
