@@ -119,6 +119,12 @@ struct KeyboardMetrics {
     /// iOS cuts off what's outside it (square-bottomed bottom row), so the keys stay inside: same sizes
     /// and spacing as Apple's, 4pt higher.
     var bottomOverhang: CGFloat { 0 }
+    /// iOS 26+: the shortest suggestion bar worth showing (the 17pt words without cutting them off).
+    var minTopBarHeight: CGFloat { modern ? 18 : topBarHeight }
+    /// iOS 26+: Apple's own keyboard is 226pt tall on iPhone. iOS gives a third-party keyboard 216pt
+    /// when it asks for more, but did give 226 once, so that's what ReThink asks for: room for Apple-size
+    /// keys and a slightly shorter bar.
+    var appleHeight: CGFloat { 226 }
     var showsCallouts: Bool { !landscape }
 }
 

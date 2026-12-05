@@ -657,14 +657,21 @@ final class KeyboardViewController: UIInputViewController {
     /// words), and no autocorrection either, since there's nowhere to show what would be changed.
     /// (Drawing the bar above the view was tried: iOS shows nothing there in Messages and most apps.)
     private var suggestionsFit: Bool {
+        view.bounds.height == 0 || barRoom >= metrics.minTopBarHeight
+    }
+
+    /// Room for the bar above the first row of keys, keeping 2pt clear of them.
+    private var barRoom: CGFloat {
         let m = metrics
-        let room = view.bounds.height - (m.keysHeight - m.bottomOverhang)
-        return view.bounds.height == 0 || room >= m.topBarHeight - 4
+        return view.bounds.height - (m.keysHeight - m.bottomOverhang) + m.firstRowTop - 2
     }
 
     private var totalHeight: CGFloat {
         let m = metrics
-        return topHeight + (showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight)
+        let wanted = topHeight + (showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight)
+        // iOS 26+: no more than Apple's own keyboard height (unless there's a warning to fit), which iOS
+        // may grant where it turns down anything taller.
+        return m.modern && banner == nil ? min(wanted, m.appleHeight) : wanted
     }
 
     private func refresh() {
@@ -703,8 +710,14 @@ final class KeyboardViewController: UIInputViewController {
         // the top of the keys instead of pushing keys off the bottom.
         let lower = showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight - m.bottomOverhang
         let keysY = view.bounds.height - lower
-        let barHeight = banner != nil ? min(top, view.bounds.height) : min(top, max(0, keysY))
-        let barY = max(0, keysY - barHeight)
+        var barHeight = banner != nil ? min(top, view.bounds.height) : min(top, max(0, keysY))
+        var barY = max(0, keysY - barHeight)
+        if banner == nil && !showingEmoji && keysY < top {
+            // Not quite room for the full bar (226pt on iOS 26+): a slightly shorter one over the gap
+            // above the first row, kept inside the view since iOS hides anything drawn above it.
+            barHeight = min(top, max(0, barRoom))
+            barY = 0
+        }
         topBar.isHidden = top == 0
         topBar.frame = CGRect(x: 0, y: barY, width: m.width, height: barHeight)
         // The warning covers the keys until it's hidden; otherwise key pop-ups rise over the bar.
