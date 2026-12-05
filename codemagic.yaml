@@ -41,3 +41,24 @@ workflows:
       - out/rethink-iphone.mp4
       - rethink-run.zip
       - out-ipa/KindKeys.ipa
+
+  # Only the app file for the phone (KindKeys.ipa, to install with AltStore): no simulator, about 5 minutes.
+  iphone-app:
+    name: iPhone app file
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+      vars:
+        FLOW: "false"
+        PICTURES: "none"
+        REFERENCE: "false"
+        HEIGHTS: "false"
+        IPA: "true"
+    scripts:
+      - name: Build the app file for the phone
+        script: bash ios/ci/simulator.sh
+    artifacts:
+      - out-ipa/KindKeys.ipa
+      - out/summary.md
+      - out/*.log

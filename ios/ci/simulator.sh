@@ -80,6 +80,13 @@ newest=$(ls -d /Applications/Xcode_[0-9]*.app 2>/dev/null | grep -v -i beta | so
 [ -n "$newest" ] && sudo xcode-select -s "$newest"
 note "$(xcodebuild -version | tr '\n' ' ')"
 
+# With no test chosen (only the app file for the phone), there's no simulator to start or build for.
+SIMULATOR=true
+if [ "$FLOW" != true ] && [ "$REFERENCE" != true ] && [ "$PICTURES" = none ] && [ "$HEIGHTS" != true ]; then
+  SIMULATOR=false
+fi
+
+if [ "$SIMULATOR" = true ]; then
 # The newest iPhone simulator ("iPhone 17" before "iPhone 17 Pro" on the same iOS).
 UDID=$(xcrun simctl list devices available -j | python3 -c '
 import json, re, sys
@@ -105,6 +112,7 @@ defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 # Start the simulator now and let it finish starting up while the app builds (saves a minute or two).
 ( xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b ) > "$OUT/boot.log" 2>&1 &
 boot=$!
+fi
 
 # The keyboard pictures and height tests need the keyboard turned on, which the walk-through does.
 if [ "$FLOW" != true ] && { [ "$PICTURES" != none ] || [ "$HEIGHTS" = true ]; }; then
@@ -116,15 +124,18 @@ fi
 cd "$ROOT/ios"
 command -v xcodegen > /dev/null || brew install xcodegen > /dev/null
 xcodegen generate > /dev/null
-if ! with_limit 20 xcodebuild build-for-testing -project KindKeys.xcodeproj -scheme KindKeys \
+if [ "$SIMULATOR" != true ]; then
+  :
+elif ! with_limit 20 xcodebuild build-for-testing -project KindKeys.xcodeproj -scheme KindKeys \
     -destination "generic/platform=iOS Simulator" -derivedDataPath build ARCHS=arm64 \
     CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= > "$OUT/build.log" 2>&1; then
   note "!! build failed"
   { echo '```'; grep -E "error:|failed" "$OUT/build.log" | sort -u | head -100; echo '```'; } >> "$SUMMARY"
   failed=1
   finish
+else
+  note "built for the simulator ($(minutes) min)"
 fi
-note "built for the simulator ($(minutes) min)"
 
 # The app file for the phone, while the simulator is still starting.
 if [ "$IPA" = true ]; then
@@ -156,6 +167,8 @@ if [ "$IPA" = true ]; then
     failed=1
   fi
 fi
+
+[ "$SIMULATOR" = true ] || finish
 
 # The simulator should be ready by now; give it up to 10 more minutes.
 for i in $(seq 1 600); do kill -0 $boot 2>/dev/null || break; sleep 1; done
