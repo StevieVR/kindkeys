@@ -218,7 +218,7 @@ final class ReThinkFlowTests: XCTestCase {
                 if !sawWarning { shot("warning-while-typing", host) }
                 sawWarning = true
                 sleep(1) // the warning ignores taps for its first moment
-                hide.tap()
+                if hide.exists && hide.isHittable { hide.tap() }
                 sleep(1)
             }
             let id = ch == " " ? "rethink.key.space" : "rethink.key." + String(ch).lowercased()

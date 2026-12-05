@@ -15,6 +15,15 @@ struct Verdict: Equatable {
     var notifyParent: Bool { level == .alert || level == .wellbeing }
 
     static let ok = Verdict(level: .ok, score: 0, reason: "")
+
+    /// More serious than another verdict: a higher level (wellbeing above alert above warn), or the same
+    /// level with a higher score.
+    func outranks(_ other: Verdict) -> Bool {
+        func rank(_ l: Level) -> Int {
+            switch l { case .ok: return 0; case .warn: return 1; case .alert: return 2; case .wellbeing: return 3 }
+        }
+        return rank(level) != rank(other.level) ? rank(level) > rank(other.level) : score > other.score
+    }
 }
 
 enum ModelError: Error {

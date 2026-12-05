@@ -287,27 +287,39 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Checks the message shortly after each change. A word still being typed only counts once the child
     /// stops for a moment, so "Hell" on the way to "Hello" doesn't flash a warning over the keys they're
-    /// typing on; finished words are checked straight away.
+    /// typing on; finished words are checked straight away. While a word is being typed the warning can
+    /// come up but not go away (half a word can make a message look better or worse than it is, and a
+    /// warning that comes and goes under a finger is worse than one that waits a moment).
     private func scheduleClassify() {
         classifyWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.classifyNow() }
         classifyWork = work
-        let midWord = lastText.last.map { $0.isLetter || $0.isNumber } ?? false
-        if midWord {
-            classifyNow(leavingOutLastWord: true)
+        if Self.unfinishedWordStart(lastText) != nil {
+            classifyNow(whileTyping: true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
         } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
         }
     }
 
-    private func classifyNow(leavingOutLastWord: Bool = false) {
-        var text = lastText
-        if leavingOutLastWord {
-            let end = text.lastIndex { !($0.isLetter || $0.isNumber) }.map { text.index(after: $0) } ?? text.startIndex
-            text = String(text[..<end])
+    /// Where the word being typed at the end of the text starts, if the text ends mid-word.
+    private static func unfinishedWordStart(_ text: String) -> String.Index? {
+        guard let last = text.last, last.isLetter || last.isNumber else { return nil }
+        return text.lastIndex { !($0.isLetter || $0.isNumber) }.map { text.index(after: $0) } ?? text.startIndex
+    }
+
+    /// whileTyping: only the finished words, and only to bring a warning up.
+    private func classifyNow(whileTyping: Bool = false) {
+        guard let classifier else { return }
+        let finished = Self.unfinishedWordStart(lastText).map { String(lastText[..<$0]) } ?? lastText
+        var v = classifier.classify(finished)
+        if whileTyping {
+            guard v.outranks(verdict) else { return }
+        } else if finished != lastText {
+            // After a pause the word being typed counts too, but can't make the message look better.
+            let whole = classifier.classify(lastText)
+            if whole.outranks(v) { v = whole }
         }
-        let v = classifier?.classify(text) ?? .ok
         if !v.showWarning {
             confirmingSend = false
             dismissedLevel = nil
@@ -668,10 +680,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private var totalHeight: CGFloat {
         let m = metrics
-        let wanted = topHeight + (showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight)
-        // iOS 26+: no more than Apple's own keyboard height (unless there's a warning to fit), which iOS
-        // may grant where it turns down anything taller.
-        return m.modern && banner == nil ? min(wanted, m.appleHeight) : wanted
+        return topHeight + (showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight)
     }
 
     private func refresh() {
