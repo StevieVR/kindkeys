@@ -1,12 +1,12 @@
 {
   "name": "kindkeys-hurtful-v1",
-  "trained_at": "2026-12-04T16:45:43Z",
+  "trained_at": "2026-12-05T13:42:38Z",
   "dim": 262144,
-  "bias": -3.9490130064634212,
+  "bias": -5.323319274421878,
   "max_words": 200,
   "char_gram_word_cap": 20,
-  "warn_threshold": 0.5482,
-  "alert_threshold": 0.873,
+  "warn_threshold": 0.497,
+  "alert_threshold": 0.8369,
   "wellbeing_phrases": [
     "better off dead",
     "better off without me",
@@ -99,82 +99,87 @@
     "validation": {
       "wiki": {
         "n": 31915,
-        "roc_auc": 0.9751,
-        "pr_auc": 0.8849,
-        "warn_precision": 0.826,
-        "warn_recall": 0.778,
-        "warn_false_positive_rate": 0.0189,
-        "alert_precision": 0.942,
-        "alert_recall": 0.595,
-        "alert_false_positive_rate": 0.0042
+        "roc_auc": 0.9738,
+        "pr_auc": 0.8791,
+        "warn_precision": 0.796,
+        "warn_recall": 0.786,
+        "warn_false_positive_rate": 0.0231,
+        "alert_precision": 0.93,
+        "alert_recall": 0.613,
+        "alert_false_positive_rate": 0.0053
       },
       "davidson": {
         "n": 3718,
-        "roc_auc": 0.9842,
-        "pr_auc": 0.9967,
-        "warn_precision": 0.978,
-        "warn_recall": 0.96,
-        "warn_false_positive_rate": 0.1038,
-        "alert_precision": 0.994,
-        "alert_recall": 0.912,
-        "alert_false_positive_rate": 0.0283
+        "roc_auc": 0.9838,
+        "pr_auc": 0.9966,
+        "warn_precision": 0.977,
+        "warn_recall": 0.964,
+        "warn_false_positive_rate": 0.1116,
+        "alert_precision": 0.992,
+        "alert_recall": 0.918,
+        "alert_false_positive_rate": 0.0346
       },
       "tweeteval": {
         "n": 1324,
-        "roc_auc": 0.8132,
-        "pr_auc": 0.7392,
+        "roc_auc": 0.8179,
+        "pr_auc": 0.7434,
         "warn_precision": 0.76,
-        "warn_recall": 0.519,
-        "warn_false_positive_rate": 0.0867,
-        "alert_precision": 0.867,
-        "alert_recall": 0.314,
+        "warn_recall": 0.538,
+        "warn_false_positive_rate": 0.0902,
+        "alert_precision": 0.876,
+        "alert_recall": 0.34,
         "alert_false_positive_rate": 0.0254
       },
       "curated": {
         "n": 108,
-        "roc_auc": 0.9733,
-        "pr_auc": 0.9696,
-        "warn_precision": 0.974,
-        "warn_recall": 0.771,
-        "warn_false_positive_rate": 0.0167,
+        "roc_auc": 0.9826,
+        "pr_auc": 0.9809,
+        "warn_precision": 1.0,
+        "warn_recall": 0.75,
+        "warn_false_positive_rate": 0.0,
         "alert_precision": 1.0,
         "alert_recall": 0.583,
         "alert_false_positive_rate": 0.0
       },
       "templates": {
         "n": 313,
-        "roc_auc": 0.9858,
-        "pr_auc": 0.976,
-        "warn_precision": 0.962,
-        "warn_recall": 0.944,
-        "warn_false_positive_rate": 0.0194,
-        "alert_precision": 0.983,
-        "alert_recall": 0.533,
+        "roc_auc": 0.9883,
+        "pr_auc": 0.9792,
+        "warn_precision": 0.971,
+        "warn_recall": 0.953,
+        "warn_false_positive_rate": 0.0146,
+        "alert_precision": 0.985,
+        "alert_recall": 0.598,
         "alert_false_positive_rate": 0.0049
+      },
+      "typing": {
+        "n": 1833,
+        "warn_false_positive_rate": 0.0147,
+        "alert_false_positive_rate": 0.0065
       }
     },
     "test": {
       "wiki": {
         "n": 63978,
-        "roc_auc": 0.9607,
-        "pr_auc": 0.77,
-        "warn_precision": 0.543,
-        "warn_recall": 0.839,
-        "warn_false_positive_rate": 0.0763,
-        "alert_precision": 0.707,
-        "alert_recall": 0.655,
-        "alert_false_positive_rate": 0.0294
+        "roc_auc": 0.9593,
+        "pr_auc": 0.7636,
+        "warn_precision": 0.533,
+        "warn_recall": 0.837,
+        "warn_false_positive_rate": 0.0794,
+        "alert_precision": 0.691,
+        "alert_recall": 0.659,
+        "alert_false_positive_rate": 0.0318
       },
       "tweeteval": {
         "n": 860,
-        "roc_auc": 0.8384,
-        "pr_auc": 0.7345,
-        "warn_precision": 0.794,
-        "warn_recall": 0.529,
-        "warn_false_positive_rate": 0.0532,
-        "alert_precision": 0.922,
+        "roc_auc": 0.8341,
+        "pr_auc": 0.7266,
+        "warn_precision": 0.759,
+        "warn_recall": 0.55,
+        "warn_false_positive_rate": 0.0677,
+        "alert_precision": 0.892,
         "alert_recall": 0.346,
-        "alert_false_positive_rate": 0.0113
+        "alert_false_positive_rate": 0.0161
       }
     }
   }

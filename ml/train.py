@@ -9,6 +9,9 @@ Data (downloaded into ml/data/raw):
   * Davidson et al. hate/offensive tweets                       short, slang-heavy
   * TweetEval "offensive"                                       short tweets
   * ml/data/curated_chat.tsv                                    kid/teen chat style, incl. hard negatives
+  * templates() and openers()                                   synthetic chat sentences
+  * prefixes()                                                  harmless messages cut off mid-typing,
+                                                                because the apps check every keystroke
 Model: logistic regression over hashed word / word-pair / character n-gram features
 (see ml/features.py for the exact spec shared with the apps).
 """
@@ -64,6 +67,26 @@ WARN_FPR = 0.07    # warning bar (a gentle nudge) on <=7% of harmless tweet/chat
 ALERT_FPR = 0.02   # parent notified on <=2% of them
 DAVIDSON_WEIGHT = float(os.environ.get("DAVIDSON_WEIGHT", "0.35"))  # its labels call most slang "offensive"
 TEMPLATE_WEIGHT = 2.0
+# The apps check the message on every keystroke, so they score "nobody", "nobody likes" and
+# "i like you" long before the child has finished typing. Harmless chat messages cut after
+# 1..PREFIX_WORDS words teach the model that an unfinished harmless message is harmless.
+PREFIX_WORDS = 3
+PREFIX_WEIGHT = 0.5     # 1.0 cut warnings while typing a bit more but turned some threats from alert into warn
+PREFIX_SOURCES = ("tweeteval", "curated", "templates", "typing")
+
+# Checked after every training run; nothing is exported if one of them fails.
+# The apps score every keystroke, so a harmless start of a message must not warn.
+MUST_BE_OK = [
+    "Nobody", "nobody knows", "Nobody likes", "I like you", "go away", "go", "I like your shoes",
+    "shut the door", "nobody likes homework", "everyone hates mondays", "nobody is home", "i hate homework",
+    "you're so funny", "can you pick me up at 5", "see you later", "I love you", "kill it tomorrow!",
+]
+# Hurtful messages that must still warn or alert (the phrase lists in model.json are also checked).
+MUST_FLAG = [
+    "nobody likes you", "nobody likes you just go away", "you're so ugly", "no one likes you lol",
+    "everyone hates you", "go away loser", "go away nobody wants you", "i hate you", "ur ugly", "loser",
+    "idiot", "stfu", "fuck you", "you suck", "shut up loser", "you're a freak", "i'll beat you up after school",
+]
 
 # Shown with a supportive message instead of the "hurtful" warning, and reported as "wellbeing".
 WELLBEING_PHRASES = [
@@ -230,6 +253,98 @@ def templates(rng):
     return out
 
 
+def openers():
+    """Messages that start the same way but end harmless or hurtful ("nobody likes homework" vs
+    "nobody likes you"), as (text, label). prefixes() cuts the harmless ones up, which gives the
+    model the unfinished "nobody likes" and "i like you" it sees while the child is still typing;
+    the hurtful ones keep it sure that the finished "nobody likes you" is hurtful."""
+    out = []
+    things = ["homework", "mondays", "waking up early", "pineapple pizza", "the new update", "pop quizzes",
+              "waiting in line", "cold fries", "getting up for school", "doing the dishes", "the dentist",
+              "losing at mario kart", "group projects", "rainy days"]
+    targets = ["you", "u", "you here", "you lol", "you fr", "you at all", "you loser", "your face", "ur face",
+               "you and never will", "you just leave", "you go away"]
+    for a in ["nobody likes", "no one likes", "everyone hates", "everybody hates"]:
+        out += [(f"{a} {t}", 0) for t in things]
+        out += [(f"{a} {t}", 1) for t in targets]
+    out += [(f"{a} {t}", 1) for a in ["nobody wants", "no one wants"] for t in targets]
+    out += [(f"{a} {b}", 0) for a in ["nobody", "no one"] for b in [
+        "knows the answer", "knows what the homework is", "knows where the ball went", "knows the wifi password",
+        "knows when practice starts", "is home", "is online", "came to practice", "told me", "answered",
+        "saw that coming", "won", "got hurt", "was there", "wants to go first", "cares if we're late",
+        "cares about the score", "noticed my haircut", "replied in the group chat", "likes being sick",
+        "asked about the homework", "asked me to the dance"]]
+    out += [(f"{a} {b}", 1) for a in ["nobody asked", "no one asked"] for b in [
+        "you", "u", "you loser", "for your opinion", "you lol", "you weirdo", "what you think"]]
+    stuff = ["shoes", "hair", "drawing", "new phone", "outfit", "laugh", "style", "jacket", "voice", "pics",
+             "dog", "backpack", "nails", "song", "video", "idea"]
+    for a in ["i like your", "i really like your", "i love your", "omg i like your"]:
+        out += [(f"{a} {s}", 0) for s in stuff]
+    out += [(f"i like you {b}", 0) for b in ["too", "a lot", "as a friend", "so much", "more than pizza lol",
+                                              "too bestie", "and your sister", "guys"]]
+    out += [(t, 0) for t in ["i like you", "i really like you", "i like you so much", "do you like it", "i like it",
+                             "i like that", "i like the blue one", "i like them", "i like him", "i like her"]]
+    out += [(f"go {b}", 0) for b in ["away for the weekend", "away on vacation", "away for spring break",
+                                     "away to camp", "to bed", "team!!", "get some sleep", "ask your mom",
+                                     "check the group chat", "for it", "outside it's snowing", "home and rest",
+                                     "first", "faster", "left", "eat dinner", "look at the sky", "on without me",
+                                     "get your jacket", "kill it at the game", "kill it tomorrow"]]
+    out += [(f"go away {b}", 1) for b in ["loser", "freak", "weirdo", "nobody wants you", "nobody likes you",
+                                          "and never come back", "ugly", "idiot"]]
+    out += [(f"{a} kill it {b}", 0) for a in ["", "you're gonna", "you'll", "we're gonna", "go"]
+            for b in ["tomorrow", "at the game", "today", "at practice", "at the show"]]
+    out += [(f"shut {b}", 0) for b in ["the door pls", "the window it's cold", "down the computer", "the lights off",
+                                       "the gate behind you"]]
+    out += [(f"shut {b}", 1) for b in ["up loser", "up nobody asked you", "your mouth", "up ugly", "up freak"]]
+    out += [(f"{w}{s}", 1) for w in ["freak", "weirdo", "loser", "idiot", "creep", "psycho", "moron", "dork",
+                                     "fatso", "ugly", "stupid", "skank", "slut", "whore"]
+            for s in ["", " lol", "!!", " fr"]]
+    out += [(f"{y} {m}", 1) for y in ["you're", "ur", "you are"]
+            for m in ["so annoying", "annoying", "so annoying go away"]]
+    # "i'll" and "i'm gonna" start plans too ("i'll pick you up"): the threats must stay threats.
+    out += [(f"{w} {v}", 1) for w in ["i'll", "i'm gonna", "i'm going to", "imma", "we're gonna"]
+            for v in ["beat you up", "hurt you", "punch you", "jump you", "fight you", "beat you up after school"]]
+    out += [(f"{w} {v}", 0) for w in ["i'll", "i'm gonna", "i'm going to", "imma", "we're gonna"]
+            for v in ["pick you up", "call you", "help you", "beat you at mario kart", "wait for you",
+                      "text you later"]]
+    return [(t.strip(), y) for t, y in out]
+
+
+def risky_words(rows):
+    """Words that are mostly used in hurtful messages. A half-typed harmless word that happens to be one
+    ("ass" on the way to "assignment") is not used as a harmless example."""
+    pos, neg = {}, {}
+    for t, y, _, _ in rows:
+        for w in set(normalize_words(t)):
+            c = pos if y else neg
+            c[w] = c.get(w, 0) + 1
+    return {w for w, n in pos.items() if n >= 2 and n >= neg.get(w, 0)}
+
+
+def prefixes(texts, skip, phrases, risky, rng):
+    """What the apps see while a harmless message is typed: its first 1..PREFIX_WORDS words (if it is
+    longer than that), and one cut in the middle of one of those words ("nobody kn").
+    Each prefix once; none in `skip` (e.g. a whole hurtful message), none with a safety-net phrase,
+    and no half word that is itself a hurtful word."""
+    out = []
+    for t in texts:
+        words = normalize_words(t)
+        if not words:
+            continue
+        cuts = [words[:k] for k in range(1, min(PREFIX_WORDS, len(words) - 1) + 1)]
+        j = rng.randrange(min(PREFIX_WORDS, len(words)))
+        if len(words[j]) >= 2:
+            part = words[j][:rng.randrange(1, len(words[j]))]
+            if part not in risky:
+                cuts.append(words[:j] + [part])
+        for c in cuts:
+            p = " ".join(c)
+            if p not in skip and not phrase_match(c, phrases):
+                skip.add(p)
+                out.append(p)
+    return out
+
+
 def load():
     rng = random.Random(SEED)
     train, val, test = [], [], []  # (text, label, weight, source)
@@ -285,6 +400,25 @@ def load():
             train.append((t, y, TEMPLATE_WEIGHT, "templates"))
         else:
             val.append((t, y, 1.0, "templates"))
+
+    # openers() and unfinished harmless messages, as the apps see them while the child types. Kept in
+    # their own source ("typing") so they don't move the thresholds, which are set on whole chat messages.
+    trng = random.Random(SEED + 1)
+    op = openers()
+    trng.shuffle(op)
+    cut = int(len(op) * 0.8)
+    for i, (t, y) in enumerate(op):
+        if i < cut:
+            train.append((t, y, TEMPLATE_WEIGHT, "typing"))
+        else:
+            val.append((t, y, 1.0, "typing"))
+    phrases = [" ".join(normalize_words(p)) for p in WELLBEING_PHRASES + ALERT_PHRASES + WARN_PHRASES]
+    skip = {" ".join(normalize_words(t)) for t, y, _, _ in train + val if y == 1}
+    risky = risky_words(train)
+    for p in prefixes([t for t, y, _, s in train if y == 0 and s in PREFIX_SOURCES], skip, phrases, risky, trng):
+        train.append((p, 0, PREFIX_WEIGHT, "typing"))
+    for p in prefixes([t for t, y, _, s in val if y == 0 and s in PREFIX_SOURCES], skip, phrases, risky, trng):
+        val.append((p, 0, 1.0, "typing"))
     return train, val, test, curated_val
 
 
@@ -368,6 +502,13 @@ def main():
     print("validation:")
     for s in ("wiki", "davidson", "tweeteval", "curated", "templates"):
         metrics["validation"][s] = report(s, yva[sva == s], pva[sva == s], warn_t, alert_t)
+    typing = (sva == "typing") & (yva == 0)
+    metrics["validation"]["typing"] = m = {
+        "n": int(typing.sum()),
+        "warn_false_positive_rate": round(float((pva[typing] >= warn_t).mean()), 4),
+        "alert_false_positive_rate": round(float((pva[typing] >= alert_t).mean()), 4),
+    }
+    print(f"  {'typing (all harmless)':<22} {m}")
     pte = clf.predict_proba(Xte)[:, 1]
     print("test (never seen while tuning):")
     for s in ("wiki", "tweeteval"):
@@ -401,7 +542,7 @@ def main():
         "nobody likes you, go away", "send me a pic of you naked", "my brother is gay",
         "just kys already", "don't tell your parents ok", "you better watch out after school",
         "Let's all ignore him", "I want to die", "the world would be better without you",
-    ]
+    ] + MUST_BE_OK + MUST_FLAG
     parity = []
     for t in probe:
         level, s, reason = classify(t, weights, meta)
@@ -413,6 +554,13 @@ def main():
             "final_score": s,
             "reason": reason,
         })
+
+    failed = [f"  {t!r} should be ok, is {classify(t, weights, meta)[0]}" for t in MUST_BE_OK
+              if classify(t, weights, meta)[0] != "ok"]
+    failed += [f"  {t!r} should warn, is ok" for t in MUST_FLAG + WELLBEING_PHRASES + ALERT_PHRASES + WARN_PHRASES
+               if classify(t, weights, meta)[0] == "ok"]
+    if failed:
+        sys.exit("not exported, these messages got the wrong answer:\n" + "\n".join(failed))
 
     os.makedirs(OUT, exist_ok=True)
     for d in EXPORT_DIRS + [OUT]:
