@@ -9,6 +9,9 @@
 #   HEIGHTS=true       try each way of asking iOS for the keyboard's height
 #   IPA=true           also build the app file for the phone (out-ipa/KindKeys.ipa)
 #   ZIP=true           put everything in rethink-run.zip as well (for services that keep single files)
+#   TRY=true           afterwards, leave the simulator on screen with ReThink installed and the parent's
+#                      page open in Safari, for trying it by hand over remote screen control (VNC), for
+#                      up to TRY_MINUTES (40) or until the build is cancelled
 #
 # Results go to out/: screenshots, a video, logs, the alerts the server got, and summary.md saying how
 # each part went. Exits non-zero if a part failed, after keeping everything.
@@ -21,6 +24,8 @@ REFERENCE=${REFERENCE:-false}
 HEIGHTS=${HEIGHTS:-false}
 IPA=${IPA:-false}
 ZIP=${ZIP:-false}
+TRY=${TRY:-false}
+TRY_MINUTES=${TRY_MINUTES:-40}
 RESULTS="${TMPDIR:-/tmp}/rethink-results"
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 rm -rf "$OUT" "$RESULTS"
@@ -82,7 +87,8 @@ note "$(xcodebuild -version | tr '\n' ' ')"
 
 # With no test chosen (only the app file for the phone), there's no simulator to start or build for.
 SIMULATOR=true
-if [ "$FLOW" != true ] && [ "$REFERENCE" != true ] && [ "$PICTURES" = none ] && [ "$HEIGHTS" != true ]; then
+if [ "$FLOW" != true ] && [ "$REFERENCE" != true ] && [ "$PICTURES" = none ] && [ "$HEIGHTS" != true ] \
+    && [ "$TRY" != true ]; then
   SIMULATOR=false
 fi
 
@@ -273,5 +279,25 @@ for look in $looks; do
   TEST_RUNNER_RETHINK_REFERENCE_TAG=$look run_tests "pictures-$look" 15 \
     KindKeysUITests/ReThinkKeyboardGalleryTests/testReThinkKeyboardGallery
 done
+
+if [ "$TRY" = true ]; then
+  # Trying ReThink by hand over VNC: the simulator on screen with ReThink installed (set up from the start,
+  # like a new phone, unless the walk-through ran first) and the parent's page open in Safari.
+  app=$(ls -d "$ROOT"/ios/build/Build/Products/*-iphonesimulator/KindKeys.app 2>/dev/null | head -1)
+  xcrun simctl install "$UDID" "$app" && xcrun simctl launch "$UDID" com.kindkeys.app > /dev/null
+  open -a Simulator --args -CurrentDeviceUDID "$UDID"
+  open "http://127.0.0.1:8787/"
+  note "ready to try by hand ($(minutes) min)"
+  cat << EOF
+==================================================================================================
+ReThink is ready to try. Connect with VNC: "Explore build machine via SSH or VNC/RDP client" above.
+- On the Mac's screen: the iPhone simulator with ReThink open, and the parent's page in Safari.
+- In Safari, set up the family to get a pairing code. In ReThink, the server address is 127.0.0.1:8787.
+- Type by clicking ReThink's keys: typing on your own keyboard goes around ReThink.
+- This uses free Mac minutes until you press Cancel build (it stops by itself after $TRY_MINUTES minutes).
+==================================================================================================
+EOF
+  sleep $((TRY_MINUTES * 60))
+fi
 
 finish

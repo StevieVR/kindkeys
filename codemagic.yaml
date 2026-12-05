@@ -9,6 +9,7 @@
 #   REFERENCE  Apple's own keyboard again, light and dark (about 5 min)
 #   HEIGHTS    each way of asking iOS for the keyboard's height
 #   IPA        the app file for the phone (about 2 min)
+#   TRY        afterwards, leave the simulator on screen to use by hand over VNC (see iphone-try below)
 # Setting up (Mac, build, simulator) took about 5 minutes on the first run; the tests run slower here too.
 workflows:
   iphone-simulator:
@@ -41,6 +42,32 @@ workflows:
       - out/rethink-iphone.mp4
       - rethink-run.zip
       - out-ipa/KindKeys.ipa
+
+  # ReThink on an iPhone simulator to use by hand over remote screen control: tick "Enable SSH/VNC access"
+  # when starting it, connect with a VNC viewer, and press Cancel build when finished (it uses free
+  # minutes until then, about 5 of them to set up).
+  iphone-try:
+    name: Try ReThink on an iPhone simulator (VNC)
+    instance_type: mac_mini_m2
+    max_build_duration: 50
+    environment:
+      xcode: latest
+      vars:
+        FLOW: "false"
+        PICTURES: "none"
+        REFERENCE: "false"
+        HEIGHTS: "false"
+        IPA: "false"
+        TRY: "true"
+        TRY_MINUTES: "40"
+    scripts:
+      - name: Set up the simulator to try by hand
+        script: bash ios/ci/simulator.sh
+        ignore_failure: true
+    artifacts:
+      - out/summary.md
+      - out/*.log
+      - out/*.txt
 
   # Only the app file for the phone (KindKeys.ipa, to install with AltStore): no simulator, about 5 minutes.
   iphone-app:
