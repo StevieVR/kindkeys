@@ -678,9 +678,13 @@ final class KeyboardViewController: UIInputViewController {
         return view.bounds.height - (m.keysHeight - m.bottomOverhang) + m.firstRowTop - 2
     }
 
+    /// The height asked of iOS: always room for the bar (or the warning), whatever iOS gave last time.
+    /// Working it out from the height iOS gave (as topHeight does) made a keyboard given 216pt once ask
+    /// for only 213 from then on, so iOS was never asked for the bar again.
     private var totalHeight: CGFloat {
         let m = metrics
-        return topHeight + (showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight)
+        let top = banner != nil ? topBar.bannerHeight(width: m.width) : (showingEmoji ? 0 : m.topBarHeight)
+        return top + (showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight)
     }
 
     private func refresh() {
