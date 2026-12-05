@@ -146,11 +146,18 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         for title in ["Continue", "Not Now", "OK", "Close"] where messages.buttons[title].exists {
             messages.buttons[title].tap()
         }
-        let body = messages.textViews["messageBodyField"]
+        var body = messages.descendants(matching: .any)["messageBodyField"]
         if !body.waitForExistence(timeout: 4), messages.cells.firstMatch.waitForExistence(timeout: 8) {
             messages.cells.firstMatch.tap()
         }
-        if body.waitForExistence(timeout: 8) {
+        if !body.waitForExistence(timeout: 8) {
+            body = messages.textViews.count > 0 ? messages.textViews.firstMatch : messages.textFields.firstMatch
+        }
+        if !body.exists {
+            save(XCUIScreen.main.screenshot().pngRepresentation, "rethink-\(tag)-messages-missing.png")
+            save(Data(messages.debugDescription.utf8), "rethink-\(tag)-messages-tree.txt")
+        }
+        if body.waitForExistence(timeout: 5) {
             body.tap()
             report += "switch (Messages): \(messages.switchToReThinkKeyboard())\n"
             sleep(1)

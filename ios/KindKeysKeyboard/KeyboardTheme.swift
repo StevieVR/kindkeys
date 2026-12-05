@@ -44,6 +44,13 @@ struct KeyboardTheme {
         guard modern else { return systemKeyColor }
         return dark ? Self.rgb(50, 50, 50) : Self.rgb(188, 189, 193)
     }
+    /// iOS 26+ keys are glass: what's behind the keyboard tints them. Measured over bright stripes on the
+    /// iOS 27 simulator: dark keys are grey 185 at 24% over iOS's keyboard background (68 on a plain one);
+    /// light keys take what's behind down to 69% and add 105, so they're pure white on a plain background
+    /// and pick up colour over bright ones. Drawn as glassBase, then glassLift added (plus-lighter).
+    var glassKeys: Bool { modern }
+    var glassBase: UIColor { dark ? UIColor(white: 185 / 255, alpha: 0.24) : UIColor(white: 0, alpha: 0.31) }
+    var glassLift: UIColor? { dark ? nil : UIColor(white: 105 / 255, alpha: 1) }
     /// iOS 26 keys are flat; earlier ones have a 1pt shadow underneath.
     var keyShadow: Bool { !modern }
     var shadowColor: UIColor {

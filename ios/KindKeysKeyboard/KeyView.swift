@@ -18,6 +18,8 @@ final class KeyView: UIView {
     let key: Key
     private let label = UILabel()
     private let icon = UIImageView()
+    /// iOS 26+ light keys: brightens what's behind the key (see KeyboardTheme.glassLift).
+    private let lift = CALayer()
     private var theme: KeyboardTheme
     private var symbolName: String?
     private var pressedSymbolName: String?
@@ -41,6 +43,9 @@ final class KeyView: UIView {
         layer.shadowOffset = CGSize(width: 0, height: 1)
         layer.shadowRadius = 0
         layer.shadowOpacity = 1
+        lift.compositingFilter = "plusL"
+        lift.isHidden = true
+        layer.insertSublayer(lift, at: 0)
         label.textAlignment = .center
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.5
@@ -111,6 +116,12 @@ final class KeyView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        lift.frame = bounds
+        lift.cornerRadius = layer.cornerRadius
+        lift.cornerCurve = layer.cornerCurve
+        CATransaction.commit()
         label.frame = bounds.insetBy(dx: 3, dy: 0).offsetBy(dx: 0, dy: labelOffset)
         icon.frame = bounds
     }
@@ -142,7 +153,14 @@ final class KeyView: UIView {
             background = theme.disabledKeyColor
             text = theme.secondaryText
         }
-        backgroundColor = background
+        // The plain key colour is glass on iOS 26+; pressed, blue and greyed-out keys stay solid.
+        let glass = theme.glassKeys && background == theme.keyColor
+        backgroundColor = glass ? theme.glassBase : background
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        lift.backgroundColor = theme.glassLift?.cgColor
+        lift.isHidden = !glass || theme.glassLift == nil
+        CATransaction.commit()
         layer.shadowColor = theme.shadowColor.cgColor
         layer.shadowOpacity = theme.keyShadow ? 1 : 0
         label.textColor = text

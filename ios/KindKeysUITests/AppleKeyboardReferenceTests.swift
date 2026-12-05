@@ -89,7 +89,8 @@ final class AppleKeyboardReferenceTests: XCTestCase {
                 if name == "default" {
                     // Special characters: the accents under e (top row) and a (middle row).
                     for letter in ["e", "a"] {
-                        holdForScreenshot(keyboard.keys[letter], name: "\(tag)-accents-\(letter)")
+                        let key = keyboard.keys.matching(NSPredicate(format: "label == %@", letter)).firstMatch
+                        holdForScreenshot(key, name: "\(tag)-accents-\(letter)")
                     }
                 }
                 field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30))
