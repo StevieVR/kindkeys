@@ -113,6 +113,11 @@ struct KeyboardMetrics {
     /// iOS cuts off what's outside it (square-bottomed bottom row), so the keys stay inside: same sizes
     /// and spacing as Apple's, 4pt higher.
     var bottomOverhang: CGFloat { 0 }
+    /// iOS 26+: iOS's keyboard background starts this far above the view it gives a third-party keyboard
+    /// (its rounded top edge is at 561 on an 874pt screen, the view at 583). What's drawn in that strip
+    /// shows, so the suggestion bar goes up into it when iOS keeps the view at 216pt, leaving the keys
+    /// Apple-size. Key pop-ups can rise into it too.
+    var aboveRoom: CGFloat { modern ? 22 : 0 }
     var showsCallouts: Bool { !landscape }
 }
 

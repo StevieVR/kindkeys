@@ -329,7 +329,7 @@ final class KeyboardView: UIView {
         if metrics.modern {
             // iOS 26+: a bubble above the key (letters about 1.5× their size on the key).
             callout.showBubble(title, font: .systemFont(ofSize: lower ? 38 : 33), key: kv.key.frame,
-                               container: bounds, topLimit: -frame.minY, theme: theme,
+                               container: bounds, topLimit: -frame.minY - metrics.aboveRoom, theme: theme,
                                labelOffset: lower ? -3 : -2)
             addSubview(callout)
             s.callout = callout
@@ -388,7 +388,7 @@ final class KeyboardView: UIView {
             // Above the key if it fits inside the keyboard's view (iOS cuts off anything outside it),
             // otherwise below it. iOS 26+ has no bar above the keys when iOS keeps the keyboard at 216pt.
             callout.showOptions(options, key: kv.key.frame, container: self.bounds,
-                                topLimit: -self.frame.minY,
+                                topLimit: -self.frame.minY - self.metrics.aboveRoom,
                                 balloonHeight: self.metrics.modern ? 52 : self.balloonHeight,
                                 cellWidth: wide ? 56 : max(kv.key.frame.width, 28),
                                 font: wide ? .systemFont(ofSize: 17) : .systemFont(ofSize: 27),

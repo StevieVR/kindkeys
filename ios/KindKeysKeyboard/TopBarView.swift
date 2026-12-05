@@ -57,6 +57,7 @@ final class TopBarView: UIView {
             button.titleLabel?.font = .systemFont(ofSize: isModernKeyboard ? 17 : 16.5)
             button.titleLabel?.lineBreakMode = .byTruncatingMiddle
             button.tag = i
+            button.accessibilityIdentifier = "rethink.suggestion.\(i)"
             button.addTarget(self, action: #selector(slotTapped(_:)), for: .touchUpInside)
             addSubview(button)
         }

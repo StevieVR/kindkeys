@@ -66,6 +66,31 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
                     for letter in ["e", "a"] {
                         holdForScreenshot(app.rethink("rethink.key.\(letter)"), name: "rethink-\(tag)-accents-\(letter)")
                     }
+                    clearText(app)
+                    // The suggestion bar sits in iOS's strip above the keyboard's view: check taps there
+                    // get through, and that autocorrect fixes a misspelt word on space.
+                    typeKeys("helo", app)
+                    capture("rethink-\(tag)-autocorrect-before", app)
+                    let slot = app.rethink("rethink.suggestion.0")
+                    report += "suggestions: " + (0..<3).map { i -> String in
+                        let s = app.rethink("rethink.suggestion.\(i)")
+                        return s.exists ? "'\(s.label)' \(s.frame)" : "-"
+                    }.joined(separator: ", ") + "
+"
+                    tap("rethink.key.space", app)
+                    report += "autocorrect: 'helo' + space -> '\(field.value as? String ?? "")'
+"
+                    capture("rethink-\(tag)-autocorrect-after", app)
+                    clearText(app)
+                    typeKeys("Hello ther", app)
+                    let before = field.value as? String ?? ""
+                    if slot.exists {
+                        slot.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                        sleep(1)
+                    }
+                    report += "tapped suggestion 0: '\(before)' -> '\(field.value as? String ?? "")'
+"
+                    capture("rethink-\(tag)-suggestion-tapped", app)
                 }
                 clearText(app)
             }
