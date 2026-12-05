@@ -10,6 +10,10 @@ on:
         description: Photograph Apple's own keyboard again (light and dark)
         type: boolean
         default: false
+      heights:
+        description: Try each way of asking iOS for the keyboard's height again
+        type: boolean
+        default: false
 
 jobs:
   simulator:
@@ -126,7 +130,7 @@ jobs:
           exit $status
 
       - name: Try each way of asking iOS for the keyboard's height
-        if: always()
+        if: always() && inputs.heights
         working-directory: ios
         env:
           TEST_RUNNER_RETHINK_SHOTS: ${{ github.workspace }}/out/screenshots

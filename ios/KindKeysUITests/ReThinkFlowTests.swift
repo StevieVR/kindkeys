@@ -14,6 +14,8 @@ final class ReThinkFlowTests: XCTestCase {
     private let messages = XCUIApplication(bundleIdentifier: "com.apple.MobileSMS")
     private let message = "nobody likes you just go away"
     private var shotCount = 0
+    /// Set when the warning showed up while typing (and was hidden to carry on).
+    private var sawWarning = false
 
     override func setUp() {
         continueAfterFailure = false
@@ -89,11 +91,16 @@ final class ReThinkFlowTests: XCTestCase {
         tapKeyboardElement("rethink.key.symbols", in: app)
         shot("rethink-symbols", app)
         tapKeyboardElement("rethink.key.letters", in: app)
+        sawWarning = false
         type(message, in: app)
-        find(banner(in: app), in: app, "the warning above the keyboard", timeout: 8)
+        if !sawWarning { find(banner(in: app), in: app, "the warning above the keyboard", timeout: 8) }
         shot("warning-in-app", app)
-        tapKeyboardElement("rethink.banner.delete", in: app)
-        sleep(1)
+        let delete = key("rethink.banner.delete", in: app)
+        if delete.exists && delete.isHittable {
+            sleep(1) // the warning ignores taps for its first moment
+            delete.tap()
+            sleep(1)
+        }
 
         // 4. Messages: type the same message and send it. iOS lets keyboards see the text but not the send
         //    button, so ReThink spots the send when Messages empties the text box.
@@ -111,8 +118,9 @@ final class ReThinkFlowTests: XCTestCase {
         let body = textBox(in: messages, labelled: "messageBodyField")
         body.tap()
         useReThinkKeyboard(in: messages)
+        sawWarning = false
         type(message, in: messages)
-        find(banner(in: messages), in: messages, "the warning in Messages", timeout: 8)
+        if !sawWarning { find(banner(in: messages), in: messages, "the warning in Messages", timeout: 8) }
         shot("warning-in-messages", messages)
         let send = messages.buttons.matching(NSPredicate(format: "identifier == 'sendButton' OR label == 'Send'")).firstMatch
         find(send, in: messages, "Messages' send button").tap()
@@ -201,8 +209,18 @@ final class ReThinkFlowTests: XCTestCase {
         _ = find(key("rethink.key.q", in: host), in: host, "the ReThink keyboard (\(log))", timeout: 2)
     }
 
+    /// Types with the ReThink keys. The warning can appear part-way through and, when iOS keeps the keyboard
+    /// short, it covers the top rows: like a child carrying on, the test photographs it, taps Hide and goes on.
     private func type(_ text: String, in host: XCUIApplication) {
         for ch in text {
+            let hide = key("rethink.banner.hide", in: host)
+            if hide.exists && hide.isHittable {
+                if !sawWarning { shot("warning-while-typing", host) }
+                sawWarning = true
+                sleep(1) // the warning ignores taps for its first moment
+                hide.tap()
+                sleep(1)
+            }
             let id = ch == " " ? "rethink.key.space" : "rethink.key." + String(ch).lowercased()
             tapKeyboardElement(id, in: host)
         }

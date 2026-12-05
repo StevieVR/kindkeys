@@ -30,6 +30,7 @@ final class KeyboardViewController: UIInputViewController {
     private var lastText = ""
     /// The text box lastText came from. Moving to another, empty box is not sending the message.
     private var lastDocument: UUID?
+    private var laidOutWithSuggestions: Bool?
     private var verdict = Verdict.ok
     private var dismissedLevel: Level?
     private var confirmingSend = false
@@ -449,7 +450,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func applyAutocorrection() {
-        guard autocorrectEnabled else { return }
+        guard autocorrectEnabled, suggestionsFit else { return }
         let before = proxy.documentContextBeforeInput ?? ""
         let result = assist.suggest(before: before, autocorrect: true)
         guard let word = result.word, let fix = result.autocorrection, fix != word else { return }
@@ -621,7 +622,17 @@ final class KeyboardViewController: UIInputViewController {
     /// Height of the strip above the keys (or above the emoji grid).
     private var topHeight: CGFloat {
         if banner != nil { return topBar.bannerHeight(width: metrics.width) }
-        return showingEmoji ? 0 : metrics.topBarHeight
+        if showingEmoji || !suggestionsFit { return 0 }
+        return metrics.topBarHeight
+    }
+
+    /// Whether iOS left room above the keys for the suggestion bar. On iOS 26/27 it may keep a third-party
+    /// keyboard at 216pt, just enough for Apple-size keys: then there is no bar (rather than squashed
+    /// words), and no autocorrection either, since there's nowhere to show what would be changed.
+    private var suggestionsFit: Bool {
+        let m = metrics
+        let room = view.bounds.height - (m.keysHeight - m.bottomOverhang)
+        return view.bounds.height == 0 || room >= m.topBarHeight - 4
     }
 
     private var totalHeight: CGFloat {
@@ -630,7 +641,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refresh() {
-        let showSuggestions = !showingEmoji && banner == nil
+        let showSuggestions = !showingEmoji && banner == nil && suggestionsFit
         suggestions = showSuggestions
             ? assist.suggest(before: proxy.documentContextBeforeInput ?? "", autocorrect: autocorrectEnabled)
             : .empty
@@ -652,6 +663,12 @@ final class KeyboardViewController: UIInputViewController {
 
     private func layoutViews() {
         let m = metrics
+        // iOS settled on a height with (or without) room for suggestions: work them out again.
+        let fit = suggestionsFit
+        if let before = laidOutWithSuggestions, before != fit {
+            DispatchQueue.main.async { [weak self] in self?.refresh() }
+        }
+        laidOutWithSuggestions = fit
         let top = topHeight
         root.frame = view.bounds
         // The keys always sit at the bottom, right above iOS's globe bar, whatever height iOS gives us.
