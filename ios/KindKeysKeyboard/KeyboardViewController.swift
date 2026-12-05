@@ -312,15 +312,29 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: - Checking the message
 
+    /// Checks the message shortly after each change. A word still being typed only counts once the child
+    /// stops for a moment, so "Hell" on the way to "Hello" doesn't flash a warning over the keys they're
+    /// typing on; finished words are checked straight away.
     private func scheduleClassify() {
         classifyWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.classifyNow() }
         classifyWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+        let midWord = lastText.last.map { $0.isLetter || $0.isNumber } ?? false
+        if midWord {
+            classifyNow(leavingOutLastWord: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+        }
     }
 
-    private func classifyNow() {
-        let v = classifier?.classify(lastText) ?? .ok
+    private func classifyNow(leavingOutLastWord: Bool = false) {
+        var text = lastText
+        if leavingOutLastWord {
+            let end = text.lastIndex { !($0.isLetter || $0.isNumber) }.map { text.index(after: $0) } ?? text.startIndex
+            text = String(text[..<end])
+        }
+        let v = classifier?.classify(text) ?? .ok
         if !v.showWarning {
             confirmingSend = false
             dismissedLevel = nil
