@@ -75,11 +75,9 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
                     report += "suggestions: " + (0..<3).map { i -> String in
                         let s = app.rethink("rethink.suggestion.\(i)")
                         return s.exists ? "'\(s.label)' \(s.frame)" : "-"
-                    }.joined(separator: ", ") + "
-"
+                    }.joined(separator: ", ") + "\n"
                     tap("rethink.key.space", app)
-                    report += "autocorrect: 'helo' + space -> '\(field.value as? String ?? "")'
-"
+                    report += "autocorrect: 'helo' + space -> '\(field.value as? String ?? "")'\n"
                     capture("rethink-\(tag)-autocorrect-after", app)
                     clearText(app)
                     typeKeys("Hello ther", app)
@@ -88,8 +86,7 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
                         slot.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                         sleep(1)
                     }
-                    report += "tapped suggestion 0: '\(before)' -> '\(field.value as? String ?? "")'
-"
+                    report += "tapped suggestion 0: '\(before)' -> '\(field.value as? String ?? "")'\n"
                     capture("rethink-\(tag)-suggestion-tapped", app)
                 }
                 clearText(app)
