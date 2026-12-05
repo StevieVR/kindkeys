@@ -55,10 +55,21 @@ final class CalloutView: UIView {
         labels.forEach { $0.removeFromSuperview() }
         labels = []
         highlight.path = nil
-        let w = k.width + 23.5, h: CGFloat = 65
+        let w = k.width + 23.5
+        var h: CGFloat = 65
         var b = CGRect(x: k.midX - w / 2, y: k.minY - 3.3 - h, width: w, height: h)
         b.origin.x = min(max(b.minX, container.minX + 1), container.maxX - 1 - w)
-        b.origin.y = max(b.minY, topLimit)
+        if b.minY < topLimit {
+            let room = k.minY - 3.3 - topLimit
+            if room >= 52 {
+                // A little short of room (second row): a slightly shorter bubble, still above the key.
+                h = room
+                b = CGRect(x: b.minX, y: topLimit, width: w, height: h)
+            } else {
+                // Top row: no room above, so it slides down over the key.
+                b.origin.y = topLimit
+            }
+        }
         let pad: CGFloat = 10
         frame = b.insetBy(dx: -pad, dy: -pad)
         let path = UIBezierPath(roundedRect: CGRect(x: pad, y: pad, width: w, height: h), cornerRadius: 13)

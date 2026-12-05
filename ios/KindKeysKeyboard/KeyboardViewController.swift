@@ -89,7 +89,7 @@ final class KeyboardViewController: UIInputViewController {
         mode = initialMode
         showingEmoji = false
         lastText = currentText
-        lastDocument = proxy.documentIdentifier
+        lastDocument = documentID
         reportedText = nil
         confirmingSend = false
         dismissedLevel = nil
@@ -234,6 +234,16 @@ final class KeyboardViewController: UIInputViewController {
         (proxy.documentContextBeforeInput ?? "") + (proxy.documentContextAfterInput ?? "")
     }
 
+    /// The text box's id. Swift declares it as always there, but apps (Messages among them) often give
+    /// none, and reading a missing one from Swift crashes the keyboard, so it's asked for the Objective-C way.
+    /// When there is none, every box looks the same (an emptied box then always counts as sent).
+    private var documentID: UUID? {
+        let getter = NSSelectorFromString("documentIdentifier")
+        guard let object = proxy as? NSObject, object.responds(to: getter),
+              let id = object.perform(getter)?.takeUnretainedValue() as? NSUUID else { return nil }
+        return id as UUID
+    }
+
     private static func isBlank(_ s: String) -> Bool {
         s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -241,7 +251,7 @@ final class KeyboardViewController: UIInputViewController {
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         let text = currentText
-        let document = proxy.documentIdentifier
+        let document = documentID
         // The app emptied the same text box by itself: the message was sent. (An empty box after
         // tapping into another field is not a sent message, so the parent isn't told about drafts.)
         if Self.isBlank(text), document == lastDocument,

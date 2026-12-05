@@ -108,10 +108,11 @@ struct KeyboardMetrics {
     var topBarHeight: CGFloat { landscape ? 36 : (modern ? 26 : 45) }
     /// The keys area: on iOS 26+ the last row ends at the bottom, right above iOS's globe and mic bar.
     var keysHeight: CGFloat { modern ? firstRowTop + 3 * rowHeight + keyHeight : rowHeight * 4 }
-    /// iOS 26+: Apple's bottom row ends 4pt lower than the bottom of the view iOS gives a third-party
-    /// keyboard (measured: Apple's space bar 760–803, ours 756–799 on an 874pt screen), so the keys
-    /// hang that far below the view.
-    var bottomOverhang: CGFloat { modern ? 4 : 0 }
+    /// iOS 26+: Apple's rows sit 4pt lower than ours can (its space bar ends at 803 on an 874pt screen,
+    /// the view iOS gives a third-party keyboard at 799). Hanging the keys below the view was tried, but
+    /// iOS cuts off what's outside it (square-bottomed bottom row), so the keys stay inside: same sizes
+    /// and spacing as Apple's, 4pt higher.
+    var bottomOverhang: CGFloat { 0 }
     var showsCallouts: Bool { !landscape }
 }
 
