@@ -30,9 +30,14 @@ workflows:
         script: ZIP=true bash ios/ci/simulator.sh
         # Keep the results even when a test fails: summary.md in them says what failed.
         ignore_failure: true
+    # On the build page Codemagic lists .zip and .ipa files on their own and puts everything else in one
+    # "..._artifacts.zip" download, so the run's pictures and video go in that download too.
+    # rethink-run.zip has all of out/, sub-folders included.
     artifacts:
-      - rethink-run.zip
       - out/summary.md
       - out/*.log
       - out/*.txt
+      - out/screenshots/*.png
+      - out/rethink-iphone.mp4
+      - rethink-run.zip
       - out-ipa/KindKeys.ipa
