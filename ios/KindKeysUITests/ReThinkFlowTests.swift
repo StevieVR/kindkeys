@@ -212,6 +212,8 @@ final class ReThinkFlowTests: XCTestCase {
     /// Types with the ReThink keys. The warning can appear part-way through and, when iOS keeps the keyboard
     /// short, it covers the top rows: like a child carrying on, the test photographs it, taps Hide and goes on.
     private func type(_ text: String, in host: XCUIApplication) {
+        // Keys are tapped where they are, without searching the screen for each one first.
+        let keys = KeyTapper(host)
         for ch in text {
             let hide = key("rethink.banner.hide", in: host)
             if hide.exists && hide.isHittable {
@@ -222,7 +224,7 @@ final class ReThinkFlowTests: XCTestCase {
                 sleep(1)
             }
             let id = ch == " " ? "rethink.key.space" : "rethink.key." + String(ch).lowercased()
-            tapKeyboardElement(id, in: host)
+            if !keys.tap(id) { tapKeyboardElement(id, in: host) }
         }
     }
 

@@ -49,6 +49,53 @@ extension XCUIApplication {
     }
 }
 
+/// Taps ReThink's keys where they are on screen, from one look at the whole keyboard, instead of searching
+/// the screen for each key before tapping it (each search takes a moment, and typing does one per letter).
+/// The keys always sit at the bottom of the screen, so their places hold while the keyboard's height changes.
+final class KeyTapper {
+    private let host: XCUIApplication
+    private var places: [String: CGPoint] = [:]
+
+    init(_ host: XCUIApplication) {
+        self.host = host
+    }
+
+    /// Taps the key with this identifier ("rethink.key.q"); false if the keyboard has no such key.
+    @discardableResult
+    func tap(_ id: String) -> Bool {
+        if places[id] == nil { look() }
+        guard let point = places[id] else { return false }
+        host.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
+        return true
+    }
+
+    /// Forgets the places (after switching between letters, 123 and #+=, or to another keyboard).
+    func forget() {
+        places = [:]
+    }
+
+    private func look() {
+        places = [:]
+        // A snapshot gives each key's frame inside the keyboard; the keyboard's own frame on screen,
+        // asked for once, turns those into places on screen.
+        let board = host.descendants(matching: .any)["rethink.keyboard"]
+        guard board.waitForExistence(timeout: 4), let snap = try? host.snapshot() else { return }
+        var boardInSnapshot: CGRect?
+        var frames: [String: CGRect] = [:]
+        func walk(_ s: XCUIElementSnapshot) {
+            if s.identifier == "rethink.keyboard" { boardInSnapshot = s.frame }
+            if s.identifier.hasPrefix("rethink.key.") { frames[s.identifier] = s.frame }
+            s.children.forEach(walk)
+        }
+        walk(snap)
+        guard let inSnapshot = boardInSnapshot else { return }
+        let dx = board.frame.minX - inSnapshot.minX, dy = board.frame.minY - inSnapshot.minY
+        for (id, f) in frames {
+            places[id] = CGPoint(x: f.midX + dx, y: f.midY + dy)
+        }
+    }
+}
+
 /// Holds a key down long enough for its accent picker. A test can't take a screenshot in the middle of a
 /// press, so it leaves a note (hold/<name>.go in TEST_RUNNER_RETHINK_SHOTS) and the simulator workflow
 /// photographs the screen from outside while the key is still held (hold/<name>.png).

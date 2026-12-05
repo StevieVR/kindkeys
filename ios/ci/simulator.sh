@@ -1,0 +1,259 @@
+#!/bin/bash
+# ReThink on an iPhone simulator: the steps behind .github/workflows/ios-simulator.yml and codemagic.yaml.
+# Run from the top of the repository on a Mac with Xcode. Choose the parts with these settings:
+#
+#   FLOW=true          walk through ReThink: linking, typing, the warning, the parent being told (default)
+#   PICTURES=light     photograph ReThink's keyboard on every kind of text box: none (default), light,
+#                      or "light and dark"
+#   REFERENCE=true     photograph Apple's own keyboard again (light and dark)
+#   HEIGHTS=true       try each way of asking iOS for the keyboard's height
+#   IPA=true           also build the app file for the phone (out-ipa/KindKeys.ipa)
+#   ZIP=true           put everything in rethink-run.zip as well (for services that keep single files)
+#
+# Results go to out/: screenshots, a video, logs, the alerts the server got, and summary.md saying how
+# each part went. Exits non-zero if a part failed, after keeping everything.
+set -u
+ROOT=$(pwd)
+export OUT="$ROOT/out"
+FLOW=${FLOW:-true}
+PICTURES=${PICTURES:-none}
+REFERENCE=${REFERENCE:-false}
+HEIGHTS=${HEIGHTS:-false}
+IPA=${IPA:-false}
+ZIP=${ZIP:-false}
+RESULTS="${TMPDIR:-/tmp}/rethink-results"
+export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+rm -rf "$OUT" "$RESULTS"
+mkdir -p "$OUT/screenshots/hold" "$RESULTS"
+SUMMARY="$OUT/summary.md"
+: > "$SUMMARY"
+STARTED=$(date +%s)
+touch "$RESULTS/started"
+failed=0
+
+note() { echo "$*" | tee -a "$SUMMARY"; }
+minutes() { echo "$(( ($(date +%s) - STARTED + 30) / 60 ))"; }
+
+# Runs a command for at most N minutes, so a stuck test can't use up the month's Mac time.
+with_limit() {
+  local limit=$1; shift
+  "$@" &
+  local pid=$!
+  ( sleep $((limit * 60)); echo "!! stopped after $limit minutes: $*"
+    pkill -TERM -P $pid 2>/dev/null; kill -TERM $pid 2>/dev/null
+    sleep 10; pkill -KILL -P $pid 2>/dev/null; kill -KILL $pid 2>/dev/null ) &
+  local dog=$!
+  wait $pid
+  local status=$?
+  kill $dog 2>/dev/null
+  wait $dog 2>/dev/null
+  return $status
+}
+
+finish() {
+  if [ -n "${PARENT_KEY:-}" ]; then
+    curl -s -H "Authorization: Bearer $PARENT_KEY" http://127.0.0.1:8787/api/alerts | python3 -m json.tool > "$OUT/alerts.json"
+    curl -s -H "Authorization: Bearer $PARENT_KEY" http://127.0.0.1:8787/api/family | python3 -m json.tool > "$OUT/family.json"
+    { echo; echo "### Alerts on the parent's server"; echo '```json'; cat "$OUT/alerts.json"; echo '```'; } >> "$SUMMARY"
+  fi
+  mkdir -p "$OUT/crashes"
+  find ~/Library/Logs/DiagnosticReports -iname "*KindKeys*" -newer "$RESULTS/started" -exec cp {} "$OUT/crashes/" \; 2>/dev/null
+  grep "ReThink keyboard" "$OUT/keyboard.log" 2>/dev/null | cut -c1-300 | tail -40 > "$OUT/keyboard-heights.txt"
+  [ -n "${UDID:-}" ] && xcrun simctl ui "$UDID" appearance light > /dev/null 2>&1
+  note "took about $(minutes) min"
+  if [ "$ZIP" = true ]; then
+    (cd "$ROOT" && rm -f rethink-run.zip && zip -qry rethink-run.zip out)
+  fi
+  exit $failed
+}
+
+# A ReThink server with a test family.
+nohup python3 server/kindkeys_server.py --host 127.0.0.1 --port 8787 --db "$RESULTS/test.db" > "$OUT/server.log" 2>&1 &
+for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/ > /dev/null && break; sleep 1; done
+reply=$(curl -sf -X POST http://127.0.0.1:8787/api/families)
+export PARENT_KEY=$(echo "$reply" | python3 -c 'import json,sys; print(json.load(sys.stdin)["parent_key"])')
+PAIRING_CODE=$(echo "$reply" | python3 -c 'import json,sys; print(json.load(sys.stdin)["pairing_code"])')
+[ -n "${GITHUB_ACTIONS:-}" ] && echo "::add-mask::$PARENT_KEY"
+
+# The newest Xcode (GitHub's images keep several side by side; other services set one up already).
+newest=$(ls -d /Applications/Xcode_[0-9]*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
+[ -n "$newest" ] && sudo xcode-select -s "$newest"
+note "$(xcodebuild -version | tr '\n' ' ')"
+
+# The newest iPhone simulator ("iPhone 17" before "iPhone 17 Pro" on the same iOS).
+UDID=$(xcrun simctl list devices available -j | python3 -c '
+import json, re, sys
+devices = json.load(sys.stdin)["devices"]
+found = []
+for runtime, items in devices.items():
+    m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+    if not m:
+        continue
+    for d in items:
+        if d["name"].startswith("iPhone"):
+            plain = bool(re.fullmatch(r"iPhone \d+", d["name"]))
+            found.append(((int(m[1]), int(m[2]), plain), d["udid"], d["name"], runtime))
+found.sort()
+best = found[-1]
+print(best[1])
+print("Using", best[2], best[3], file=sys.stderr)
+' 2>> "$SUMMARY")
+export UDID
+[ -n "$UDID" ] || { note "!! no iPhone simulator on this Mac"; failed=1; finish; }
+# Show the on-screen keyboard instead of using the Mac's keyboard.
+defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+# Start the simulator now and let it finish starting up while the app builds (saves a minute or two).
+( xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b ) > "$OUT/boot.log" 2>&1 &
+boot=$!
+
+# The keyboard pictures and height tests need the keyboard turned on, which the walk-through does.
+if [ "$FLOW" != true ] && { [ "$PICTURES" != none ] || [ "$HEIGHTS" = true ]; }; then
+  note "the walk-through runs too: it turns the ReThink keyboard on for the other tests"
+  FLOW=true
+fi
+
+# Build the app, keyboard and UI tests for the simulator (no particular one, so the build needn't wait).
+cd "$ROOT/ios"
+command -v xcodegen > /dev/null || brew install xcodegen > /dev/null
+xcodegen generate > /dev/null
+if ! with_limit 12 xcodebuild build-for-testing -project KindKeys.xcodeproj -scheme KindKeys \
+    -destination "generic/platform=iOS Simulator" -derivedDataPath build ARCHS=arm64 \
+    CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= > "$OUT/build.log" 2>&1; then
+  note "!! build failed"
+  { echo '```'; grep -E "error:|failed" "$OUT/build.log" | sort -u | head -100; echo '```'; } >> "$SUMMARY"
+  failed=1
+  finish
+fi
+note "built for the simulator ($(minutes) min)"
+
+# The app file for the phone, while the simulator is still starting.
+if [ "$IPA" = true ]; then
+  build_ipa() {
+    # The Swift classifier must give the same answers as the Python model.
+    swiftc -O Shared/ToxicityClassifier.swift Tests/main.swift -o "$RESULTS/parity" &&
+    "$RESULTS/parity" Shared/Resources/model.bin Shared/Resources/model.json Tests/parity_vectors.json &&
+    xcodebuild -project KindKeys.xcodeproj -scheme KindKeys -configuration Release \
+      -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-device \
+      CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build || return 1
+    rm -rf Payload && mkdir Payload
+    cp -R build-device/Build/Products/Release-iphoneos/KindKeys.app Payload/ || return 1
+    # Ad-hoc signature only to record the App Group entitlement; sideloading tools re-sign it.
+    codesign -f -s - --entitlements KindKeysKeyboard/KindKeysKeyboard.entitlements Payload/KindKeys.app/PlugIns/KindKeysKeyboard.appex &&
+    codesign -f -s - --entitlements KindKeys/KindKeys.entitlements Payload/KindKeys.app || return 1
+    # Without the App Group the keyboard can't see the child's link, so the parent is never told.
+    for b in Payload/KindKeys.app Payload/KindKeys.app/PlugIns/KindKeysKeyboard.appex; do
+      codesign -d --entitlements :- "$b" 2>/dev/null | grep -q "group.com.kindkeys.app" \
+        || { echo "$b has no App Group entitlement"; return 1; }
+    done
+    mkdir -p "$ROOT/out-ipa" && rm -f "$ROOT/out-ipa/KindKeys.ipa"
+    zip -qry "$ROOT/out-ipa/KindKeys.ipa" Payload
+  }
+  if with_limit 12 build_ipa > "$OUT/ipa-build.log" 2>&1; then
+    note "app file for the phone: built ($(du -h "$ROOT/out-ipa/KindKeys.ipa" | cut -f1))"
+  else
+    note "!! app file for the phone: FAILED"
+    { echo '```'; grep -E "error:|failed|entitlement|mismatch" "$OUT/ipa-build.log" | sort -u | head -60; echo '```'; } >> "$SUMMARY"
+    failed=1
+  fi
+fi
+
+# The simulator should be ready by now; give it up to 6 more minutes.
+for i in $(seq 1 360); do kill -0 $boot 2>/dev/null || break; sleep 1; done
+if kill -0 $boot 2>/dev/null || ! wait $boot; then
+  note "!! the simulator didn't start"
+  { echo '```'; tail -20 "$OUT/boot.log"; echo '```'; } >> "$SUMMARY"
+  failed=1
+  finish
+fi
+note "simulator ready ($(minutes) min)"
+xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+xcrun simctl spawn "$UDID" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
+# The keyboard's own log lines (heights, appearing) for the whole run.
+nohup xcrun simctl spawn "$UDID" log stream --style compact \
+  --predicate 'process == "KindKeysKeyboard" AND eventMessage CONTAINS "ReThink"' > "$OUT/keyboard.log" 2>&1 &
+
+# A test can't take a screenshot in the middle of a press (the accent pickers), so it leaves a note in
+# hold/ and this takes the picture from outside while the key is still held.
+nohup bash -c '
+  while true; do
+    for f in "$OUT"/screenshots/hold/*.go; do
+      [ -e "$f" ] || continue
+      sleep 2
+      xcrun simctl io "$UDID" screenshot "${f%.go}.png" > /dev/null 2>&1 || echo "failed: $f"
+      echo "took ${f%.go}.png"
+      rm -f "$f"
+    done
+    sleep 0.2
+  done' > "$OUT/hold-watcher.log" 2>&1 &
+
+export TEST_RUNNER_RETHINK_SHOTS="$OUT/screenshots"
+
+# One UI test (or class of them), at most N minutes: name for the log, minutes, -only-testing value.
+run_tests() {
+  local name=$1 limit=$2 only=$3
+  with_limit "$limit" xcodebuild test-without-building -project KindKeys.xcodeproj -scheme KindKeys \
+    -destination "id=$UDID" -derivedDataPath build -only-testing:"$only" \
+    -resultBundlePath "$RESULTS/$name.xcresult" > "$OUT/$name.log" 2>&1
+  local status=$?
+  if [ $status -eq 0 ]; then
+    note "$name: passed ($(minutes) min)"
+  else
+    note "!! $name: FAILED ($(minutes) min)"
+    { echo '```'; grep -E "error:|XCTAssert|Couldn't find|Test Case.*failed" "$OUT/$name.log" | head -15; echo '```'; } >> "$SUMMARY"
+    failed=1
+  fi
+  return $status
+}
+
+if [ "$REFERENCE" = true ]; then
+  for look in light dark; do
+    xcrun simctl ui "$UDID" appearance $look
+    TEST_RUNNER_RETHINK_REFERENCE_TAG=$look run_tests "apple-$look" 8 KindKeysUITests/AppleKeyboardReferenceTests
+  done
+  xcrun simctl ui "$UDID" appearance light
+fi
+
+if [ "$FLOW" = true ]; then
+  # Linking, typing a hurtful message in ReThink and in Messages, the warning, the parent being told.
+  export TEST_RUNNER_RETHINK_SERVER=http://127.0.0.1:8787
+  export TEST_RUNNER_RETHINK_CODE="$PAIRING_CODE"
+  xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone.mp4" > /dev/null 2>&1 &
+  rec=$!
+  sleep 2
+  if ! run_tests flow 8 KindKeysUITests/ReThinkFlowTests; then
+    sed -n '/==== UI tree/,/==== end of UI tree/p' "$OUT/flow.log" | head -400 > "$OUT/flow-ui-tree.txt"
+  fi
+  # Ctrl-C makes simctl finish the video; if it hasn't stopped after 10 seconds, stop it anyway.
+  kill -INT $rec 2>/dev/null
+  for i in $(seq 1 20); do kill -0 $rec 2>/dev/null || break; sleep 0.5; done
+  kill -0 $rec 2>/dev/null && kill -TERM $rec 2>/dev/null
+  wait $rec 2>/dev/null
+  # Every screenshot the test attached, in case writing them to the folder didn't work.
+  xcrun xcresulttool export attachments --path "$RESULTS/flow.xcresult" --output-path "$OUT/attachments" > /dev/null 2>&1
+fi
+
+if [ "$HEIGHTS" = true ]; then
+  for method in 1 2 3 4 5 6; do
+    # A fresh keyboard process each time, so each method starts from scratch.
+    pkill -9 -x KindKeysKeyboard
+    echo "--- method $method" >> "$OUT/keyboard.log"
+    TEST_RUNNER_RETHINK_HEIGHT_METHOD=$method run_tests "height-$method" 3 \
+      KindKeysUITests/ReThinkKeyboardGalleryTests/testHeightMethod
+  done
+  { echo "### Keyboard heights"; echo '```'; cat "$OUT"/screenshots/heights/method-*.txt 2>/dev/null; echo '```'; } >> "$SUMMARY"
+fi
+
+case "$PICTURES" in
+  light) looks="light" ;;
+  "light and dark") looks="light dark" ;;
+  *) looks="" ;;
+esac
+for look in $looks; do
+  # ReThink's keyboard on the same boxes Apple's was photographed on.
+  pkill -9 -x KindKeysKeyboard
+  xcrun simctl ui "$UDID" appearance $look
+  TEST_RUNNER_RETHINK_REFERENCE_TAG=$look run_tests "pictures-$look" 10 \
+    KindKeysUITests/ReThinkKeyboardGalleryTests/testReThinkKeyboardGallery
+done
+
+finish

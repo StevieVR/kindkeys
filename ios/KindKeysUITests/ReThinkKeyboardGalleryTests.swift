@@ -171,21 +171,30 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         save(Data(report.utf8), "rethink-\(tag)-keys.txt")
     }
 
-    /// Types with ReThink's keys (the keyboard capitalises the first letter itself).
+    /// Types with ReThink's keys (the keyboard capitalises the first letter itself), tapping each key where
+    /// it is rather than searching the screen for it first.
     private func typeKeys(_ text: String, _ host: XCUIApplication) {
+        let keys = KeyTapper(host)
         for ch in text {
             let id = ch == " " ? "rethink.key.space" : "rethink.key." + String(ch).lowercased()
-            let key = host.rethink(id)
-            if key.waitForExistence(timeout: 3) { key.tap() } else { report += "!! no \(id)\n" }
+            if !keys.tap(id) { report += "!! no \(id)\n" }
         }
+        typed += text.count
         sleep(1)
     }
 
-    /// Holds delete until the box is empty.
+    /// Characters typed since the box was last emptied, so delete is held only as long as needed.
+    private var typed = 0
+
+    /// Holds delete until the box is empty: the first character goes at once, then one every 0.1s after
+    /// half a second (ReThink's delete repeat), plus some to spare. Autocorrect can lengthen a word, so
+    /// there's always at least a second and a half.
     private func clearText(_ host: XCUIApplication) {
         let delete = host.rethink("rethink.key.delete")
-        if delete.waitForExistence(timeout: 3) { delete.press(forDuration: 3.5) }
-        sleep(1)
+        let hold = min(3.5, 1.5 + 0.1 * Double(typed))
+        if delete.waitForExistence(timeout: 3) { delete.press(forDuration: hold) }
+        typed = 0
+        usleep(500_000)
     }
 
     /// One of the keyboard's ways of asking iOS for its height (TEST_RUNNER_RETHINK_HEIGHT_METHOD):

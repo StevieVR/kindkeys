@@ -1,0 +1,35 @@
+# Codemagic (codemagic.io): free Mac time for the iPhone tests, 500 minutes a month on a personal account,
+# on Macs faster than GitHub's. Builds start only by hand or through Codemagic's API, never on a push
+# (there is no triggering section). The steps are in ios/ci/simulator.sh, shared with
+# .github/workflows/ios-simulator.yml.
+#
+# Choose the parts with the variables below; they can be changed when starting a build:
+#   FLOW       walk through ReThink: linking, typing, the warning, the parent being told (about 3 min)
+#   PICTURES   ReThink's keyboard on every kind of text box: none, light, or "light and dark" (5 min a look)
+#   REFERENCE  Apple's own keyboard again, light and dark (about 5 min)
+#   HEIGHTS    each way of asking iOS for the keyboard's height
+#   IPA        the app file for the phone (about 2 min)
+# Setting up (Mac, build, simulator) takes about 3 minutes on top.
+workflows:
+  iphone-simulator:
+    name: iPhone simulator test
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      vars:
+        FLOW: "true"
+        PICTURES: "none"
+        REFERENCE: "false"
+        HEIGHTS: "false"
+        IPA: "false"
+        ZIP: "true"
+    scripts:
+      - name: Run the chosen parts on an iPhone simulator
+        script: bash ios/ci/simulator.sh
+        # Keep the results even when a test fails: summary.md in them says what failed.
+        ignore_failure: true
+    artifacts:
+      - rethink-run.zip
+      - out/summary.md
+      - out-ipa/KindKeys.ipa
