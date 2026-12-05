@@ -3,22 +3,6 @@ import UIKit
 /// Plays the system keyboard click (only when the user has Keyboard Clicks on in Settings).
 final class KeyboardRootView: UIView, UIInputViewAudioFeedback {
     var enableInputClicksWhenVisible: Bool { true }
-    /// Taps this far above the view count too (the suggestion bar in iOS 26's strip above the keyboard).
-    var extraTop: CGFloat = 0
-
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        bounds.inset(by: UIEdgeInsets(top: -extraTop, left: 0, bottom: 0, right: 0)).contains(point)
-    }
-}
-
-/// The keyboard's own view, the same as the one iOS makes except that taps a little above it count:
-/// on iOS 26+ the suggestion bar sits in the strip of keyboard background above it (metrics.aboveRoom).
-final class KeyboardInputView: UIInputView {
-    var extraTop: CGFloat = 0
-
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        bounds.inset(by: UIEdgeInsets(top: -extraTop, left: 0, bottom: 0, right: 0)).contains(point)
-    }
 }
 
 /// KindKeys keyboard: looks and types like the iPhone keyboard, checks each message with the
@@ -56,17 +40,6 @@ final class KeyboardViewController: UIInputViewController {
     private var classifyWork: DispatchWorkItem?
 
     // MARK: - Lifecycle
-
-    override func loadView() {
-        super.loadView()
-        let old = view
-        let input = KeyboardInputView(frame: old?.frame ?? .zero,
-                                      inputViewStyle: (old as? UIInputView)?.inputViewStyle ?? .keyboard)
-        if let old = old as? UIInputView { input.allowsSelfSizing = old.allowsSelfSizing }
-        input.autoresizingMask = old?.autoresizingMask ?? []
-        input.translatesAutoresizingMaskIntoConstraints = old?.translatesAutoresizingMaskIntoConstraints ?? true
-        inputView = input
-    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -322,7 +295,7 @@ final class KeyboardViewController: UIInputViewController {
         let midWord = lastText.last.map { $0.isLetter || $0.isNumber } ?? false
         if midWord {
             classifyNow(leavingOutLastWord: true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
         } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
         }
@@ -679,13 +652,13 @@ final class KeyboardViewController: UIInputViewController {
         return metrics.topBarHeight
     }
 
-    /// Whether there's room above the keys for the suggestion bar. On iOS 26/27 iOS may keep a third-party
-    /// keyboard at 216pt, just enough for Apple-size keys; the bar then goes up into the strip of keyboard
-    /// background iOS draws above the view (metrics.aboveRoom). With no room at all there is no bar
-    /// (rather than squashed words) and no autocorrection, since there'd be nowhere to show it.
+    /// Whether iOS left room above the keys for the suggestion bar. On iOS 26/27 it may keep a third-party
+    /// keyboard at 216pt, just enough for Apple-size keys: then there is no bar (rather than squashed
+    /// words), and no autocorrection either, since there's nowhere to show what would be changed.
+    /// (Drawing the bar above the view was tried: iOS shows nothing there in Messages and most apps.)
     private var suggestionsFit: Bool {
         let m = metrics
-        let room = view.bounds.height - (m.keysHeight - m.bottomOverhang) + m.aboveRoom
+        let room = view.bounds.height - (m.keysHeight - m.bottomOverhang)
         return view.bounds.height == 0 || room >= m.topBarHeight - 4
     }
 
@@ -730,17 +703,8 @@ final class KeyboardViewController: UIInputViewController {
         // the top of the keys instead of pushing keys off the bottom.
         let lower = showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight - m.bottomOverhang
         let keysY = view.bounds.height - lower
-        // iOS 26+: the strip of keyboard background above this view can be used too (see aboveRoom).
-        let ceiling = -m.aboveRoom
-        (view as? KeyboardInputView)?.extraTop = m.aboveRoom
-        root.extraTop = m.aboveRoom
-        let barHeight = banner != nil ? min(top, view.bounds.height - ceiling) : top
-        var barY = keysY - barHeight
-        if banner == nil && barY < ceiling {
-            // Not quite room above the keys: the bar also takes most of the gap above the first row.
-            barY = keysY + m.firstRowTop - 4 - barHeight
-        }
-        barY = max(ceiling, barY)
+        let barHeight = banner != nil ? min(top, view.bounds.height) : min(top, max(0, keysY))
+        let barY = max(0, keysY - barHeight)
         topBar.isHidden = top == 0
         topBar.frame = CGRect(x: 0, y: barY, width: m.width, height: barHeight)
         // The warning covers the keys until it's hidden; otherwise key pop-ups rise over the bar.
@@ -755,7 +719,7 @@ final class KeyboardViewController: UIInputViewController {
         if let panel = emojiPanel {
             // As tall as it asked for, or as much as there is when iOS gives less (216pt on iOS 26+).
             panel.isHidden = !showingEmoji
-            let panelY = max(ceiling, keysY)
+            let panelY = max(0, keysY)
             panel.frame = CGRect(x: 0, y: panelY, width: m.width, height: view.bounds.height - panelY)
         }
         #if DEBUG

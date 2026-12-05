@@ -45,12 +45,11 @@ struct KeyboardTheme {
         return dark ? Self.rgb(50, 50, 50) : Self.rgb(188, 189, 193)
     }
     /// iOS 26+ keys are glass: what's behind the keyboard tints them. Measured over bright stripes on the
-    /// iOS 27 simulator: dark keys are grey 185 at 24% over iOS's keyboard background (68 on a plain one);
-    /// light keys take what's behind down to 69% and add 105, so they're pure white on a plain background
-    /// and pick up colour over bright ones. Drawn as glassBase, then glassLift added (plus-lighter).
+    /// iOS 27 simulator: dark keys are grey 185 at 24% over iOS's keyboard background (68 on a plain one).
+    /// Light keys stay pure white on a plain background yet pick up colour over bright ones, which takes a
+    /// blend mode iOS doesn't apply to a third-party keyboard; white at 92% is the closest plain colour.
     var glassKeys: Bool { modern }
-    var glassBase: UIColor { dark ? UIColor(white: 185 / 255, alpha: 0.24) : UIColor(white: 0, alpha: 0.31) }
-    var glassLift: UIColor? { dark ? nil : UIColor(white: 105 / 255, alpha: 1) }
+    var glassColor: UIColor { dark ? UIColor(white: 185 / 255, alpha: 0.24) : UIColor(white: 1, alpha: 0.92) }
     /// iOS 26 keys are flat; earlier ones have a 1pt shadow underneath.
     var keyShadow: Bool { !modern }
     var shadowColor: UIColor {
@@ -120,11 +119,6 @@ struct KeyboardMetrics {
     /// iOS cuts off what's outside it (square-bottomed bottom row), so the keys stay inside: same sizes
     /// and spacing as Apple's, 4pt higher.
     var bottomOverhang: CGFloat { 0 }
-    /// iOS 26+: iOS's keyboard background starts this far above the view it gives a third-party keyboard
-    /// (its rounded top edge is at 561 on an 874pt screen, the view at 583). What's drawn in that strip
-    /// shows, so the suggestion bar goes up into it when iOS keeps the view at 216pt, leaving the keys
-    /// Apple-size. Key pop-ups can rise into it too.
-    var aboveRoom: CGFloat { modern ? 22 : 0 }
     var showsCallouts: Bool { !landscape }
 }
 

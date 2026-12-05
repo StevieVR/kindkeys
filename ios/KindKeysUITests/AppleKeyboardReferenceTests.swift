@@ -89,7 +89,7 @@ final class AppleKeyboardReferenceTests: XCTestCase {
                 if name == "default" {
                     // Special characters: the accents under e (top row) and a (middle row).
                     for letter in ["e", "a"] {
-                        let key = keyboard.keys.matching(NSPredicate(format: "label == %@", letter)).firstMatch
+                        let key = keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch
                         holdForScreenshot(key, name: "\(tag)-accents-\(letter)")
                     }
                 }
