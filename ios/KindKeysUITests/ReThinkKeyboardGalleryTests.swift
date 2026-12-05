@@ -46,7 +46,9 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
             let field = app.textFields["gallery.\(name)"]
             guard field.waitForExistence(timeout: 10) else { continue }
             field.tap()
-            XCTAssertTrue(space.waitForExistence(timeout: 6) || app.rethink("rethink.key.letters").exists,
+            // The web-address keyboard ("go") has no space bar, so the return key is checked too.
+            XCTAssertTrue(space.waitForExistence(timeout: 6) || app.rethink("rethink.key.return").exists
+                          || app.rethink("rethink.key.letters").exists,
                           "ReThink keyboard not showing on \(name)")
             sleep(1)
             capture("rethink-\(tag)-gallery-\(name)", app)
