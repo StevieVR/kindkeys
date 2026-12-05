@@ -48,3 +48,17 @@ extension XCUIApplication {
         return log + "failed"
     }
 }
+
+/// Holds a key down long enough for its accent picker. A test can't take a screenshot in the middle of a
+/// press, so it leaves a note (hold/<name>.go in TEST_RUNNER_RETHINK_SHOTS) and the simulator workflow
+/// photographs the screen from outside while the key is still held (hold/<name>.png).
+func holdForScreenshot(_ element: XCUIElement, name: String) {
+    guard element.waitForExistence(timeout: 4) else { return }
+    if let dir = ProcessInfo.processInfo.environment["RETHINK_SHOTS"] {
+        let url = URL(fileURLWithPath: dir, isDirectory: true).appendingPathComponent("hold", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try? Data().write(to: url.appendingPathComponent(name + ".go"))
+    }
+    element.press(forDuration: 4.5)
+    sleep(1)
+}

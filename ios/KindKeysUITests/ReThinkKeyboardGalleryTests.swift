@@ -4,12 +4,17 @@ import XCTest
 enum GalleryBoxes {
     static let names = ["default", "send", "search", "go", "done", "next",
                         "join", "route", "continue", "emergency", "twitter", "numbers"]
+    /// Typed into these boxes for the "something typed" shots (typing and searching).
+    static let typed = ["default": "Hello there", "search": "Pizza near me"]
+    /// Typed in Messages.
+    static let message = "See you soon"
 }
 
 /// ReThink's keyboard on the same boxes Apple's keyboard was photographed on, for side-by-side
 /// comparison. Runs after ReThinkFlowTests has turned the keyboard on. Screenshots go to
 /// TEST_RUNNER_RETHINK_SHOTS/reference, named like Apple's: rethink-<tag>-1-shift.png …,
-/// rethink-<tag>-gallery-<box>.png.
+/// rethink-<tag>-gallery-<box>.png, -typed, -emoji, -stripes, -messages-empty/-typed; accent pickers
+/// in TEST_RUNNER_RETHINK_SHOTS/hold.
 final class ReThinkKeyboardGalleryTests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
     private var report = ""
@@ -52,6 +57,18 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
                           "ReThink keyboard not showing on \(name)")
             sleep(1)
             capture("rethink-\(tag)-gallery-\(name)", app)
+            // Typing and searching, with something typed.
+            if let text = GalleryBoxes.typed[name] {
+                typeKeys(text, app)
+                capture("rethink-\(tag)-gallery-\(name)-typed", app)
+                if name == "default" {
+                    // Special characters: the accents under e (top row) and a (middle row).
+                    for letter in ["e", "a"] {
+                        holdForScreenshot(app.rethink("rethink.key.\(letter)"), name: "rethink-\(tag)-accents-\(letter)")
+                    }
+                }
+                clearText(app)
+            }
         }
         // The warning, on a box that already holds a hurtful message.
         app.textFields["gallery.warning"].tap()
@@ -76,7 +93,70 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
             sleep(1)
             capture("rethink-\(tag)-held", app)
         }
+
+        // The emoji page. iOS 26+ has no key for it on a third-party keyboard (Apple's smiley sits in
+        // iOS's own bar, where other keyboards get the globe), so the test build opens it directly.
+        app.terminate()
+        app.launchArguments = ["-keyboardGallery", "-showEmoji"]
+        app.launch()
+        if box.waitForExistence(timeout: 10) {
+            box.tap()
+            _ = app.rethink("rethink.emoji").waitForExistence(timeout: 6)
+            sleep(1)
+            capture("rethink-\(tag)-emoji", app)
+        }
+
+        // Bright stripes behind the keyboard: how much of them comes through.
+        app.terminate()
+        app.launchArguments = ["-keyboardGallery", "-stripes"]
+        app.launch()
+        if box.waitForExistence(timeout: 10) {
+            box.tap()
+            _ = space.waitForExistence(timeout: 6)
+            sleep(1)
+            capture("rethink-\(tag)-stripes", app)
+        }
+
+        // Messages with nothing typed (send greyed out) and with a message typed.
+        let messages = XCUIApplication(bundleIdentifier: "com.apple.MobileSMS")
+        messages.launch()
+        sleep(2)
+        for title in ["Continue", "Not Now", "OK", "Close"] where messages.buttons[title].exists {
+            messages.buttons[title].tap()
+        }
+        let body = messages.textViews["messageBodyField"]
+        if !body.waitForExistence(timeout: 4), messages.cells.firstMatch.waitForExistence(timeout: 8) {
+            messages.cells.firstMatch.tap()
+        }
+        if body.waitForExistence(timeout: 8) {
+            body.tap()
+            report += "switch (Messages): \(messages.switchToReThinkKeyboard())\n"
+            sleep(1)
+            capture("rethink-\(tag)-messages-empty", messages)
+            typeKeys(GalleryBoxes.message, messages)
+            capture("rethink-\(tag)-messages-typed", messages)
+            clearText(messages)
+        } else {
+            report += "!! no message box in Messages\n"
+        }
         save(Data(report.utf8), "rethink-\(tag)-keys.txt")
+    }
+
+    /// Types with ReThink's keys (the keyboard capitalises the first letter itself).
+    private func typeKeys(_ text: String, _ host: XCUIApplication) {
+        for ch in text {
+            let id = ch == " " ? "rethink.key.space" : "rethink.key." + String(ch).lowercased()
+            let key = host.rethink(id)
+            if key.waitForExistence(timeout: 3) { key.tap() } else { report += "!! no \(id)\n" }
+        }
+        sleep(1)
+    }
+
+    /// Holds delete until the box is empty.
+    private func clearText(_ host: XCUIApplication) {
+        let delete = host.rethink("rethink.key.delete")
+        if delete.waitForExistence(timeout: 3) { delete.press(forDuration: 3.5) }
+        sleep(1)
     }
 
     /// One of the keyboard's ways of asking iOS for its height (TEST_RUNNER_RETHINK_HEIGHT_METHOD):

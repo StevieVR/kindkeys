@@ -131,6 +131,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         layout = flow
         collection = UICollectionView(frame: .zero, collectionViewLayout: flow)
         super.init(frame: frame)
+        accessibilityIdentifier = "rethink.emoji"
         layout.scrollDirection = .horizontal
         layout.minimumLineSpacing = 0
         layout.minimumInteritemSpacing = 0

@@ -18,7 +18,7 @@ on:
 jobs:
   simulator:
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 75
     env:
       OUT: ${{ github.workspace }}/out
     steps:
@@ -71,6 +71,23 @@ jobs:
           # The keyboard's own log lines (heights, appearing) for the whole run.
           nohup xcrun simctl spawn "$udid" log stream --style compact \
             --predicate 'process == "KindKeysKeyboard" AND eventMessage CONTAINS "ReThink"' > "$OUT/keyboard.log" 2>&1 &
+
+      - name: Photograph the screen while a test holds a key down
+        run: |
+          # A test can't take a screenshot in the middle of a press (the accent pickers), so it leaves a
+          # note in hold/ and this takes the picture from outside while the key is still held.
+          mkdir -p "$OUT/screenshots/hold"
+          nohup bash -c '
+            while true; do
+              for f in "$OUT"/screenshots/hold/*.go; do
+                [ -e "$f" ] || continue
+                sleep 2
+                xcrun simctl io "$UDID" screenshot "${f%.go}.png" > /dev/null 2>&1 || echo "failed: $f"
+                echo "took ${f%.go}.png"
+                rm -f "$f"
+              done
+              sleep 0.2
+            done' > "$OUT/hold-watcher.log" 2>&1 &
 
       - name: Build the app, keyboard and UI test
         working-directory: ios

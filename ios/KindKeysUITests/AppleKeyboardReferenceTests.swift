@@ -52,6 +52,14 @@ final class AppleKeyboardReferenceTests: XCTestCase {
         tap(["more", "letters", "ABC"], in: keyboard)
         tap(["delete", "Delete"], in: keyboard)
         sleep(1)
+
+        // Messages with nothing typed (send greyed out) and with a message typed.
+        capture("\(tag)-messages-empty", keyboard)
+        body.typeText(GalleryBoxes.message)
+        sleep(1)
+        capture("\(tag)-messages-typed", keyboard)
+        body.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30))
+        sleep(1)
         save(Data(report.utf8), "\(tag)-keys.txt")
     }
 
@@ -73,6 +81,53 @@ final class AppleKeyboardReferenceTests: XCTestCase {
             for title in ["Continue", "Not Now"] where app.buttons[title].exists { app.buttons[title].tap() }
             sleep(1)
             capture("\(tag)-gallery-\(name)", keyboard, in: app)
+            // Typing and searching, with something typed.
+            if let text = GalleryBoxes.typed[name] {
+                field.typeText(text)
+                sleep(1)
+                capture("\(tag)-gallery-\(name)-typed", keyboard, in: app)
+                if name == "default" {
+                    // Special characters: the accents under e (top row) and a (middle row).
+                    for letter in ["e", "a"] {
+                        holdForScreenshot(keyboard.keys[letter], name: "\(tag)-accents-\(letter)")
+                    }
+                }
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30))
+                sleep(1)
+            }
+        }
+
+        // Bright stripes behind the keyboard: how much of them comes through.
+        app.terminate()
+        app.launchArguments = ["-keyboardGallery", "-stripes"]
+        app.launch()
+        let box = app.textFields["gallery.default"]
+        if box.waitForExistence(timeout: 10) {
+            box.tap()
+            let keyboard = app.keyboards.firstMatch
+            _ = keyboard.waitForExistence(timeout: 8)
+            sleep(1)
+            capture("\(tag)-stripes", keyboard, in: app)
+
+            // The emoji keyboard: the smiley in the bar under the keys, then back to the letters.
+            let emoji = app.buttons.matching(NSPredicate(format: "label IN %@", ["Emoji", "emoji", "Next keyboard"])).firstMatch
+            report += "emoji button: \(emoji.exists ? "\(emoji.label) \(emoji.frame)" : "not found, tapping the bar")\n"
+            if emoji.exists && emoji.isHittable {
+                emoji.tap()
+            } else {
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 42, dy: 833)).tap()
+            }
+            sleep(2)
+            capture("\(tag)-emoji", keyboard, in: app)
+            let abc = app.buttons.matching(NSPredicate(format: "label IN %@", ["ABC", "Next keyboard", "letters"])).firstMatch
+            report += "back button: \(abc.exists ? "\(abc.label) \(abc.frame)" : "not found, tapping the bar")\n"
+            if abc.exists && abc.isHittable {
+                abc.tap()
+            } else {
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 42, dy: 833)).tap()
+            }
+            sleep(1)
+            report += "letters back: \(keyboard.keys["q"].exists || keyboard.keys["Q"].exists)\n"
         }
         save(Data(report.utf8), "\(tag)-gallery-keys.txt")
     }

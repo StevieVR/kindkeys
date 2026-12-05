@@ -137,8 +137,10 @@ final class KeyboardViewController: UIInputViewController {
         #if DEBUG
         // UI tests: the gallery started with "-holdKeys f,q,delete" shows those keys held down.
         let held = SharedStore.shared.defaults.string(forKey: "debug.hold_keys") ?? ""
+        let emoji = SharedStore.shared.defaults.bool(forKey: "debug.show_emoji")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             self?.keyboardView.holdForTest(held.split(separator: ",").map { "rethink.key.\($0)" })
+            if emoji { self?.showEmoji(true) }
         }
         #endif
     }
@@ -699,8 +701,10 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.frame = CGRect(x: 0, y: view.bounds.height - m.keysHeight + m.bottomOverhang,
                                     width: m.width, height: m.keysHeight)
         if let panel = emojiPanel {
+            // As tall as it asked for, or the whole keyboard when iOS gives less (216pt on iOS 26+).
             panel.isHidden = !showingEmoji
-            panel.frame = CGRect(x: 0, y: keysY, width: m.width, height: lower)
+            let panelY = max(0, keysY)
+            panel.frame = CGRect(x: 0, y: panelY, width: m.width, height: view.bounds.height - panelY)
         }
         #if DEBUG
         if view.bounds.height != loggedHeight {

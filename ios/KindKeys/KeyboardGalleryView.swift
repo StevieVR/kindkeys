@@ -5,6 +5,10 @@ import UIKit
 /// of return key and keyboard type, so UI tests can photograph Apple's keyboard and ReThink's on the
 /// same boxes and compare them.
 struct KeyboardGalleryView: View {
+    /// "-stripes": bright colours behind everything, to show whether the keyboard lets them through.
+    private let stripes = ProcessInfo.processInfo.arguments.contains("-stripes")
+    private static let stripeColors: [Color] = [.red, .orange, .yellow, .green, .blue, .purple]
+
     static let boxes: [(name: String, keyboard: UIKeyboardType, returnKey: UIReturnKeyType)] = [
         ("default", .default, .default), ("send", .default, .send),
         ("search", .webSearch, .search), ("go", .URL, .go),
@@ -37,6 +41,14 @@ struct KeyboardGalleryView: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
+        .background {
+            if stripes {
+                HStack(spacing: 0) {
+                    ForEach(Self.stripeColors.indices, id: \.self) { Self.stripeColors[$0] }
+                }
+                .ignoresSafeArea()
+            }
+        }
         .onAppear(perform: Self.passHeightMethod)
     }
 
@@ -58,6 +70,8 @@ struct KeyboardGalleryView: View {
         } else {
             defaults.removeObject(forKey: "debug.hold_keys")
         }
+        // "-showEmoji": the keyboard opens on its emoji page (iOS 26+ has no key for it, see KeyboardLayout).
+        defaults.set(args.contains("-showEmoji"), forKey: "debug.show_emoji")
         defaults.synchronize()
     }
 }
@@ -75,6 +89,8 @@ private struct GalleryField: UIViewRepresentable {
         field.accessibilityIdentifier = "gallery.\(name)"
         field.keyboardType = keyboard
         field.returnKeyType = returnKey
+        // Like real search and message boxes: return is greyed out until something is typed.
+        field.enablesReturnKeyAutomatically = returnKey == .search || returnKey == .send
         field.borderStyle = .roundedRect
         field.font = .systemFont(ofSize: 14)
         return field

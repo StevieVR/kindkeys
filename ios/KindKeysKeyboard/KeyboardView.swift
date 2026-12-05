@@ -385,9 +385,11 @@ final class KeyboardView: UIView {
             s.callout?.removeFromSuperview()
             let callout = CalloutView()
             let wide = c.count > 1
+            // Above the key if it fits inside the keyboard's view (iOS cuts off anything outside it),
+            // otherwise below it. iOS 26+ has no bar above the keys when iOS keeps the keyboard at 216pt.
             callout.showOptions(options, key: kv.key.frame, container: self.bounds,
-                                topLimit: -self.metrics.topBarHeight,
-                                balloonHeight: self.balloonHeight,
+                                topLimit: -self.frame.minY,
+                                balloonHeight: self.metrics.modern ? 52 : self.balloonHeight,
                                 cellWidth: wide ? 56 : max(kv.key.frame.width, 28),
                                 font: wide ? .systemFont(ofSize: 17) : .systemFont(ofSize: 27),
                                 theme: self.theme)
