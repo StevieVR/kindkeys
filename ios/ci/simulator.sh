@@ -290,10 +290,10 @@ if [ "$TRY" = true ]; then
   note "ready to try by hand ($(minutes) min)"
   cat << EOF
 ==================================================================================================
-ReThink is ready to try. Under "Explore build machine via SSH or VNC/RDP client" above, find the SSH
-host and port, then on your PC, in the ReThink folder, run (this encrypts the whole session):
-  powershell -ExecutionPolicy Bypass -File ios\ci\mac-screen.ps1 -HostName <host> -Port <port>
-and log in to the Mac with the VNC username and password from the same place.
+ReThink is ready to try. Under "Explore build machine via SSH or VNC client" above, copy the SSH line
+(curl ... | bash), then on your PC, in the ReThink folder, run (this encrypts the whole session):
+  powershell -ExecutionPolicy Bypass -File ios\ci\mac-screen.ps1 -Access "<the SSH line>"
+sign in to RealVNC Connect if asked, and log in to the Mac with the VNC password from the same place.
 - On the Mac's screen: the iPhone simulator with ReThink open, and the parent's page in Safari.
 - In Safari, set up the family to get a pairing code. In ReThink, the server address is 127.0.0.1:8787.
 - Type by clicking ReThink's keys: typing on your own keyboard goes around ReThink.
