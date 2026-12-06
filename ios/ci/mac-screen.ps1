@@ -4,13 +4,13 @@
 # Apple's screen sharing only encrypts the login for viewers other than Apple's own, so the screen and
 # your clicks and keys would otherwise cross the internet unencrypted. Here RealVNC connects to a port on
 # this PC that only this PC can reach (127.0.0.1); SSH carries it, encrypted, to the Mac's screen sharing.
-# Nothing else on your network or the internet can use that port, and it closes when RealVNC's window
-# does.
+# Nothing else on your network or the internet can use that port, and it closes when RealVNC
+# disconnects.
 #
 # Give it the SSH line from the build page ("Explore build machine via SSH or VNC client"), in quotes:
 #   powershell -ExecutionPolicy Bypass -File ios\ci\mac-screen.ps1 -Access "curl https://api.codemagic.io/...ssh_access_script.sh | bash"
 # It reads the Mac's address and the build's own key from Codemagic's script without running it, keeps the
-# key readable only by you, and deletes it when you close RealVNC. Then log in to the Mac with the VNC
+# key readable only by you, and deletes it when RealVNC disconnects. Then log in to the Mac with the VNC
 # password shown on the same page.
 param(
     # The SSH line from the build page, or just its https://api.codemagic.io/... address.
@@ -134,13 +134,26 @@ try {
 
     Write-Host "RealVNC will warn that the connection isn't encrypted: that's only its own layer; SSH is"
     Write-Host "encrypting all of it. Log in with the VNC password from the build page."
-    $view = Start-Process -FilePath $viewer -ArgumentList $viewerArgs -PassThru
-    $view.WaitForExit()
-    # If RealVNC was already open, the new copy may hand the connection to it and exit straight away:
-    # keep the tunnel for as long as something is still connected through it.
-    Start-Sleep -Seconds 3
-    while (-not $tunnel.HasExited -and (Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $local -State Established -ErrorAction SilentlyContinue)) {
-        Start-Sleep -Seconds 2
+    Write-Host "RealVNC Connect needs you signed in to your RealVNC account. If it wasn't, sign in, then type"
+    Write-Host "this address into its search/connect box:  127.0.0.1::$local"
+    Start-Process -FilePath $viewer -ArgumentList $viewerArgs | Out-Null
+    # RealVNC Connect hands the connection to its main window and the copy started here exits, so the
+    # tunnel follows the connection instead: it waits up to 10 minutes for RealVNC to connect, then stays
+    # while RealVNC is connected (and 20 seconds more, for a reconnect).
+    $connected = { [bool](Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $local -State Established -ErrorAction SilentlyContinue) }
+    $waited = 0
+    while (-not $tunnel.HasExited -and -not (& $connected) -and $waited -lt 600) { Start-Sleep -Seconds 1; $waited++ }
+    if (& $connected) {
+        $idle = 0
+        while (-not $tunnel.HasExited -and $idle -lt 20) {
+            if (& $connected) { $idle = 0 } else { $idle++ }
+            Start-Sleep -Seconds 1
+        }
+        Write-Host "RealVNC disconnected$(if ($tunnel.HasExited) { ' (the Mac closed the connection: has the build ended?)' })."
+    } elseif ($tunnel.HasExited) {
+        Write-Host "SSH stopped (exit code $($tunnel.ExitCode)): has the build ended?"
+    } else {
+        Write-Host "RealVNC didn't connect within 10 minutes."
     }
 }
 finally {
