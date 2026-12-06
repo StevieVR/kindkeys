@@ -284,9 +284,15 @@ if [ "$TRY" = true ]; then
   # Trying ReThink by hand over VNC: the simulator on screen with ReThink installed (set up from the start,
   # like a new phone, unless the walk-through ran first) and the parent's page open in Safari.
   app=$(ls -d "$ROOT"/ios/build/Build/Products/*-iphonesimulator/KindKeys.app 2>/dev/null | head -1)
-  xcrun simctl install "$UDID" "$app" && xcrun simctl launch "$UDID" com.kindkeys.app > /dev/null
-  open -a Simulator --args -CurrentDeviceUDID "$UDID"
+  xcrun simctl install "$UDID" "$app"
+  # The window showing the simulator: Simulator.app, which Xcode 27 renamed DeviceHub and moved.
+  dev=$(xcode-select -p)
+  for viewer in "$dev/Applications/Simulator.app" "$dev/../Applications/DeviceHub.app"; do
+    [ -d "$viewer" ] && { open "$viewer" --args -CurrentDeviceUDID "$UDID"; break; }
+  done
   open "http://127.0.0.1:8787/"
+  sleep 5
+  xcrun simctl launch "$UDID" com.kindkeys.app > /dev/null
   note "ready to try by hand ($(minutes) min)"
   cat << EOF
 ==================================================================================================
