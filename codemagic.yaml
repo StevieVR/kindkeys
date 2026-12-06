@@ -44,7 +44,7 @@ workflows:
       - out-ipa/KindKeys.ipa
 
   # ReThink on an iPhone simulator to use by hand over remote screen control: tick "Enable SSH/VNC access"
-  # when starting it, connect with ios/ci/mac-screen.ps1 (RealVNC Viewer through an encrypted SSH
+  # when starting it, connect with ios/ci/mac-screen.ps1 (RealVNC Connect through an encrypted SSH
   # connection), and press Cancel build when finished (it uses free minutes until then, about 5 of them
   # to set up).
   iphone-try:
