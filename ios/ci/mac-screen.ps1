@@ -107,6 +107,7 @@ try {
 
     Write-Host "Opening the encrypted connection to Codemagic's Mac ($HostName, SSH port $Port)..."
     $tunnel = Start-Process -FilePath $ssh -ArgumentList $sshArgs -NoNewWindow -PassThru
+    $null = $tunnel.Handle   # keeps the exit code readable after SSH stops
     $ready = $false
     for ($i = 0; $i -lt 120; $i++) {
         if ($tunnel.HasExited) { throw "SSH stopped (exit code $($tunnel.ExitCode)): check that the build is still running." }
@@ -141,12 +142,12 @@ try {
     # tunnel follows the connection instead: it waits up to 10 minutes for RealVNC to connect, then stays
     # while RealVNC is connected (and 20 seconds more, for a reconnect).
     $connected = { [bool](Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $local -State Established -ErrorAction SilentlyContinue) }
-    $waited = 0
-    while (-not $tunnel.HasExited -and -not (& $connected) -and $waited -lt 600) { Start-Sleep -Seconds 1; $waited++ }
+    $deadline = (Get-Date).AddMinutes(10)
+    while (-not $tunnel.HasExited -and -not (& $connected) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
     if (& $connected) {
-        $idle = 0
-        while (-not $tunnel.HasExited -and $idle -lt 20) {
-            if (& $connected) { $idle = 0 } else { $idle++ }
+        $lastSeen = Get-Date
+        while (-not $tunnel.HasExited -and ((Get-Date) - $lastSeen).TotalSeconds -lt 20) {
+            if (& $connected) { $lastSeen = Get-Date }
             Start-Sleep -Seconds 1
         }
         Write-Host "RealVNC disconnected$(if ($tunnel.HasExited) { ' (the Mac closed the connection: has the build ended?)' })."
