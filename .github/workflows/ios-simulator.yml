@@ -5,8 +5,7 @@ name: iPhone simulator test
 # Mac, runs the chosen parts on an iPhone simulator, and keeps screenshots, a video, logs and the
 # alerts the server received.
 #
-# Mac time is scarce: GitHub's free 2,000 minutes a month count each Mac minute as 10. Pick only the
-# parts needed. Setting up takes about 3 minutes; then the walk-through about 3, keyboard pictures
+# The repository is public, so GitHub's standard Mac runners cost nothing. Setting up takes about 3 minutes; then the walk-through about 3, keyboard pictures
 # about 5 per look (light, dark, and they need the walk-through), Apple's keyboard about 5, the app
 # file for the phone about 2.
 on:
@@ -44,6 +43,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      # The ReThink server the tests use needs Node 22.18 or later.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
 
       - name: Run the chosen parts on an iPhone simulator
         env:

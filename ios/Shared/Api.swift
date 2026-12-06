@@ -6,7 +6,165 @@ struct ApiError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// Client for server/kindkeys_server.py.
+// MARK: - What the server sends (see server/src/app.ts). Times are milliseconds since 1970.
+
+struct Me: Codable, Hashable { let id: String; let email: String; let name: String; let role: String? }
+struct AuthReply: Codable { let token: String; let recoveryKey: String?; let me: Me }
+
+struct FamilyReply: Codable {
+    struct Info: Codable { let id: String?; let name: String? }
+    let family: Info
+    let me: Me
+    let parents: [ParentInfo]
+    let children: [Child]
+}
+
+struct ParentInfo: Codable, Identifiable, Hashable { let id: String; let name: String; let email: String; let role: String }
+
+struct Child: Codable, Identifiable, Hashable {
+    let id: String
+    var name: String
+    var birthYear: Int?
+    var color: String
+    var devices: [Device]?
+    var todayMinutes: Int?
+    var alertsToday: Int?
+    var pendingRequests: Int?
+    var policy: Policy?
+}
+
+struct DeviceStatus: Codable, Hashable {
+    var battery: Double?
+    var charging: Bool?
+    var protections: [String: Bool]?
+}
+
+struct Device: Codable, Identifiable, Hashable {
+    let id: String
+    var childId: String
+    var name: String
+    var platform: String
+    var model: String?
+    var osVersion: String?
+    var appVersion: String?
+    var timezone: String?
+    var status: DeviceStatus?
+    var locked: Bool
+    var createdAt: Double
+    var lastSeen: Double
+    var isIPhone: Bool { platform == "ios" }
+}
+
+struct Schedule: Codable, Hashable { var enabled: Bool; var start: String; var end: String; var days: [Int] }
+
+struct Policy: Codable, Hashable {
+    struct Keyboard: Codable, Hashable { var alerts: Bool; var shareText: Bool; var wellbeing: Bool }
+    struct ScreenTime: Codable, Hashable { var enabled: Bool; var dailyMinutes: [Int?]; var downtime: Schedule; var schoolTime: Schedule }
+    struct Apps: Codable, Hashable { var limits: [String: Int]; var blocked: [String]; var alwaysAllowed: [String]; var approveNew: Bool }
+    struct Web: Codable, Hashable { var safeSearch: Bool; var blockAdult: Bool; var allowListOnly: Bool; var allowed: [String]; var blocked: [String] }
+    struct Location: Codable, Hashable { var enabled: Bool }
+    var keyboard: Keyboard
+    var screenTime: ScreenTime
+    var apps: Apps
+    var web: Web
+    var location: Location
+}
+
+struct Today: Codable, Hashable { let day: String; let minutes: Int; let bonusMinutes: Int? }
+struct Place: Codable, Hashable { let lat: Double; let lon: Double; let accuracy: Double?; let at: Double; let deviceName: String? }
+
+struct ChildDetail: Codable {
+    var child: Child
+    let today: Today
+    let location: Place?
+    let requests: [RequestItem]
+}
+
+struct AlertItem: Codable, Identifiable, Hashable {
+    let id: Int
+    let level: String
+    let score: Double?
+    let reason: String?
+    let message: String
+    let appName: String?
+    let recipient: String?
+    let occurredAt: Double?
+    let receivedAt: Double
+    let childId: String?
+    let childName: String?
+    let deviceName: String?
+    var isWellbeing: Bool { level == "wellbeing" }
+    var isInfo: Bool { level == "info" }
+}
+
+struct RequestItem: Codable, Identifiable, Hashable {
+    struct Detail: Codable, Hashable { let minutes: Int?; let package: String?; let name: String?; let host: String? }
+    let id: Int
+    let childId: String
+    let childName: String?
+    let kind: String
+    let detail: Detail
+    let note: String?
+    let status: String
+    let createdAt: Double
+}
+
+struct LinkOffer: Codable { let id: String; let code: String; let url: String; let expiresAt: Double }
+
+struct LinkInfo: Codable, Hashable {
+    struct Phone: Codable, Hashable { let name: String; let platform: String?; let model: String?; let osVersion: String? }
+    let id: String
+    let childId: String
+    let status: String
+    let expiresAt: Double
+    let device: Phone?
+}
+
+struct UsageDay: Codable, Hashable, Identifiable {
+    struct App: Codable, Hashable { let package: String; let name: String; let minutes: Int }
+    let day: String
+    let minutes: Int
+    let apps: [App]
+    var id: String { day }
+}
+
+struct ChildApp: Codable, Hashable, Identifiable {
+    let package: String
+    let name: String
+    let todayMinutes: Int
+    let limit: Int?
+    let blocked: Bool
+    let alwaysAllowed: Bool
+    let waitingForApproval: Bool
+    var id: String { package }
+}
+
+struct FeedReply: Codable { let now: Double; let alerts: [AlertItem]; let requests: [RequestItem]; let links: [LinkInfo] }
+
+struct ClaimReply: Codable {
+    struct Name: Codable { let name: String? }
+    let claimId: String
+    let claimToken: String
+    let expiresAt: Double
+    let child: Name
+    let family: Name
+    let parents: [String]
+}
+
+struct ClaimStatus: Codable { let status: String; let deviceToken: String?; let device: Device?; let child: Child? }
+
+struct CheckinReply: Codable {
+    struct Command: Codable { let id: Int; let kind: String }
+    let child: Child
+    let policyVersion: Int
+    let policy: Policy?
+    let locked: Bool
+    let today: Today
+    let commands: [Command]
+}
+
+// MARK: - Client
+
 struct Api {
     let base: String
 
@@ -14,57 +172,73 @@ struct Api {
         self.base = Api.normalize(base)
     }
 
+    /// "rethink.example.com" -> "https://rethink.example.com"; addresses on this network or this Mac stay http.
     static func normalize(_ input: String) -> String {
         var s = input.trimmingCharacters(in: .whitespacesAndNewlines)
         while s.hasSuffix("/") { s.removeLast() }
-        if !s.isEmpty && !s.hasPrefix("http://") && !s.hasPrefix("https://") { s = "http://" + s }
-        return s
+        if s.isEmpty || s.hasPrefix("http://") || s.hasPrefix("https://") { return s }
+        let local = s.hasPrefix("localhost") || s.hasPrefix("127.") || s.hasPrefix("10.") || s.hasPrefix("192.168.")
+            || s.range(of: #"^172\.(1[6-9]|2\d|3[01])\."#, options: .regularExpression) != nil || s.contains(".local")
+        return (local ? "http://" : "https://") + s
     }
 
-    @discardableResult
-    func call(_ method: String, _ path: String, token: String? = nil, body: [String: Any]? = nil) async throws -> [String: Any] {
+    private static let decoder = JSONDecoder()
+    private static let encoder = JSONEncoder()
+
+    private func send(_ method: String, _ path: String, token: String?, body: Data?) async throws -> Data {
         guard !base.isEmpty, let url = URL(string: base + path) else {
-            throw ApiError(status: 0, message: "No server address set")
+            throw ApiError(status: 0, message: "ReThink doesn't know its server's address yet.")
         }
-        var req = URLRequest(url: url, timeoutInterval: 15)
+        var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        if let body { req.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        req.httpBody = body
         let data: Data
         let response: URLResponse
         do {
             (data, response) = try await URLSession.shared.data(for: req)
         } catch {
-            throw ApiError(status: 0, message: "Can't reach the ReThink server at \(base). Check the address, that the server is running, and that this iPhone is on the same Wi-Fi.")
+            throw ApiError(status: 0, message: "Can't connect to ReThink. Check your internet connection and try again.")
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        let json = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
         guard (200..<300).contains(status) else {
-            throw ApiError(status: status, message: json["error"] as? String ?? "Server error \(status)")
+            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            throw ApiError(status: status, message: json?["error"] as? String ?? "Something went wrong (\(status)).")
         }
-        return json
+        return data
     }
 
-    // Parent
-    func createFamily() async throws -> [String: Any] { try await call("POST", "/api/families") }
-    func family(key: String) async throws -> [String: Any] { try await call("GET", "/api/family", token: key) }
-    func newPairingCode(key: String) async throws -> [String: Any] { try await call("POST", "/api/family/pairing-code", token: key) }
-    func alerts(key: String, after: Int = 0) async throws -> [[String: Any]] {
-        try await call("GET", "/api/alerts?after=\(after)&limit=200", token: key)["alerts"] as? [[String: Any]] ?? []
+    func get<T: Decodable>(_ path: String, token: String?, as type: T.Type = T.self) async throws -> T {
+        try Api.decoder.decode(T.self, from: try await send("GET", path, token: token, body: nil))
     }
-    func deleteAlert(key: String, id: Int) async throws { try await call("DELETE", "/api/alerts/\(id)", token: key) }
-    func unlinkDevice(key: String, id: String) async throws { try await call("DELETE", "/api/devices/\(id)", token: key) }
 
-    // Child
-    func pair(code: String, name: String) async throws -> [String: Any] {
-        try await call("POST", "/api/pair", body: ["code": code, "device_name": name, "platform": "ios"])
+    @discardableResult
+    func post<T: Decodable>(_ path: String, method: String = "POST", token: String?, json: [String: Any] = [:], as type: T.Type = T.self) async throws -> T {
+        let body = try JSONSerialization.data(withJSONObject: json)
+        return try Api.decoder.decode(T.self, from: try await send(method, path, token: token, body: body))
     }
-    func postAlert(token: String, alert: [String: Any]) async throws -> [String: Any] {
-        try await call("POST", "/api/alerts", token: token, body: alert)
+
+    /// For replies whose content isn't needed.
+    func call(_ method: String, _ path: String, token: String?, json: [String: Any] = [:]) async throws {
+        _ = try await send(method, path, token: token, body: try JSONSerialization.data(withJSONObject: json))
     }
-    func heartbeat(token: String, status: [String: Any]) async throws {
-        try await call("POST", "/api/heartbeat", token: token, body: ["status": status])
+
+    func put<E: Encodable>(_ path: String, token: String?, value: E) async throws {
+        _ = try await send("PUT", path, token: token, body: try Api.encoder.encode(value))
+    }
+
+    // MARK: Phones: alerts and check-ins (used by the keyboard too)
+
+    func postAlert(token: String, alert: [String: Any]) async throws {
+        try await call("POST", "/v1/device/alerts", token: token, json: alert)
+    }
+
+    func checkin(token: String, body: [String: Any]) async throws -> CheckinReply {
+        try await post("/v1/device/checkin", token: token, json: body)
     }
 }
+
+/// Decodes `{"ok": true}` and other replies whose content isn't needed.
+struct Empty: Codable {}

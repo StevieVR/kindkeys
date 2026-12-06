@@ -1,0 +1,124 @@
+import XCTest
+
+/// A parent setting up ReThink on their iPhone, with screenshots of each screen: creating an account,
+/// adding a child, the code for linking their phone, the child's page and its limits, alerts and settings.
+/// Needs TEST_RUNNER_RETHINK_SERVER; screenshots also go to TEST_RUNNER_RETHINK_SHOTS when it is set.
+final class ReThinkParentTests: XCTestCase {
+    private let env = ProcessInfo.processInfo.environment
+    private let app = XCUIApplication()
+    private var shotCount = 0
+
+    override func setUp() {
+        continueAfterFailure = false
+        addUIInterruptionMonitor(withDescription: "System alerts") { alert in
+            for title in ["Allow", "OK", "Continue"] where alert.buttons[title].exists {
+                alert.buttons[title].tap()
+                return true
+            }
+            return false
+        }
+    }
+
+    func testParentSetup() throws {
+        let server = try XCTUnwrap(env["RETHINK_SERVER"], "Set TEST_RUNNER_RETHINK_SERVER")
+        app.launchArguments = ["-server", server, "-resetForTests"]
+        app.launch()
+        shot("parent-welcome")
+
+        tap("welcome.parent", "I'm a Parent")
+        shot("parent-start")
+        tap("parent.signup", "Create Account")
+        type("account.name", "Sam Taylor")
+        type("account.email", "sam\(Int(Date().timeIntervalSince1970))@example.com")
+        let password = app.secureTextFields["account.password"]
+        XCTAssertTrue(password.waitForExistence(timeout: 10))
+        password.tap()
+        password.typeText("correct horse battery")
+        shot("parent-create-account")
+        tap("account.submit", "the Create Account button")
+
+        // The recovery key, once.
+        XCTAssertTrue(app.staticTexts["recovery.key"].waitForExistence(timeout: 20), "No recovery key shown")
+        shot("parent-recovery-key")
+        let saved = app.switches["recovery.saved"]
+        if saved.value as? String != "1" { saved.switches.firstMatch.exists ? saved.switches.firstMatch.tap() : saved.tap() }
+        tap("recovery.continue", "Continue")
+        app.tap() // lets the notifications prompt be answered by the monitor above
+        sleep(2)
+        shot("parent-family-empty")
+
+        // A child, and the code for their phone.
+        tap("family.addChild", "Add Child")
+        type("child.name", "Alex")
+        shot("parent-add-child")
+        tap("child.add", "the Add button")
+        XCTAssertTrue(app.staticTexts["link.code"].waitForExistence(timeout: 20), "No link code shown")
+        sleep(1)
+        shot("parent-link-code")
+        app.navigationBars.buttons["Done"].firstMatch.tap()
+        sleep(1)
+
+        // Alex's page: screen time, phones, limits, keyboard alerts, location.
+        let row = app.buttons["family.child.Alex"]
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        shot("parent-family")
+        row.tap()
+        sleep(2)
+        shot("parent-child-top")
+        app.swipeUp()
+        shot("parent-child-limits")
+        app.swipeUp()
+        shot("parent-child-bottom")
+        app.swipeDown(); app.swipeDown()
+        let limits = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Daily Limits'")).firstMatch
+        if limits.waitForExistence(timeout: 5) {
+            if !limits.isHittable { app.swipeUp() }
+            limits.tap()
+            sleep(1)
+            shot("parent-screen-time")
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+
+        app.tabBars.buttons["Alerts"].tap()
+        sleep(1)
+        shot("parent-alerts")
+        app.tabBars.buttons["Settings"].tap()
+        sleep(1)
+        shot("parent-settings")
+    }
+
+    // MARK: - Helpers
+
+    private func tap(_ id: String, _ what: String) {
+        let e = app.descendants(matching: .any)[id].firstMatch
+        if !e.waitForExistence(timeout: 15) {
+            shot("missing")
+            print("==== UI tree while looking for \(what) ====\n\(app.debugDescription)\n==== end of UI tree ====")
+            XCTFail("Couldn't find \(what)")
+        }
+        if !e.isHittable { app.swipeUp() }
+        e.tap()
+    }
+
+    private func type(_ id: String, _ text: String) {
+        let field = app.textFields[id]
+        XCTAssertTrue(field.waitForExistence(timeout: 15), "Couldn't find the \(id) field")
+        field.tap()
+        field.typeText(text)
+    }
+
+    private func shot(_ name: String) {
+        shotCount += 1
+        let screenshot = XCUIScreen.main.screenshot()
+        let file = String(format: "%02d-%@.png", shotCount, name)
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = file
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let dir = env["RETHINK_SHOTS"] {
+            let url = URL(fileURLWithPath: dir, isDirectory: true)
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            try? screenshot.pngRepresentation.write(to: url.appendingPathComponent(file))
+        }
+    }
+}

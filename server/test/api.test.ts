@@ -1,0 +1,336 @@
+// Tests of the whole server API, against an in-memory database:  node --test test/api.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { handle, purge } from "../src/app.ts";
+import { syncDb } from "../src/db.ts";
+
+const MIN = 60_000, DAY = 86_400_000;
+
+function server() {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON");
+  sqlite.exec(readFileSync(new URL("../migrations/0001_initial.sql", import.meta.url), "utf8"));
+  const db = syncDb(sqlite);
+  const clock = { now: Date.UTC(2026, 11, 6, 12) };
+  async function call(method: string, path: string, body?: unknown, token?: string, ip = "10.0.0.1") {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = "Bearer " + token;
+    const r = await handle(new Request("https://rethink.test" + path, {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+    }), { db, now: clock.now, ip });
+    assert.ok(r, `${path} isn't an API path`);
+    return { status: r.status, body: (await r.json()) as any };
+  }
+  return { call, db, clock };
+}
+
+async function parentWithChild(s: ReturnType<typeof server>, email = "parent@example.com") {
+  const up = await s.call("POST", "/v1/auth/signup", { email, password: "correct horse", name: "Sam Parent" });
+  assert.equal(up.status, 201, JSON.stringify(up.body));
+  const token = up.body.token as string;
+  const child = await s.call("POST", "/v1/children", { name: "Alex", birthYear: 2014 }, token);
+  assert.equal(child.status, 201);
+  return { token, recoveryKey: up.body.recoveryKey as string, childId: child.body.child.id as string };
+}
+
+async function linkedPhone(s: ReturnType<typeof server>, token: string, childId: string, how: "code" | "qr" = "code") {
+  const link = await s.call("POST", `/v1/children/${childId}/links`, {}, token);
+  assert.equal(link.status, 201);
+  assert.match(link.body.code, /^\d{6}$/);
+  assert.match(link.body.url, /^rethink:\/\/link\?server=https%3A%2F%2Frethink\.test&code=\d{6}&secret=/);
+  const secret = new URL(link.body.url).searchParams.get("secret");
+  const claim = await s.call("POST", "/v1/link/claim",
+    how === "code" ? { code: link.body.code, deviceName: "Alex's iPhone", platform: "ios", model: "iPhone17,1" }
+      : { secret, deviceName: "Alex's Pixel", platform: "android" });
+  assert.equal(claim.status, 201, JSON.stringify(claim.body));
+  assert.equal(claim.body.child.name, "Alex");
+  assert.deepEqual(claim.body.parents, ["Sam Parent"]);
+  // The phone waits; the parent sees it and approves.
+  assert.equal((await s.call("GET", `/v1/link/claim/${claim.body.claimId}`, undefined, claim.body.claimToken)).body.status, "waiting");
+  const seen = await s.call("GET", `/v1/links/${link.body.id}`, undefined, token);
+  assert.equal(seen.body.link.status, "claimed");
+  const feed = await s.call("GET", "/v1/feed?after=0", undefined, token);
+  assert.equal(feed.body.links.length, 1);
+  const approved = await s.call("POST", `/v1/links/${link.body.id}/approve`, {}, token);
+  assert.equal(approved.status, 200);
+  const done = await s.call("GET", `/v1/link/claim/${claim.body.claimId}`, undefined, claim.body.claimToken);
+  assert.equal(done.body.status, "approved");
+  assert.match(done.body.deviceToken, /^d_/);
+  // The token is handed over once only.
+  assert.equal((await s.call("GET", `/v1/link/claim/${claim.body.claimId}`, undefined, claim.body.claimToken)).status, 410);
+  return { deviceToken: done.body.deviceToken as string, deviceId: done.body.device.id as string };
+}
+
+test("sign up, sign in, sign out", async () => {
+  const s = server();
+  const { token } = await parentWithChild(s);
+  const me = await s.call("GET", "/v1/me", undefined, token);
+  assert.equal(me.body.me.name, "Sam Parent");
+  assert.equal((await s.call("GET", "/v1/family", undefined, token)).body.family.name, "Sam's Family");
+  assert.equal((await s.call("POST", "/v1/auth/signup", { email: "PARENT@example.com", password: "another one", name: "X" })).status, 409);
+  assert.equal((await s.call("POST", "/v1/auth/signup", { email: "nope", password: "another one", name: "X" })).status, 400);
+  assert.equal((await s.call("POST", "/v1/auth/signup", { email: "a@b.co", password: "short", name: "X" })).status, 400);
+  assert.equal((await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "wrong password" })).status, 401);
+  const again = await s.call("POST", "/v1/auth/signin", { email: "Parent@Example.com", password: "correct horse" });
+  assert.equal(again.status, 200);
+  await s.call("POST", "/v1/auth/signout", {}, again.body.token);
+  assert.equal((await s.call("GET", "/v1/me", undefined, again.body.token)).status, 401);
+  assert.equal((await s.call("GET", "/v1/me", undefined, token)).status, 200);
+  assert.equal((await s.call("GET", "/v1/me")).status, 401);
+});
+
+test("password guessing is slowed down", async () => {
+  const s = server();
+  await parentWithChild(s);
+  for (let i = 0; i < 10; i++) await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "guess " + i });
+  assert.equal((await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "correct horse" })).status, 429);
+  s.clock.now += 16 * MIN;
+  assert.equal((await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "correct horse" })).status, 200);
+});
+
+test("the recovery key resets the password and signs out everywhere", async () => {
+  const s = server();
+  const { token, recoveryKey } = await parentWithChild(s);
+  assert.match(recoveryKey, /^[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$/);
+  assert.equal((await s.call("POST", "/v1/auth/recover", { email: "parent@example.com", recoveryKey: "AAAA-BBBB-CCCC-DDDD", newPassword: "new password" })).status, 401);
+  const r = await s.call("POST", "/v1/auth/recover", { email: "parent@example.com", recoveryKey: recoveryKey.toLowerCase(), newPassword: "new password" });
+  assert.equal(r.status, 200);
+  assert.notEqual(r.body.recoveryKey, recoveryKey);
+  assert.equal((await s.call("GET", "/v1/me", undefined, token)).status, 401);
+  assert.equal((await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "new password" })).status, 200);
+  // A recovery key works once.
+  assert.equal((await s.call("POST", "/v1/auth/recover", { email: "parent@example.com", recoveryKey, newPassword: "third password" })).status, 401);
+});
+
+test("linking a phone with the code or the QR code, approved by the parent", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const a = await linkedPhone(s, token, childId, "code");
+  const b = await linkedPhone(s, token, childId, "qr");
+  const fam = await s.call("GET", "/v1/family", undefined, token);
+  assert.deepEqual(fam.body.children[0].devices.map((d: any) => d.name), ["Alex's iPhone", "Alex's Pixel"]);
+  const check = await s.call("POST", "/v1/device/checkin", { policyVersion: 0, timezone: "Europe/London" }, a.deviceToken);
+  assert.equal(check.status, 200);
+  assert.equal(check.body.child.name, "Alex");
+  assert.equal(check.body.policy.keyboard.alerts, true);
+  assert.equal(b.deviceId.length, 18);
+});
+
+test("a denied or expired link gives the phone nothing", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const link = await s.call("POST", `/v1/children/${childId}/links`, {}, token);
+  const claim = await s.call("POST", "/v1/link/claim", { code: link.body.code, deviceName: "Unknown", platform: "android" });
+  await s.call("POST", `/v1/links/${link.body.id}/deny`, {}, token);
+  assert.equal((await s.call("GET", `/v1/link/claim/${claim.body.claimId}`, undefined, claim.body.claimToken)).body.status, "denied");
+  assert.equal((await s.call("POST", `/v1/links/${link.body.id}/approve`, {}, token)).status, 409);
+  // A code can't be used twice, or after 10 minutes.
+  assert.equal((await s.call("POST", "/v1/link/claim", { code: link.body.code, platform: "ios" })).status, 404);
+  const late = await s.call("POST", `/v1/children/${childId}/links`, {}, token);
+  s.clock.now += 11 * MIN;
+  assert.equal((await s.call("POST", "/v1/link/claim", { code: late.body.code, platform: "ios" })).status, 404);
+  assert.equal((await s.call("GET", `/v1/links/${late.body.id}`, undefined, token)).body.link.status, "expired");
+});
+
+test("guessing link codes is slowed down", async () => {
+  const s = server();
+  for (let i = 0; i < 10; i++) assert.equal((await s.call("POST", "/v1/link/claim", { code: "00000" + i })).status, 404);
+  assert.equal((await s.call("POST", "/v1/link/claim", { code: "123456" })).status, 429);
+  assert.equal((await s.call("POST", "/v1/link/claim", { code: "123456" }, undefined, "10.0.0.2")).status, 404);
+});
+
+test("rules: checked, versioned, and sent to the phone only when changed", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  const first = await s.call("POST", "/v1/device/checkin", { policyVersion: 0 }, deviceToken);
+  const v = first.body.policyVersion;
+  assert.equal((await s.call("POST", "/v1/device/checkin", { policyVersion: v }, deviceToken)).body.policy, undefined);
+  const set = await s.call("PUT", `/v1/children/${childId}/policy`, {
+    policy: {
+      screenTime: { enabled: true, dailyMinutes: [180, 120, 120, 120, 120, 120, 180], downtime: { enabled: true, start: "21:30", end: "25:00", days: [0, 1, 9] } },
+      apps: { limits: { "com.example.game": 30, "bad name!": 5 }, blocked: ["com.example.chat", 7] },
+      web: { blocked: ["https://Example.com/page", "not a host!"] },
+      sneaky: true,
+    },
+  }, token);
+  assert.equal(set.status, 200);
+  const p = set.body.policy;
+  assert.deepEqual(p.screenTime.dailyMinutes, [180, 120, 120, 120, 120, 120, 180]);
+  assert.equal(p.screenTime.downtime.start, "21:30");
+  assert.equal(p.screenTime.downtime.end, "07:00"); // 25:00 isn't a time
+  assert.deepEqual(p.screenTime.downtime.days, [0, 1]);
+  assert.deepEqual(p.apps.limits, { "com.example.game": 30 });
+  assert.deepEqual(p.apps.blocked, ["com.example.chat"]);
+  assert.deepEqual(p.web.blocked, ["example.com"]);
+  assert.equal(p.sneaky, undefined);
+  assert.equal(p.keyboard.alerts, true); // untouched parts stay
+  const next = await s.call("POST", "/v1/device/checkin", { policyVersion: v }, deviceToken);
+  assert.equal(next.body.policyVersion, v + 1);
+  assert.equal(next.body.policy.apps.limits["com.example.game"], 30);
+});
+
+test("alerts follow the parent's choices", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  const sent = await s.call("POST", "/v1/device/alerts", { level: "alert", message: "you are awful", score: 0.93, clientId: "m1", appName: "Messages" }, deviceToken);
+  assert.equal(sent.status, 201);
+  assert.equal((await s.call("POST", "/v1/device/alerts", { level: "alert", message: "you are awful", clientId: "m1" }, deviceToken)).body.duplicate, true);
+  const list = await s.call("GET", "/v1/alerts", undefined, token);
+  assert.equal(list.body.alerts.length, 1);
+  assert.equal(list.body.alerts[0].childName, "Alex");
+  assert.equal(list.body.alerts[0].deviceName, "Alex's iPhone");
+  await s.call("PUT", `/v1/children/${childId}/policy`, { keyboard: { shareText: false, wellbeing: false } }, token);
+  await s.call("POST", "/v1/device/alerts", { level: "alert", message: "private words", clientId: "m2" }, deviceToken);
+  assert.equal((await s.call("POST", "/v1/device/alerts", { level: "wellbeing", message: "sad", clientId: "m3" }, deviceToken)).body.ignored, true);
+  const after = await s.call("GET", "/v1/alerts", undefined, token);
+  assert.equal(after.body.alerts.length, 2);
+  assert.equal(after.body.alerts[0].message, "(The message itself isn't shared.)");
+  assert.equal((await s.call("DELETE", `/v1/alerts/${after.body.alerts[0].id}`, undefined, token)).status, 200);
+  assert.equal((await s.call("POST", "/v1/device/alerts", { level: "nope", message: "x" }, deviceToken)).status, 400);
+});
+
+test("asking for more time, a new app and a website", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  await s.call("POST", "/v1/device/checkin", { timezone: "America/New_York" }, deviceToken);
+  const ask = await s.call("POST", "/v1/device/requests", { kind: "time", detail: { minutes: 30 }, note: "finishing homework" }, deviceToken);
+  assert.equal(ask.status, 201);
+  assert.equal((await s.call("POST", "/v1/device/requests", { kind: "time", detail: { minutes: 30 } }, deviceToken)).body.duplicate, true);
+  const pending = await s.call("GET", "/v1/requests", undefined, token);
+  assert.equal(pending.body.requests[0].note, "finishing homework");
+  await s.call("POST", `/v1/requests/${ask.body.id}`, { decision: "approve", minutes: 20 }, token);
+  const check = await s.call("POST", "/v1/device/checkin", {}, deviceToken);
+  assert.equal(check.body.today.bonusMinutes, 20);
+  assert.equal(check.body.today.day, "2026-12-06");
+  await s.call("POST", `/v1/children/${childId}/bonus`, { minutes: 15 }, token);
+  assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.today.bonusMinutes, 35);
+
+  // New apps wait for approval once the parent turns that on (apps there at linking don't).
+  await s.call("POST", "/v1/device/apps", { apps: [{ package: "com.apple.mobilesafari", name: "Safari" }] }, deviceToken);
+  await s.call("PUT", `/v1/children/${childId}/policy`, { apps: { approveNew: true } }, token);
+  await s.call("POST", "/v1/device/apps", { apps: [{ package: "com.apple.mobilesafari", name: "Safari" }, { package: "com.example.game", name: "Game" }, { package: "com.example.chat", name: "Chat" }] }, deviceToken);
+  const waiting = await s.call("POST", "/v1/device/checkin", {}, deviceToken);
+  assert.deepEqual(waiting.body.pendingApps.sort(), ["com.example.chat", "com.example.game"]);
+  const reqs = (await s.call("GET", "/v1/requests", undefined, token)).body.requests.filter((r: any) => r.kind === "app");
+  const game = reqs.find((r: any) => r.detail.package === "com.example.game");
+  const chat = reqs.find((r: any) => r.detail.package === "com.example.chat");
+  await s.call("POST", `/v1/requests/${game.id}`, { decision: "approve" }, token);
+  await s.call("POST", `/v1/requests/${chat.id}`, { decision: "deny" }, token);
+  const settled = await s.call("POST", "/v1/device/checkin", {}, deviceToken);
+  assert.deepEqual(settled.body.pendingApps, []);
+  assert.deepEqual(settled.body.policy.apps.blocked, ["com.example.chat"]);
+  const apps = await s.call("GET", `/v1/children/${childId}/apps`, undefined, token);
+  assert.equal(apps.body.apps.find((a: any) => a.package === "com.example.chat").blocked, true);
+
+  const site = await s.call("POST", "/v1/device/requests", { kind: "site", detail: { host: "Wikipedia.org" } }, deviceToken);
+  await s.call("POST", `/v1/requests/${site.body.id}`, { decision: "approve" }, token);
+  assert.deepEqual((await s.call("GET", `/v1/children/${childId}/policy`, undefined, token)).body.policy.web.allowed, ["wikipedia.org"]);
+});
+
+test("screen time, location and protections", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  await s.call("POST", "/v1/device/checkin", { timezone: "Europe/London", status: { battery: 0.8, protections: { keyboard: true, fullAccess: true } } }, deviceToken);
+  await s.call("POST", "/v1/device/usage", { day: "2026-12-06", apps: [{ package: "com.example.game", name: "Game", minutes: 45, opens: 6 }, { package: "com.apple.mobilesafari", name: "Safari", minutes: 20 }] }, deviceToken);
+  await s.call("POST", "/v1/device/usage", { day: "2026-12-06", apps: [{ package: "com.example.game", name: "Game", minutes: 50 }] }, deviceToken);
+  const fam = await s.call("GET", "/v1/family", undefined, token);
+  assert.equal(fam.body.children[0].todayMinutes, 70);
+  const week = await s.call("GET", `/v1/children/${childId}/usage?days=7`, undefined, token);
+  assert.equal(week.body.days.length, 7);
+  assert.equal(week.body.days[6].apps[0].name, "Game");
+  assert.equal(week.body.days[6].apps[0].minutes, 50);
+
+  assert.equal((await s.call("POST", "/v1/device/location", { lat: 51.5, lon: -0.12, accuracy: 20 }, deviceToken)).body.ignored, true);
+  await s.call("PUT", `/v1/children/${childId}/policy`, { location: { enabled: true } }, token);
+  await s.call("POST", "/v1/device/location", { lat: 51.5, lon: -0.12, accuracy: 20 }, deviceToken);
+  const child = await s.call("GET", `/v1/children/${childId}`, undefined, token);
+  assert.equal(child.body.location.lat, 51.5);
+  assert.equal(child.body.location.deviceName, "Alex's iPhone");
+
+  // Turning ReThink's keyboard off tells the parent.
+  await s.call("POST", "/v1/device/checkin", { status: { protections: { keyboard: false, fullAccess: true } } }, deviceToken);
+  const alerts = (await s.call("GET", "/v1/alerts", undefined, token)).body.alerts;
+  assert.equal(alerts[0].level, "info");
+  assert.equal(alerts[0].message, "ReThink Keyboard was turned off on Alex's iPhone.");
+});
+
+test("locking a phone, ringing it, and unlinking", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken, deviceId } = await linkedPhone(s, token, childId);
+  await s.call("POST", `/v1/devices/${deviceId}/lock`, { locked: true }, token);
+  await s.call("POST", `/v1/devices/${deviceId}/commands`, { kind: "ring" }, token);
+  const check = await s.call("POST", "/v1/device/checkin", {}, deviceToken);
+  assert.equal(check.body.locked, true);
+  assert.equal(check.body.commands[0].kind, "ring");
+  await s.call("POST", `/v1/device/commands/${check.body.commands[0].id}/done`, {}, deviceToken);
+  assert.deepEqual((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.commands, []);
+  // The child unlinking tells the parent.
+  assert.equal((await s.call("DELETE", "/v1/device", undefined, deviceToken)).status, 200);
+  assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).status, 401);
+  assert.equal((await s.call("GET", "/v1/alerts", undefined, token)).body.alerts[0].message, "ReThink was unlinked on Alex's iPhone.");
+});
+
+test("families can't see each other", async () => {
+  const s = server();
+  const one = await parentWithChild(s, "one@example.com");
+  const two = await parentWithChild(s, "two@example.com");
+  const { deviceId } = await linkedPhone(s, one.token, one.childId);
+  assert.equal((await s.call("GET", `/v1/children/${one.childId}`, undefined, two.token)).status, 404);
+  assert.equal((await s.call("PUT", `/v1/children/${one.childId}/policy`, { location: { enabled: true } }, two.token)).status, 404);
+  assert.equal((await s.call("POST", `/v1/children/${one.childId}/links`, {}, two.token)).status, 404);
+  assert.equal((await s.call("DELETE", `/v1/devices/${deviceId}`, undefined, two.token)).status, 404);
+  assert.equal((await s.call("GET", "/v1/alerts", undefined, two.token)).body.alerts.length, 0);
+});
+
+test("a second parent joins with an invite code", async () => {
+  const s = server();
+  const one = await parentWithChild(s, "one@example.com");
+  const two = await s.call("POST", "/v1/auth/signup", { email: "two@example.com", password: "password two", name: "Jo" });
+  const inv = await s.call("POST", "/v1/family/invites", {}, one.token);
+  assert.match(inv.body.code, /^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  assert.equal((await s.call("POST", "/v1/family/join", { code: inv.body.code }, two.body.token)).status, 200);
+  const fam = await s.call("GET", "/v1/family", undefined, two.body.token);
+  assert.equal(fam.body.children[0].name, "Alex");
+  assert.deepEqual(fam.body.parents.map((p: any) => p.role), ["organiser", "parent"]);
+  // An invite code works once.
+  assert.equal((await s.call("POST", "/v1/family/join", { code: inv.body.code }, two.body.token)).status, 404);
+});
+
+test("deleting an account deletes the family's data", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  await s.call("POST", "/v1/device/alerts", { level: "alert", message: "x" }, deviceToken);
+  assert.equal((await s.call("DELETE", "/v1/me", { password: "wrong" }, token)).status, 401);
+  assert.equal((await s.call("DELETE", "/v1/me", { password: "correct horse" }, token)).status, 200);
+  for (const t of ["parents", "families", "children", "devices", "alerts", "sessions"]) {
+    assert.equal((await s.db.first(`SELECT COUNT(*) AS n FROM ${t}`))!.n, 0, t);
+  }
+  assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).status, 401);
+});
+
+test("old data is deleted", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  await s.call("POST", "/v1/device/alerts", { level: "alert", message: "old" }, deviceToken);
+  await purge(s.db, s.clock.now + 31 * DAY);
+  assert.equal((await s.db.first("SELECT COUNT(*) AS n FROM alerts"))!.n, 0);
+});
+
+test("unknown paths and bad bodies", async () => {
+  const s = server();
+  assert.equal((await s.call("GET", "/v1/nothing")).status, 404);
+  assert.equal((await s.call("GET", "/v1/auth/signup")).status, 405);
+  assert.equal((await s.call("GET", "/healthz")).body.ok, true);
+  const r = await handle(new Request("https://rethink.test/v1/auth/signin", { method: "POST", body: "{nope" }), { db: s.db });
+  assert.equal(r!.status, 400);
+  assert.equal(await handle(new Request("https://rethink.test/index.html"), { db: s.db }), null);
+});

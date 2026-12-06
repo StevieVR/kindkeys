@@ -1,0 +1,926 @@
+// The ReThink server: parent accounts, families and children, linking phones, the rules each phone
+// follows, and what the phones report back (alerts, requests, screen time, apps, location).
+// The same code runs on Cloudflare Workers (worker.ts) and on Node for testing (node.ts).
+import type { Db, Row } from "./db.ts";
+import { hashPassword, randomDigits, randomId, randomToken, recoveryKey, sameText, sha256, verifyPassword } from "./crypto.ts";
+import { defaultPolicy, mergePolicy, readPolicy } from "./policy.ts";
+
+export const VERSION = "2.0.0";
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+export const KEEP = { alerts: 30 * DAY, locations: 7 * DAY, usage: 35 * DAY, sessions: 90 * DAY, requests: 30 * DAY };
+const LINK_TTL = 10 * MIN, APPROVE_TTL = 15 * MIN, INVITE_TTL = 7 * DAY;
+const MAX_BODY = 64 * 1024;
+export const COLORS = ["blue", "purple", "pink", "red", "orange", "yellow", "green", "teal", "indigo"];
+const LEVELS = new Set(["alert", "wellbeing", "warn", "info"]);
+
+export class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export type Env = { db: Db; now?: number; ip?: string };
+type Ctx = { db: Db; now: number; ip: string; origin: string; req: Request; p: string[]; q: URLSearchParams; body: any };
+type Parent = { id: string; email: string; name: string; familyId: string; role: string };
+type Result = [number, unknown];
+type Route = [string, RegExp, "none" | "parent" | "device", (c: Ctx, who: any) => Promise<Result>];
+
+// ---- small helpers -------------------------------------------------------------------------------
+
+const ok: Result = [200, { ok: true }];
+
+function text(v: unknown, max: number): string {
+  return typeof v === "string" ? v.trim().slice(0, max) : "";
+}
+
+function need(v: unknown, max: number, what: string): string {
+  const s = text(v, max);
+  if (!s) throw new HttpError(400, `${what} is required.`);
+  return s;
+}
+
+function num(v: unknown): number | null {
+  return typeof v === "number" && isFinite(v) ? v : null;
+}
+
+function bearer(req: Request): string {
+  const a = req.headers.get("Authorization") ?? "";
+  if (!a.startsWith("Bearer ") || a.length < 16) throw new HttpError(401, "Please sign in.");
+  return a.slice(7).trim();
+}
+
+/** The child's day (YYYY-MM-DD) in their phone's time zone. */
+export function localDay(tz: string | null | undefined, at: number): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz || "UTC", year: "numeric", month: "2-digit", day: "2-digit" })
+      .format(new Date(at));
+  } catch {
+    return new Date(at).toISOString().slice(0, 10);
+  }
+}
+
+async function tooMany(c: Ctx, key: string, max: number, window: number): Promise<boolean> {
+  const r = await c.db.first("SELECT COUNT(*) AS n FROM attempts WHERE key = ? AND at > ?", key, c.now - window);
+  return (r?.n ?? 0) >= max;
+}
+
+async function failed(c: Ctx, key: string): Promise<void> {
+  await c.db.run("INSERT INTO attempts (key, at) VALUES (?, ?)", key, c.now);
+}
+
+function cleanEmail(v: unknown): string {
+  const e = text(v, 200).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new HttpError(400, "Enter a valid email address.");
+  return e;
+}
+
+function checkPassword(v: unknown): string {
+  if (typeof v !== "string" || v.length < 8) throw new HttpError(400, "Use a password of at least 8 characters.");
+  if (v.length > 200) throw new HttpError(400, "That password is too long.");
+  return v;
+}
+
+// ---- who is asking -------------------------------------------------------------------------------
+
+async function newSession(c: Ctx, parentId: string): Promise<string> {
+  const token = randomToken("s_");
+  const label = text(c.body?.deviceName, 60) || null;
+  await c.db.run("INSERT INTO sessions (token_hash, parent_id, label, created_at, last_used) VALUES (?, ?, ?, ?, ?)",
+    await sha256(token), parentId, label, c.now, c.now);
+  return token;
+}
+
+async function parentFor(c: Ctx): Promise<Parent> {
+  const hash = await sha256(bearer(c.req));
+  const r = await c.db.first(
+    `SELECT p.id, p.email, p.name, m.family_id, m.role, s.last_used FROM sessions s
+     JOIN parents p ON p.id = s.parent_id JOIN members m ON m.parent_id = p.id WHERE s.token_hash = ?`, hash);
+  if (!r || r.last_used < c.now - KEEP.sessions) throw new HttpError(401, "Please sign in again.");
+  if (c.now - r.last_used > HOUR) await c.db.run("UPDATE sessions SET last_used = ? WHERE token_hash = ?", c.now, hash);
+  return { id: r.id, email: r.email, name: r.name, familyId: r.family_id, role: r.role };
+}
+
+async function deviceFor(c: Ctx): Promise<Row> {
+  const r = await c.db.first("SELECT * FROM devices WHERE token_hash = ?", await sha256(bearer(c.req)));
+  if (!r) throw new HttpError(401, "This phone is no longer linked.");
+  await c.db.run("UPDATE devices SET last_seen = ? WHERE id = ?", c.now, r.id);
+  return r;
+}
+
+async function childOf(c: Ctx, who: Parent, id: string): Promise<Row> {
+  const r = await c.db.first("SELECT * FROM children WHERE id = ? AND family_id = ?", id, who.familyId);
+  if (!r) throw new HttpError(404, "No such child.");
+  return r;
+}
+
+async function deviceOf(c: Ctx, who: Parent, id: string): Promise<Row> {
+  const r = await c.db.first("SELECT * FROM devices WHERE id = ? AND family_id = ?", id, who.familyId);
+  if (!r) throw new HttpError(404, "No such phone.");
+  return r;
+}
+
+// ---- shapes sent to the apps -----------------------------------------------------------------------
+
+function deviceJson(d: Row) {
+  let status = null;
+  try { status = d.status ? JSON.parse(d.status) : null } catch { /* ignore */ }
+  return {
+    id: d.id, childId: d.child_id, name: d.name, platform: d.platform, model: d.model, osVersion: d.os_version,
+    appVersion: d.app_version, timezone: d.timezone, status, locked: !!d.locked, createdAt: d.created_at, lastSeen: d.last_seen,
+  };
+}
+
+function childJson(ch: Row) {
+  return { id: ch.id, name: ch.name, birthYear: ch.birth_year, color: ch.color, createdAt: ch.created_at };
+}
+
+function alertJson(a: Row) {
+  return {
+    id: a.id, level: a.level, score: a.score, reason: a.reason, message: a.message, appName: a.app_name,
+    appPackage: a.app_package, recipient: a.recipient, occurredAt: a.occurred_at, receivedAt: a.received_at,
+    childId: a.child_id, childName: a.child_name ?? null, deviceId: a.device_id, deviceName: a.device_name ?? null,
+    platform: a.platform ?? null,
+  };
+}
+
+function requestJson(r: Row) {
+  let detail = {};
+  try { detail = JSON.parse(r.detail) } catch { /* ignore */ }
+  return {
+    id: r.id, childId: r.child_id, childName: r.child_name ?? null, deviceId: r.device_id, kind: r.kind, detail,
+    note: r.note, status: r.status, createdAt: r.created_at, decidedAt: r.decided_at,
+  };
+}
+
+async function childTimezone(c: Ctx, childId: string): Promise<string | null> {
+  const r = await c.db.first("SELECT timezone FROM devices WHERE child_id = ? AND timezone IS NOT NULL ORDER BY last_seen DESC LIMIT 1", childId);
+  return r?.timezone ?? null;
+}
+
+async function minutesOn(c: Ctx, childId: string, day: string): Promise<number> {
+  const r = await c.db.first(
+    `SELECT COALESCE(SUM(u.minutes), 0) AS m FROM usage u JOIN devices d ON d.id = u.device_id WHERE d.child_id = ? AND u.day = ?`,
+    childId, day);
+  return r?.m ?? 0;
+}
+
+async function addAlert(c: Ctx, dev: Row, level: string, message: string, extra: Record<string, unknown> = {}) {
+  await c.db.run(
+    `INSERT INTO alerts (family_id, child_id, device_id, level, message, reason, received_at, occurred_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    dev.family_id, dev.child_id, dev.id, level, message, text(extra.reason, 100) || null, c.now, c.now);
+}
+
+// ---- accounts --------------------------------------------------------------------------------------
+
+async function signUp(c: Ctx): Promise<Result> {
+  const email = cleanEmail(c.body.email);
+  const name = need(c.body.name, 60, "Your name");
+  const password = checkPassword(c.body.password);
+  if (await tooMany(c, "signup:" + c.ip, 20, HOUR)) throw new HttpError(429, "Too many new accounts from here. Try again later.");
+  if (await c.db.first("SELECT 1 FROM parents WHERE email = ?", email)) throw new HttpError(409, "There's already an account with this email. Sign in instead.");
+  await failed(c, "signup:" + c.ip); // counts sign-ups, not only failures
+  const id = randomId(), family = randomId(), key = recoveryKey();
+  await c.db.run("INSERT INTO parents (id, email, name, password, recovery, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    id, email, name, await hashPassword(password), await sha256(key.replace(/-/g, "")), c.now);
+  const familyName = text(c.body.familyName, 60) || `${name.split(/\s+/)[0]}'s Family`;
+  await c.db.run("INSERT INTO families (id, name, created_at) VALUES (?, ?, ?)", family, familyName, c.now);
+  await c.db.run("INSERT INTO members (family_id, parent_id, role) VALUES (?, ?, 'organiser')", family, id);
+  const token = await newSession(c, id);
+  return [201, { token, recoveryKey: key, me: { id, email, name, role: "organiser" } }];
+}
+
+async function signIn(c: Ctx): Promise<Result> {
+  const email = cleanEmail(c.body.email);
+  const key = "login:" + email;
+  if (await tooMany(c, key, 10, 15 * MIN) || await tooMany(c, "login-ip:" + c.ip, 50, 15 * MIN)) {
+    throw new HttpError(429, "Too many tries. Wait 15 minutes and try again.");
+  }
+  const p = await c.db.first("SELECT p.*, m.role FROM parents p JOIN members m ON m.parent_id = p.id WHERE p.email = ?", email);
+  if (!p || typeof c.body.password !== "string" || !(await verifyPassword(c.body.password, p.password))) {
+    await failed(c, key);
+    await failed(c, "login-ip:" + c.ip);
+    throw new HttpError(401, "That email and password don't match.");
+  }
+  const token = await newSession(c, p.id);
+  return [200, { token, me: { id: p.id, email: p.email, name: p.name, role: p.role } }];
+}
+
+async function recover(c: Ctx): Promise<Result> {
+  const email = cleanEmail(c.body.email);
+  const password = checkPassword(c.body.newPassword);
+  const key = "recover:" + email;
+  if (await tooMany(c, key, 5, HOUR)) throw new HttpError(429, "Too many tries. Wait an hour and try again.");
+  const p = await c.db.first("SELECT p.*, m.role FROM parents p JOIN members m ON m.parent_id = p.id WHERE p.email = ?", email);
+  const given = text(c.body.recoveryKey, 40).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!p || !sameText(await sha256(given), p.recovery)) {
+    await failed(c, key);
+    throw new HttpError(401, "That recovery key doesn't match this account.");
+  }
+  const next = recoveryKey();
+  await c.db.run("UPDATE parents SET password = ?, recovery = ? WHERE id = ?",
+    await hashPassword(password), await sha256(next.replace(/-/g, "")), p.id);
+  await c.db.run("DELETE FROM sessions WHERE parent_id = ?", p.id);
+  const token = await newSession(c, p.id);
+  return [200, { token, recoveryKey: next, me: { id: p.id, email: p.email, name: p.name, role: p.role } }];
+}
+
+async function signOut(c: Ctx): Promise<Result> {
+  await c.db.run("DELETE FROM sessions WHERE token_hash = ?", await sha256(bearer(c.req)));
+  return ok;
+}
+
+async function me(c: Ctx, who: Parent): Promise<Result> {
+  return [200, { me: { id: who.id, email: who.email, name: who.name, role: who.role } }];
+}
+
+async function updateMe(c: Ctx, who: Parent): Promise<Result> {
+  const name = text(c.body.name, 60);
+  if (name) await c.db.run("UPDATE parents SET name = ? WHERE id = ?", name, who.id);
+  return [200, { me: { ...who, name: name || who.name } }];
+}
+
+async function changePassword(c: Ctx, who: Parent): Promise<Result> {
+  const p = await c.db.first("SELECT password FROM parents WHERE id = ?", who.id);
+  if (!p || typeof c.body.current !== "string" || !(await verifyPassword(c.body.current, p.password))) {
+    throw new HttpError(401, "Your current password isn't right.");
+  }
+  await c.db.run("UPDATE parents SET password = ? WHERE id = ?", await hashPassword(checkPassword(c.body.password)), who.id);
+  await c.db.run("DELETE FROM sessions WHERE parent_id = ? AND token_hash != ?", who.id, await sha256(bearer(c.req)));
+  return ok;
+}
+
+async function deleteMe(c: Ctx, who: Parent): Promise<Result> {
+  const p = await c.db.first("SELECT password FROM parents WHERE id = ?", who.id);
+  if (!p || typeof c.body.password !== "string" || !(await verifyPassword(c.body.password, p.password))) {
+    throw new HttpError(401, "Enter your password to delete your account.");
+  }
+  const others = await c.db.first("SELECT COUNT(*) AS n FROM members WHERE family_id = ? AND parent_id != ?", who.familyId, who.id);
+  if (!others?.n) await c.db.run("DELETE FROM families WHERE id = ?", who.familyId);
+  else if (who.role === "organiser") {
+    await c.db.run(`UPDATE members SET role = 'organiser' WHERE parent_id =
+      (SELECT parent_id FROM members WHERE family_id = ? AND parent_id != ? LIMIT 1)`, who.familyId, who.id);
+  }
+  await c.db.run("DELETE FROM parents WHERE id = ?", who.id);
+  return ok;
+}
+
+// ---- the family ------------------------------------------------------------------------------------
+
+async function family(c: Ctx, who: Parent): Promise<Result> {
+  const fam = await c.db.first("SELECT * FROM families WHERE id = ?", who.familyId);
+  const parents = await c.db.all(
+    "SELECT p.id, p.name, p.email, m.role FROM members m JOIN parents p ON p.id = m.parent_id WHERE m.family_id = ? ORDER BY m.role = 'organiser' DESC, p.created_at",
+    who.familyId);
+  const children = await c.db.all("SELECT * FROM children WHERE family_id = ? ORDER BY created_at", who.familyId);
+  const devices = await c.db.all("SELECT * FROM devices WHERE family_id = ? ORDER BY created_at", who.familyId);
+  const pending = await c.db.all("SELECT child_id, COUNT(*) AS n FROM requests WHERE family_id = ? AND status = 'pending' GROUP BY child_id", who.familyId);
+  const kids = [];
+  for (const ch of children) {
+    const tz = devices.find((d) => d.child_id === ch.id && d.timezone)?.timezone ?? null;
+    const day = localDay(tz, c.now);
+    const since = c.now - DAY;
+    const alerts = await c.db.first("SELECT COUNT(*) AS n FROM alerts WHERE child_id = ? AND received_at > ? AND level != 'info'", ch.id, since);
+    kids.push({
+      ...childJson(ch),
+      devices: devices.filter((d) => d.child_id === ch.id).map(deviceJson),
+      todayMinutes: await minutesOn(c, ch.id, day),
+      alertsToday: alerts?.n ?? 0,
+      pendingRequests: pending.find((p) => p.child_id === ch.id)?.n ?? 0,
+      policy: readPolicy(ch.policy),
+    });
+  }
+  return [200, {
+    family: { id: fam?.id, name: fam?.name },
+    me: { id: who.id, email: who.email, name: who.name, role: who.role },
+    parents, children: kids,
+  }];
+}
+
+async function renameFamily(c: Ctx, who: Parent): Promise<Result> {
+  await c.db.run("UPDATE families SET name = ? WHERE id = ?", need(c.body.name, 60, "A family name"), who.familyId);
+  return ok;
+}
+
+async function invite(c: Ctx, who: Parent): Promise<Result> {
+  const code = recoveryKey().slice(0, 9); // XXXX-XXXX
+  await c.db.run("INSERT INTO invites (code, family_id, expires_at) VALUES (?, ?, ?)", code, who.familyId, c.now + INVITE_TTL);
+  return [201, { code, expiresAt: c.now + INVITE_TTL }];
+}
+
+async function join(c: Ctx, who: Parent): Promise<Result> {
+  const code = text(c.body.code, 20).toUpperCase();
+  if (await tooMany(c, "join:" + who.id, 10, HOUR)) throw new HttpError(429, "Too many tries. Wait an hour and try again.");
+  const inv = await c.db.first("SELECT * FROM invites WHERE code = ? AND expires_at > ?", code, c.now);
+  if (!inv) {
+    await failed(c, "join:" + who.id);
+    throw new HttpError(404, "That invite code is wrong or has expired.");
+  }
+  if (inv.family_id === who.familyId) return ok;
+  const old = await c.db.first("SELECT COUNT(*) AS n FROM members WHERE family_id = ?", who.familyId);
+  const kids = await c.db.first("SELECT COUNT(*) AS n FROM children WHERE family_id = ?", who.familyId);
+  if (old?.n === 1 && kids?.n) throw new HttpError(409, "Your own family still has children in it. Remove them first, or invite the other parent into your family instead.");
+  await c.db.run("DELETE FROM members WHERE parent_id = ?", who.id);
+  if (old?.n === 1) await c.db.run("DELETE FROM families WHERE id = ?", who.familyId);
+  await c.db.run("INSERT INTO members (family_id, parent_id, role) VALUES (?, ?, 'parent')", inv.family_id, who.id);
+  await c.db.run("DELETE FROM invites WHERE code = ?", code);
+  return ok;
+}
+
+async function removeParent(c: Ctx, who: Parent): Promise<Result> {
+  if (who.role !== "organiser") throw new HttpError(403, "Only the family organiser can remove a parent.");
+  const id = c.p[0];
+  if (id === who.id) throw new HttpError(400, "To leave, delete your account instead.");
+  const r = await c.db.run("DELETE FROM members WHERE family_id = ? AND parent_id = ?", who.familyId, id);
+  if (!r.changes) throw new HttpError(404, "No such parent.");
+  // They keep their account, in a new family of their own.
+  const p = await c.db.first("SELECT name FROM parents WHERE id = ?", id);
+  const fam = randomId();
+  await c.db.run("INSERT INTO families (id, name, created_at) VALUES (?, ?, ?)", fam, `${String(p?.name ?? "").split(/\s+/)[0]}'s Family`, c.now);
+  await c.db.run("INSERT INTO members (family_id, parent_id, role) VALUES (?, ?, 'organiser')", fam, id);
+  return ok;
+}
+
+// ---- children ---------------------------------------------------------------------------------------
+
+async function addChild(c: Ctx, who: Parent): Promise<Result> {
+  const n = await c.db.first("SELECT COUNT(*) AS n FROM children WHERE family_id = ?", who.familyId);
+  if ((n?.n ?? 0) >= 20) throw new HttpError(400, "A family can have up to 20 children.");
+  const id = randomId();
+  const color = COLORS.includes(c.body.color) ? c.body.color : COLORS[(n?.n ?? 0) % COLORS.length];
+  const year = num(c.body.birthYear);
+  await c.db.run("INSERT INTO children (id, family_id, name, birth_year, color, policy, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    id, who.familyId, need(c.body.name, 40, "A name"), year && year > 1990 && year < 2100 ? Math.round(year) : null, color,
+    JSON.stringify(mergePolicy(c.body.policy, defaultPolicy())), c.now);
+  const ch = await childOf(c, who, id);
+  return [201, { child: { ...childJson(ch), devices: [], policy: readPolicy(ch.policy) } }];
+}
+
+async function getChild(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  const devices = await c.db.all("SELECT * FROM devices WHERE child_id = ? ORDER BY created_at", ch.id);
+  const tz = devices.find((d) => d.timezone)?.timezone ?? null;
+  const day = localDay(tz, c.now);
+  const location = await c.db.first(
+    `SELECT l.*, d.name AS device_name FROM locations l JOIN devices d ON d.id = l.device_id
+     WHERE d.child_id = ? ORDER BY l.at DESC LIMIT 1`, ch.id);
+  const requests = await c.db.all("SELECT * FROM requests WHERE child_id = ? AND status = 'pending' ORDER BY id DESC", ch.id);
+  return [200, {
+    child: { ...childJson(ch), devices: devices.map(deviceJson), policy: readPolicy(ch.policy), policyVersion: ch.policy_version },
+    today: { day, minutes: await minutesOn(c, ch.id, day), bonusMinutes: ch.bonus_day === day ? ch.bonus_minutes : 0 },
+    location: location ? { lat: location.lat, lon: location.lon, accuracy: location.accuracy, at: location.at, deviceName: location.device_name } : null,
+    requests: requests.map(requestJson),
+  }];
+}
+
+async function updateChild(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  const name = text(c.body.name, 40) || ch.name;
+  const color = COLORS.includes(c.body.color) ? c.body.color : ch.color;
+  const year = c.body.birthYear === null ? null : num(c.body.birthYear) ?? ch.birth_year;
+  await c.db.run("UPDATE children SET name = ?, color = ?, birth_year = ? WHERE id = ?", name, color, year, ch.id);
+  return ok;
+}
+
+async function deleteChild(c: Ctx, who: Parent): Promise<Result> {
+  await childOf(c, who, c.p[0]);
+  await c.db.run("DELETE FROM alerts WHERE child_id = ?", c.p[0]);
+  await c.db.run("DELETE FROM children WHERE id = ?", c.p[0]);
+  return ok;
+}
+
+async function getPolicy(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  return [200, { policy: readPolicy(ch.policy), policyVersion: ch.policy_version }];
+}
+
+async function setPolicy(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  const policy = mergePolicy(c.body.policy ?? c.body, readPolicy(ch.policy));
+  await c.db.run("UPDATE children SET policy = ?, policy_version = policy_version + 1 WHERE id = ?", JSON.stringify(policy), ch.id);
+  return [200, { policy, policyVersion: ch.policy_version + 1 }];
+}
+
+async function giveBonus(c: Ctx, childId: string, minutes: number): Promise<void> {
+  const ch = await c.db.first("SELECT * FROM children WHERE id = ?", childId);
+  if (!ch) return;
+  const day = localDay(await childTimezone(c, childId), c.now);
+  const total = Math.min(24 * 60, (ch.bonus_day === day ? ch.bonus_minutes : 0) + minutes);
+  await c.db.run("UPDATE children SET bonus_day = ?, bonus_minutes = ?, policy_version = policy_version + 1 WHERE id = ?", day, total, childId);
+}
+
+async function bonus(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  const m = num(c.body.minutes);
+  if (!m || m < 1 || m > 600) throw new HttpError(400, "Give between 1 and 600 minutes.");
+  await giveBonus(c, ch.id, Math.round(m));
+  return ok;
+}
+
+async function usage(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  const days = Math.max(1, Math.min(30, Number(c.q.get("days") ?? 7) || 7));
+  const tz = await childTimezone(c, ch.id);
+  const list: string[] = [];
+  for (let i = days - 1; i >= 0; i--) list.push(localDay(tz, c.now - i * DAY));
+  const rows = await c.db.all(
+    `SELECT u.day, u.package, MAX(u.name) AS name, SUM(u.minutes) AS minutes, SUM(COALESCE(u.opens, 0)) AS opens
+     FROM usage u JOIN devices d ON d.id = u.device_id WHERE d.child_id = ? AND u.day >= ? GROUP BY u.day, u.package`,
+    ch.id, list[0]);
+  return [200, {
+    days: list.map((day) => {
+      const apps = rows.filter((r) => r.day === day).sort((a, b) => b.minutes - a.minutes)
+        .map((r) => ({ package: r.package, name: r.name ?? r.package, minutes: r.minutes, opens: r.opens }));
+      return { day, minutes: apps.reduce((s, a) => s + a.minutes, 0), apps };
+    }),
+  }];
+}
+
+async function childApps(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  const policy = readPolicy(ch.policy);
+  const day = localDay(await childTimezone(c, ch.id), c.now);
+  const rows = await c.db.all(
+    `SELECT a.package, MAX(a.name) AS name, MAX(a.category) AS category, MIN(a.first_seen) AS first_seen,
+       (SELECT COALESCE(SUM(u.minutes), 0) FROM usage u JOIN devices d2 ON d2.id = u.device_id
+          WHERE d2.child_id = ? AND u.day = ? AND u.package = a.package) AS today
+     FROM apps a JOIN devices d ON d.id = a.device_id WHERE d.child_id = ? GROUP BY a.package ORDER BY name COLLATE NOCASE`,
+    ch.id, day, ch.id);
+  const pending = await c.db.all("SELECT detail FROM requests WHERE child_id = ? AND kind = 'app' AND status = 'pending'", ch.id);
+  const waiting = new Set(pending.map((r) => { try { return JSON.parse(r.detail).package } catch { return null } }));
+  return [200, {
+    apps: rows.map((r) => ({
+      package: r.package, name: r.name, category: r.category, firstSeen: r.first_seen, todayMinutes: r.today,
+      limit: policy.apps.limits[r.package] ?? null, blocked: policy.apps.blocked.includes(r.package),
+      alwaysAllowed: policy.apps.alwaysAllowed.includes(r.package), waitingForApproval: waiting.has(r.package),
+    })),
+  }];
+}
+
+async function locations(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  const hours = Math.max(1, Math.min(168, Number(c.q.get("hours") ?? 24) || 24));
+  const rows = await c.db.all(
+    `SELECT l.device_id, d.name AS device_name, l.at, l.lat, l.lon, l.accuracy FROM locations l
+     JOIN devices d ON d.id = l.device_id WHERE d.child_id = ? AND l.at > ? ORDER BY l.at`, ch.id, c.now - hours * HOUR);
+  return [200, { locations: rows.map((r) => ({ deviceId: r.device_id, deviceName: r.device_name, at: r.at, lat: r.lat, lon: r.lon, accuracy: r.accuracy })) }];
+}
+
+// ---- linking a phone -------------------------------------------------------------------------------
+
+async function newLink(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  let code = "";
+  for (let i = 0; i < 20 && !code; i++) {
+    const tryCode = randomDigits(6);
+    const taken = await c.db.first("SELECT 1 FROM links WHERE code = ? AND expires_at > ? AND status IN ('waiting', 'claimed')", tryCode, c.now);
+    if (!taken) code = tryCode;
+  }
+  if (!code) throw new HttpError(503, "Couldn't make a code. Try again.");
+  const id = randomId(), secret = randomToken("", 24);
+  await c.db.run(
+    "INSERT INTO links (id, family_id, child_id, code, secret_hash, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?)",
+    id, who.familyId, ch.id, code, await sha256(secret), c.now, c.now + LINK_TTL);
+  const url = `rethink://link?server=${encodeURIComponent(c.origin)}&code=${code}&secret=${secret}`;
+  return [201, { id, code, url, expiresAt: c.now + LINK_TTL, child: childJson(ch) }];
+}
+
+function linkJson(l: Row) {
+  return {
+    id: l.id, childId: l.child_id, status: l.status, code: l.code, expiresAt: l.expires_at,
+    device: l.device_name ? { name: l.device_name, platform: l.platform, model: l.model, osVersion: l.os_version } : null,
+  };
+}
+
+async function linkOf(c: Ctx, who: Parent): Promise<Row> {
+  const l = await c.db.first("SELECT * FROM links WHERE id = ? AND family_id = ?", c.p[0], who.familyId);
+  if (!l) throw new HttpError(404, "No such link.");
+  return l;
+}
+
+async function getLink(c: Ctx, who: Parent): Promise<Result> {
+  const l = await linkOf(c, who);
+  const expired = l.expires_at < c.now && (l.status === "waiting" || l.status === "claimed");
+  return [200, { link: { ...linkJson(l), status: expired ? "expired" : l.status } }];
+}
+
+async function approveLink(c: Ctx, who: Parent): Promise<Result> {
+  const l = await linkOf(c, who);
+  if (l.status !== "claimed" || l.expires_at < c.now) throw new HttpError(409, "There's no phone waiting for approval. Make a new code.");
+  const id = randomId(), token = randomToken("d_");
+  const name = text(c.body.name, 60) || l.device_name || "Phone";
+  await c.db.run(
+    `INSERT INTO devices (id, family_id, child_id, token_hash, name, platform, model, os_version, created_at, last_seen)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, l.family_id, l.child_id, await sha256(token), name, l.platform, l.model, l.os_version, c.now, c.now);
+  await c.db.run("UPDATE links SET status = 'approved', device_id = ?, device_token = ? WHERE id = ?", id, token, l.id);
+  const d = await c.db.first("SELECT * FROM devices WHERE id = ?", id);
+  return [200, { device: deviceJson(d!) }];
+}
+
+async function denyLink(c: Ctx, who: Parent): Promise<Result> {
+  const l = await linkOf(c, who);
+  await c.db.run("UPDATE links SET status = 'denied', device_token = NULL WHERE id = ?", l.id);
+  return ok;
+}
+
+async function claimLink(c: Ctx): Promise<Result> {
+  const key = "link:" + c.ip;
+  if (await tooMany(c, key, 10, 10 * MIN)) throw new HttpError(429, "Too many wrong codes. Wait 10 minutes and try again.");
+  const secret = text(c.body.secret, 100);
+  const code = text(c.body.code, 10).replace(/\D/g, "");
+  const l = secret
+    ? await c.db.first("SELECT * FROM links WHERE secret_hash = ? AND status = 'waiting' AND expires_at > ?", await sha256(secret), c.now)
+    : code.length === 6
+      ? await c.db.first("SELECT * FROM links WHERE code = ? AND status = 'waiting' AND expires_at > ?", code, c.now)
+      : null;
+  if (!l) {
+    await failed(c, key);
+    throw new HttpError(404, "That code is wrong or has expired. Ask your parent for a new one.");
+  }
+  const claim = randomToken("c_");
+  const platform = c.body.platform === "ios" ? "ios" : "android";
+  await c.db.run(
+    `UPDATE links SET status = 'claimed', claim_hash = ?, device_name = ?, platform = ?, model = ?, os_version = ?, expires_at = ?
+     WHERE id = ? AND status = 'waiting'`,
+    await sha256(claim), text(c.body.deviceName, 60) || "Phone", platform, text(c.body.model, 60) || null,
+    text(c.body.osVersion, 30) || null, c.now + APPROVE_TTL, l.id);
+  const ch = await c.db.first("SELECT name FROM children WHERE id = ?", l.child_id);
+  const fam = await c.db.first("SELECT name FROM families WHERE id = ?", l.family_id);
+  const parents = await c.db.all("SELECT p.name FROM members m JOIN parents p ON p.id = m.parent_id WHERE m.family_id = ?", l.family_id);
+  return [201, {
+    claimId: l.id, claimToken: claim, expiresAt: c.now + APPROVE_TTL,
+    child: { name: ch?.name }, family: { name: fam?.name }, parents: parents.map((p) => p.name),
+  }];
+}
+
+async function claimStatus(c: Ctx): Promise<Result> {
+  const l = await c.db.first("SELECT * FROM links WHERE id = ?", c.p[0]);
+  if (!l || !l.claim_hash || !sameText(await sha256(bearer(c.req)), l.claim_hash)) throw new HttpError(404, "No such link.");
+  if (l.status === "approved") {
+    const token = l.device_token;
+    if (!token) throw new HttpError(410, "This link has already been used.");
+    await c.db.run("UPDATE links SET device_token = NULL WHERE id = ?", l.id);
+    const ch = await c.db.first("SELECT * FROM children WHERE id = ?", l.child_id);
+    const d = await c.db.first("SELECT * FROM devices WHERE id = ?", l.device_id);
+    return [200, { status: "approved", deviceToken: token, device: d ? deviceJson(d) : null, child: ch ? childJson(ch) : null }];
+  }
+  if (l.status === "claimed" && l.expires_at < c.now) return [200, { status: "expired" }];
+  return [200, { status: l.status === "claimed" ? "waiting" : l.status }];
+}
+
+// ---- phones (as seen by parents) -------------------------------------------------------------------
+
+async function updateDevice(c: Ctx, who: Parent): Promise<Result> {
+  const d = await deviceOf(c, who, c.p[0]);
+  const name = text(c.body.name, 60) || d.name;
+  let child = d.child_id;
+  if (typeof c.body.childId === "string" && c.body.childId !== d.child_id) child = (await childOf(c, who, c.body.childId)).id;
+  await c.db.run("UPDATE devices SET name = ?, child_id = ? WHERE id = ?", name, child, d.id);
+  return ok;
+}
+
+async function deleteDevice(c: Ctx, who: Parent): Promise<Result> {
+  const d = await deviceOf(c, who, c.p[0]);
+  await c.db.run("DELETE FROM devices WHERE id = ?", d.id);
+  return ok;
+}
+
+async function lockDevice(c: Ctx, who: Parent): Promise<Result> {
+  const d = await deviceOf(c, who, c.p[0]);
+  await c.db.run("UPDATE devices SET locked = ? WHERE id = ?", c.body.locked === false ? 0 : 1, d.id);
+  return ok;
+}
+
+async function commandDevice(c: Ctx, who: Parent): Promise<Result> {
+  const d = await deviceOf(c, who, c.p[0]);
+  const kind = text(c.body.kind, 20);
+  if (!["ring", "locate", "refresh"].includes(kind)) throw new HttpError(400, "Unknown command.");
+  await c.db.run("INSERT INTO commands (device_id, kind, created_at) VALUES (?, ?, ?)", d.id, kind, c.now);
+  return [201, { ok: true }];
+}
+
+// ---- alerts and requests (as seen by parents) ------------------------------------------------------
+
+const ALERTS_SQL = `SELECT a.*, ch.name AS child_name, d.name AS device_name, d.platform FROM alerts a
+  LEFT JOIN children ch ON ch.id = a.child_id LEFT JOIN devices d ON d.id = a.device_id`;
+
+async function alerts(c: Ctx, who: Parent): Promise<Result> {
+  const after = Number(c.q.get("after") ?? 0) || 0;
+  const limit = Math.max(1, Math.min(200, Number(c.q.get("limit") ?? 100) || 100));
+  const child = c.q.get("childId");
+  const rows = child
+    ? await c.db.all(`${ALERTS_SQL} WHERE a.family_id = ? AND a.child_id = ? AND a.id > ? ORDER BY a.id DESC LIMIT ?`, who.familyId, child, after, limit)
+    : await c.db.all(`${ALERTS_SQL} WHERE a.family_id = ? AND a.id > ? ORDER BY a.id DESC LIMIT ?`, who.familyId, after, limit);
+  return [200, { alerts: rows.map(alertJson) }];
+}
+
+async function deleteAlert(c: Ctx, who: Parent): Promise<Result> {
+  const r = await c.db.run("DELETE FROM alerts WHERE id = ? AND family_id = ?", Number(c.p[0]), who.familyId);
+  if (!r.changes) throw new HttpError(404, "No such alert.");
+  return ok;
+}
+
+const REQUESTS_SQL = "SELECT r.*, ch.name AS child_name FROM requests r LEFT JOIN children ch ON ch.id = r.child_id";
+
+async function requests(c: Ctx, who: Parent): Promise<Result> {
+  const all = c.q.get("status") === "all";
+  const rows = await c.db.all(
+    `${REQUESTS_SQL} WHERE r.family_id = ? ${all ? "" : "AND r.status = 'pending'"} ORDER BY r.id DESC LIMIT 200`, who.familyId);
+  return [200, { requests: rows.map(requestJson) }];
+}
+
+async function decide(c: Ctx, who: Parent): Promise<Result> {
+  const r = await c.db.first("SELECT * FROM requests WHERE id = ? AND family_id = ?", Number(c.p[0]), who.familyId);
+  if (!r) throw new HttpError(404, "No such request.");
+  if (r.status !== "pending") return ok;
+  const approve = c.body.decision === "approve";
+  const detail = JSON.parse(r.detail);
+  const ch = await c.db.first("SELECT * FROM children WHERE id = ?", r.child_id);
+  if (approve && ch) {
+    const policy = readPolicy(ch.policy);
+    if (r.kind === "time") {
+      const m = num(c.body.minutes) ?? num(detail.minutes) ?? 15;
+      await giveBonus(c, ch.id, Math.max(1, Math.min(600, Math.round(m))));
+    } else if (r.kind === "app" && typeof detail.package === "string") {
+      policy.apps.blocked = policy.apps.blocked.filter((p) => p !== detail.package);
+      await c.db.run("UPDATE children SET policy = ?, policy_version = policy_version + 1 WHERE id = ?", JSON.stringify(policy), ch.id);
+    } else if (r.kind === "site" && typeof detail.host === "string") {
+      const host = String(detail.host).toLowerCase();
+      policy.web.blocked = policy.web.blocked.filter((h) => h !== host);
+      if (!policy.web.allowed.includes(host)) policy.web.allowed.push(host);
+      await c.db.run("UPDATE children SET policy = ?, policy_version = policy_version + 1 WHERE id = ?",
+        JSON.stringify(mergePolicy(policy, policy)), ch.id);
+    }
+  } else if (!approve && ch && r.kind === "app" && typeof detail.package === "string") {
+    const policy = readPolicy(ch.policy);
+    if (!policy.apps.blocked.includes(detail.package)) policy.apps.blocked.push(detail.package);
+    await c.db.run("UPDATE children SET policy = ?, policy_version = policy_version + 1 WHERE id = ?", JSON.stringify(policy), ch.id);
+  }
+  await c.db.run("UPDATE requests SET status = ?, decided_at = ?, decided_by = ? WHERE id = ?",
+    approve ? "approved" : "denied", c.now, who.id, r.id);
+  return ok;
+}
+
+/** What's new since the parent last looked: for notifications on the parent's phone. */
+async function feed(c: Ctx, who: Parent): Promise<Result> {
+  const after = Number(c.q.get("after") ?? 0) || 0;
+  const a = await c.db.all(`${ALERTS_SQL} WHERE a.family_id = ? AND a.received_at > ? ORDER BY a.id DESC LIMIT 50`, who.familyId, after);
+  const r = await c.db.all(`${REQUESTS_SQL} WHERE r.family_id = ? AND r.status = 'pending' AND r.created_at > ? ORDER BY r.id DESC LIMIT 50`, who.familyId, after);
+  const l = await c.db.all("SELECT * FROM links WHERE family_id = ? AND status = 'claimed' AND expires_at > ?", who.familyId, c.now);
+  return [200, { now: c.now, alerts: a.map(alertJson), requests: r.map(requestJson), links: l.map(linkJson) }];
+}
+
+// ---- what phones send ------------------------------------------------------------------------------
+
+const PROTECTIONS: Record<string, string> = {
+  keyboard: "ReThink Keyboard was turned off",
+  fullAccess: "Full Access for ReThink Keyboard was turned off",
+  guard: "ReThink's message check was turned off",
+  usageAccess: "ReThink's screen time access was turned off",
+  deviceAdmin: "ReThink's uninstall protection was turned off",
+  location: "Location access for ReThink was turned off",
+};
+
+async function checkin(c: Ctx, dev: Row): Promise<Result> {
+  const status = typeof c.body.status === "object" && c.body.status ? c.body.status : {};
+  let before: any = {};
+  try { before = dev.status ? JSON.parse(dev.status) : {} } catch { /* ignore */ }
+  for (const [k, msg] of Object.entries(PROTECTIONS)) {
+    if (before?.protections?.[k] === true && status?.protections?.[k] === false) await addAlert(c, dev, "info", `${msg} on ${dev.name}.`, { reason: "protection" });
+  }
+  const tz = text(c.body.timezone, 60) || dev.timezone;
+  await c.db.run("UPDATE devices SET status = ?, timezone = ?, app_version = ?, os_version = ? WHERE id = ?",
+    JSON.stringify(status).slice(0, 4000), tz, text(c.body.appVersion, 20) || dev.app_version, text(c.body.osVersion, 30) || dev.os_version, dev.id);
+  const ch = await c.db.first("SELECT * FROM children WHERE id = ?", dev.child_id);
+  if (!ch) throw new HttpError(401, "This phone is no longer linked.");
+  const day = localDay(tz, c.now);
+  const commands = await c.db.all("SELECT id, kind, created_at FROM commands WHERE device_id = ? AND done_at IS NULL AND created_at > ?", dev.id, c.now - DAY);
+  const pending = await c.db.all("SELECT detail FROM requests WHERE child_id = ? AND kind = 'app' AND status = 'pending'", ch.id);
+  const fresh = await c.db.first("SELECT locked FROM devices WHERE id = ?", dev.id);
+  const policy = readPolicy(ch.policy);
+  const sendPolicy = Number(c.body.policyVersion) !== ch.policy_version;
+  return [200, {
+    serverTime: c.now,
+    child: childJson(ch),
+    device: { id: dev.id, name: dev.name },
+    policyVersion: ch.policy_version,
+    policy: sendPolicy ? policy : undefined,
+    locked: !!fresh?.locked,
+    today: { day, bonusMinutes: ch.bonus_day === day ? ch.bonus_minutes : 0, minutes: await minutesOn(c, ch.id, day) },
+    pendingApps: pending.map((r) => { try { return JSON.parse(r.detail).package } catch { return null } }).filter(Boolean),
+    commands: commands.map((x) => ({ id: x.id, kind: x.kind, createdAt: x.created_at })),
+  }];
+}
+
+async function postAlert(c: Ctx, dev: Row): Promise<Result> {
+  const a = c.body;
+  if (!LEVELS.has(a.level) || typeof a.message !== "string" || !a.message.trim()) throw new HttpError(400, "level and message are required");
+  const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
+  const policy = readPolicy(ch?.policy ?? null);
+  if (a.level === "wellbeing" && !policy.keyboard.wellbeing) return [202, { ignored: true }];
+  if (a.level !== "wellbeing" && a.level !== "info" && !policy.keyboard.alerts) return [202, { ignored: true }];
+  const message = policy.keyboard.shareText || a.level === "info" ? a.message.slice(0, 2000) : "(The message itself isn't shared.)";
+  const score = num(a.score);
+  const r = await c.db.run(
+    `INSERT OR IGNORE INTO alerts (family_id, child_id, device_id, client_id, level, score, reason, message, app_name, app_package,
+       recipient, occurred_at, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    dev.family_id, dev.child_id, dev.id, text(a.clientId ?? a.client_id, 64) || null, a.level,
+    score !== null && score >= 0 && score <= 1 ? score : null, text(a.reason, 100) || null, message,
+    text(a.appName ?? a.app_name, 100) || null, text(a.appPackage ?? a.app_package, 200) || null,
+    text(a.recipient, 100) || null, num(a.occurredAt) ?? c.now, c.now);
+  return [201, { id: r.changes ? r.lastId : null, duplicate: !r.changes }];
+}
+
+async function postUsage(c: Ctx, dev: Row): Promise<Result> {
+  const day = text(c.body.day, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Array.isArray(c.body.apps)) throw new HttpError(400, "day and apps are required");
+  for (const a of c.body.apps.slice(0, 300)) {
+    const pkg = text(a?.package, 200), m = num(a?.minutes);
+    if (!pkg || m === null) continue;
+    await c.db.run(
+      `INSERT INTO usage (device_id, day, package, name, minutes, opens) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (device_id, day, package) DO UPDATE SET minutes = excluded.minutes, opens = excluded.opens, name = excluded.name`,
+      dev.id, day, pkg, text(a.name, 100) || null, Math.max(0, Math.min(1440, Math.round(m))), num(a.opens));
+  }
+  return ok;
+}
+
+async function postApps(c: Ctx, dev: Row): Promise<Result> {
+  if (!Array.isArray(c.body.apps)) throw new HttpError(400, "apps is required");
+  const known = new Set((await c.db.all("SELECT package FROM apps WHERE device_id = ?", dev.id)).map((r) => r.package));
+  const firstTime = known.size === 0;
+  const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
+  const policy = readPolicy(ch?.policy ?? null);
+  const seen = new Set<string>();
+  for (const a of c.body.apps.slice(0, 1000)) {
+    const pkg = text(a?.package, 200);
+    if (!pkg || seen.has(pkg)) continue;
+    seen.add(pkg);
+    const name = text(a.name, 100) || pkg;
+    await c.db.run(
+      `INSERT INTO apps (device_id, package, name, category, first_seen) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (device_id, package) DO UPDATE SET name = excluded.name, category = excluded.category`,
+      dev.id, pkg, name, text(a.category, 40) || null, c.now);
+    if (!firstTime && !known.has(pkg) && policy.apps.approveNew && !policy.apps.alwaysAllowed.includes(pkg)) {
+      await c.db.run("INSERT INTO requests (family_id, child_id, device_id, kind, detail, status, created_at) VALUES (?, ?, ?, 'app', ?, 'pending', ?)",
+        dev.family_id, dev.child_id, dev.id, JSON.stringify({ package: pkg, name }), c.now);
+    }
+  }
+  for (const pkg of known) if (!seen.has(pkg)) await c.db.run("DELETE FROM apps WHERE device_id = ? AND package = ?", dev.id, pkg);
+  return ok;
+}
+
+async function postLocation(c: Ctx, dev: Row): Promise<Result> {
+  const lat = num(c.body.lat), lon = num(c.body.lon);
+  if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new HttpError(400, "lat and lon are required");
+  const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
+  if (!readPolicy(ch?.policy ?? null).location.enabled) return [202, { ignored: true }];
+  const at = Math.min(c.now, num(c.body.at) ?? c.now);
+  await c.db.run("INSERT OR REPLACE INTO locations (device_id, at, lat, lon, accuracy) VALUES (?, ?, ?, ?, ?)",
+    dev.id, at, lat, lon, num(c.body.accuracy));
+  return ok;
+}
+
+async function postRequest(c: Ctx, dev: Row): Promise<Result> {
+  const kind = text(c.body.kind, 10);
+  if (!["time", "app", "site"].includes(kind)) throw new HttpError(400, "Unknown kind of request.");
+  if (await tooMany(c, "request:" + dev.id, 30, HOUR)) throw new HttpError(429, "That's a lot of requests. Wait a while before asking again.");
+  await failed(c, "request:" + dev.id);
+  const d = typeof c.body.detail === "object" && c.body.detail ? c.body.detail : {};
+  const detail = kind === "time"
+    ? { minutes: Math.max(5, Math.min(240, Math.round(num(d.minutes) ?? 15))), package: text(d.package, 200) || undefined, name: text(d.name, 100) || undefined }
+    : kind === "app" ? { package: need(d.package, 200, "The app"), name: text(d.name, 100) || undefined }
+    : { host: need(d.host, 253, "The website").toLowerCase() };
+  const dup = await c.db.first("SELECT id FROM requests WHERE child_id = ? AND kind = ? AND detail = ? AND status = 'pending'", dev.child_id, kind, JSON.stringify(detail));
+  if (dup) return [200, { id: dup.id, duplicate: true }];
+  const r = await c.db.run("INSERT INTO requests (family_id, child_id, device_id, kind, detail, note, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
+    dev.family_id, dev.child_id, dev.id, kind, JSON.stringify(detail), text(c.body.note, 200) || null, c.now);
+  return [201, { id: r.lastId }];
+}
+
+async function myRequests(c: Ctx, dev: Row): Promise<Result> {
+  const rows = await c.db.all("SELECT * FROM requests WHERE device_id = ? AND created_at > ? ORDER BY id DESC LIMIT 50", dev.id, c.now - DAY);
+  return [200, { requests: rows.map(requestJson) }];
+}
+
+async function commandDone(c: Ctx, dev: Row): Promise<Result> {
+  await c.db.run("UPDATE commands SET done_at = ? WHERE id = ? AND device_id = ?", c.now, Number(c.p[0]), dev.id);
+  return ok;
+}
+
+async function unlinkSelf(c: Ctx, dev: Row): Promise<Result> {
+  await addAlert(c, dev, "info", `ReThink was unlinked on ${dev.name}.`, { reason: "unlinked" });
+  await c.db.run("DELETE FROM devices WHERE id = ?", dev.id);
+  return ok;
+}
+
+// ---- routing ---------------------------------------------------------------------------------------
+
+const ID = "([0-9a-f]{18})";
+const ROUTES: Route[] = [
+  ["GET", /^\/healthz$/, "none", async () => [200, { ok: true, version: VERSION }]],
+  ["POST", /^\/v1\/auth\/signup$/, "none", signUp],
+  ["POST", /^\/v1\/auth\/signin$/, "none", signIn],
+  ["POST", /^\/v1\/auth\/recover$/, "none", recover],
+  ["POST", /^\/v1\/auth\/signout$/, "none", signOut],
+  ["GET", /^\/v1\/me$/, "parent", me],
+  ["PATCH", /^\/v1\/me$/, "parent", updateMe],
+  ["POST", /^\/v1\/me\/password$/, "parent", changePassword],
+  ["DELETE", /^\/v1\/me$/, "parent", deleteMe],
+  ["GET", /^\/v1\/family$/, "parent", family],
+  ["PATCH", /^\/v1\/family$/, "parent", renameFamily],
+  ["POST", /^\/v1\/family\/invites$/, "parent", invite],
+  ["POST", /^\/v1\/family\/join$/, "parent", join],
+  ["DELETE", new RegExp(`^/v1/family/parents/${ID}$`), "parent", removeParent],
+  ["POST", /^\/v1\/children$/, "parent", addChild],
+  ["GET", new RegExp(`^/v1/children/${ID}$`), "parent", getChild],
+  ["PATCH", new RegExp(`^/v1/children/${ID}$`), "parent", updateChild],
+  ["DELETE", new RegExp(`^/v1/children/${ID}$`), "parent", deleteChild],
+  ["GET", new RegExp(`^/v1/children/${ID}/policy$`), "parent", getPolicy],
+  ["PUT", new RegExp(`^/v1/children/${ID}/policy$`), "parent", setPolicy],
+  ["POST", new RegExp(`^/v1/children/${ID}/bonus$`), "parent", bonus],
+  ["GET", new RegExp(`^/v1/children/${ID}/usage$`), "parent", usage],
+  ["GET", new RegExp(`^/v1/children/${ID}/apps$`), "parent", childApps],
+  ["GET", new RegExp(`^/v1/children/${ID}/locations$`), "parent", locations],
+  ["POST", new RegExp(`^/v1/children/${ID}/links$`), "parent", newLink],
+  ["GET", new RegExp(`^/v1/links/${ID}$`), "parent", getLink],
+  ["POST", new RegExp(`^/v1/links/${ID}/approve$`), "parent", approveLink],
+  ["POST", new RegExp(`^/v1/links/${ID}/deny$`), "parent", denyLink],
+  ["PATCH", new RegExp(`^/v1/devices/${ID}$`), "parent", updateDevice],
+  ["DELETE", new RegExp(`^/v1/devices/${ID}$`), "parent", deleteDevice],
+  ["POST", new RegExp(`^/v1/devices/${ID}/lock$`), "parent", lockDevice],
+  ["POST", new RegExp(`^/v1/devices/${ID}/commands$`), "parent", commandDevice],
+  ["GET", /^\/v1\/alerts$/, "parent", alerts],
+  ["DELETE", /^\/v1\/alerts\/(\d+)$/, "parent", deleteAlert],
+  ["GET", /^\/v1\/requests$/, "parent", requests],
+  ["POST", /^\/v1\/requests\/(\d+)$/, "parent", decide],
+  ["GET", /^\/v1\/feed$/, "parent", feed],
+  ["POST", /^\/v1\/link\/claim$/, "none", claimLink],
+  ["GET", new RegExp(`^/v1/link/claim/${ID}$`), "none", claimStatus],
+  ["POST", /^\/v1\/device\/checkin$/, "device", checkin],
+  ["POST", /^\/v1\/device\/alerts$/, "device", postAlert],
+  ["POST", /^\/v1\/device\/usage$/, "device", postUsage],
+  ["POST", /^\/v1\/device\/apps$/, "device", postApps],
+  ["POST", /^\/v1\/device\/location$/, "device", postLocation],
+  ["POST", /^\/v1\/device\/requests$/, "device", postRequest],
+  ["GET", /^\/v1\/device\/requests$/, "device", myRequests],
+  ["POST", /^\/v1\/device\/commands\/(\d+)\/done$/, "device", commandDone],
+  ["DELETE", /^\/v1\/device$/, "device", unlinkSelf],
+];
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+  });
+}
+
+/** Answers one API request, or returns null if the path isn't part of the API. */
+export async function handle(req: Request, env: Env): Promise<Response | null> {
+  const url = new URL(req.url);
+  if (!url.pathname.startsWith("/v1/") && url.pathname !== "/healthz") return null;
+  const route = ROUTES.find(([m, re]) => m === req.method && re.test(url.pathname));
+  if (!route) {
+    return ROUTES.some(([, re]) => re.test(url.pathname)) ? json(405, { error: "Method not allowed" }) : json(404, { error: "Not found" });
+  }
+  const [, re, auth, fn] = route;
+  try {
+    let body: any = {};
+    if (req.method !== "GET") {
+      const raw = await req.text();
+      if (raw.length > MAX_BODY) throw new HttpError(413, "Too large");
+      if (raw) {
+        try { body = JSON.parse(raw) } catch { throw new HttpError(400, "Invalid JSON") }
+        if (typeof body !== "object" || body === null || Array.isArray(body)) throw new HttpError(400, "Expected a JSON object");
+      }
+    }
+    const c: Ctx = {
+      db: env.db, now: env.now ?? Date.now(), ip: env.ip ?? "unknown", origin: url.origin, req,
+      p: url.pathname.match(re)!.slice(1), q: url.searchParams, body,
+    };
+    const who = auth === "parent" ? await parentFor(c) : auth === "device" ? await deviceFor(c) : null;
+    const [status, out] = await fn(c, who);
+    return json(status, out);
+  } catch (e) {
+    if (e instanceof HttpError) return json(e.status, { error: e.message });
+    console.error("internal error", e);
+    return json(500, { error: "Something went wrong on the server." });
+  }
+}
+
+/** Deletes what's past keeping: run daily. */
+export async function purge(db: Db, now = Date.now()): Promise<void> {
+  await db.run("DELETE FROM alerts WHERE received_at < ?", now - KEEP.alerts);
+  await db.run("DELETE FROM locations WHERE at < ?", now - KEEP.locations);
+  await db.run("DELETE FROM usage WHERE day < ?", new Date(now - KEEP.usage).toISOString().slice(0, 10));
+  await db.run("DELETE FROM sessions WHERE last_used < ?", now - KEEP.sessions);
+  await db.run("DELETE FROM requests WHERE status != 'pending' AND decided_at < ?", now - KEEP.requests);
+  await db.run("DELETE FROM requests WHERE status = 'pending' AND created_at < ?", now - KEEP.requests);
+  await db.run("DELETE FROM links WHERE expires_at < ?", now - DAY);
+  await db.run("DELETE FROM invites WHERE expires_at < ?", now);
+  await db.run("DELETE FROM commands WHERE created_at < ?", now - DAY);
+  await db.run("DELETE FROM attempts WHERE at < ?", now - DAY);
+}

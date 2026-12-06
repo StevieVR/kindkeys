@@ -1,0 +1,14 @@
+{
+  "name": "rethink-server",
+  "private": true,
+  "type": "module",
+  "description": "ReThink's server: parent accounts, linked phones, rules, alerts. Runs on Cloudflare Workers + D1, or Node 22.18+ for testing.",
+  "scripts": {
+    "start": "node src/node.ts",
+    "test": "node --test test/api.test.ts",
+    "db:create": "npx wrangler d1 create rethink",
+    "db:migrate": "npx wrangler d1 migrations apply rethink --remote",
+    "deploy": "npx wrangler deploy"
+  },
+  "engines": { "node": ">=22.18" }
+}

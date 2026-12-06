@@ -19,6 +19,7 @@ workflows:
     max_build_duration: 60
     environment:
       xcode: latest
+      node: latest # the ReThink server the tests use needs Node 22.18 or later
       vars:
         FLOW: "true"
         PICTURES: "none"
@@ -53,6 +54,7 @@ workflows:
     max_build_duration: 50
     environment:
       xcode: latest
+      node: latest
       vars:
         FLOW: "false"
         PICTURES: "none"

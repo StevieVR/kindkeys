@@ -1,6 +1,6 @@
 import Foundation
 
-/// Settings shared by the KindKeys app and the keyboard through an App Group.
+/// Settings shared by the ReThink app and the keyboard through an App Group.
 /// (The keyboard can only read these after "Allow Full Access" is switched on.)
 final class SharedStore {
     /// AltStore renames App Groups when it signs an app and lists the new names in ALTAppGroups.
@@ -18,15 +18,42 @@ final class SharedStore {
         defaults = UserDefaults(suiteName: SharedStore.appGroup) ?? .standard
     }
 
+    /// "parent", "child" or nil (not set up).
     var role: String? {
         get { defaults.string(forKey: "role") }
         set { defaults.set(newValue, forKey: "role") }
     }
 
+    /// The server: the one built into the app (Info.plist RTServerURL) unless another was chosen.
     var serverURL: String {
-        get { defaults.string(forKey: "server_url") ?? "" }
+        get {
+            defaults.string(forKey: "server_url")
+                ?? (Bundle.main.object(forInfoDictionaryKey: "RTServerURL") as? String) ?? ""
+        }
         set { defaults.set(newValue, forKey: "server_url") }
     }
+
+    var api: Api { Api(serverURL) }
+
+    // MARK: Parent
+
+    var parentToken: String? {
+        get { defaults.string(forKey: "parent_token") }
+        set { defaults.set(newValue, forKey: "parent_token") }
+    }
+
+    var parentNotifications: Bool {
+        get { defaults.bool(forKey: "parent_notifications") }
+        set { defaults.set(newValue, forKey: "parent_notifications") }
+    }
+
+    /// The server time of the newest thing the parent was notified about.
+    var lastFeedAt: Double {
+        get { defaults.double(forKey: "last_feed_at") }
+        set { defaults.set(newValue, forKey: "last_feed_at") }
+    }
+
+    // MARK: Child's phone
 
     var deviceToken: String? {
         get { defaults.string(forKey: "device_token") }
@@ -38,20 +65,30 @@ final class SharedStore {
         set { defaults.set(newValue, forKey: "device_name") }
     }
 
-    var parentKey: String? {
-        get { defaults.string(forKey: "parent_key") }
-        set { defaults.set(newValue, forKey: "parent_key") }
+    var childName: String? {
+        get { defaults.string(forKey: "child_name") }
+        set { defaults.set(newValue, forKey: "child_name") }
     }
 
-    var lastSeenAlertID: Int {
-        get { defaults.integer(forKey: "last_seen_alert") }
-        set { defaults.set(newValue, forKey: "last_seen_alert") }
+    var familyName: String? {
+        get { defaults.string(forKey: "family_name") }
+        set { defaults.set(newValue, forKey: "family_name") }
     }
 
-    var parentNotifications: Bool {
-        get { defaults.bool(forKey: "parent_notifications") }
-        set { defaults.set(newValue, forKey: "parent_notifications") }
+    var policyVersion: Int {
+        get { defaults.integer(forKey: "policy_version") }
+        set { defaults.set(newValue, forKey: "policy_version") }
     }
+
+    /// The rules the parent set, as last received.
+    var policy: Policy? {
+        get { defaults.data(forKey: "policy").flatMap { try? JSONDecoder().decode(Policy.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "policy") }
+    }
+
+    /// Whether a parent is told about hurtful messages (the keyboard says so in its warning).
+    var parentIsTold: Bool { policy?.keyboard.alerts ?? true }
+    var parentIsToldWellbeing: Bool { policy?.keyboard.wellbeing ?? true }
 
     /// Written by the keyboard each time it opens with Full Access, so the app can show setup is done.
     var keyboardUsedAt: Date? {
@@ -59,17 +96,18 @@ final class SharedStore {
         set { defaults.set(newValue, forKey: "keyboard_used_at") }
     }
 
-    var lastHeartbeat: Date? {
-        get { defaults.object(forKey: "last_heartbeat") as? Date }
-        set { defaults.set(newValue, forKey: "last_heartbeat") }
+    var lastCheckin: Date? {
+        get { defaults.object(forKey: "last_checkin") as? Date }
+        set { defaults.set(newValue, forKey: "last_checkin") }
     }
 
     var isLinkedChild: Bool { role == "child" && deviceToken != nil }
 
+    /// Forgets everything but a chosen server.
     func clear() {
-        let server = serverURL
+        let server = defaults.string(forKey: "server_url")
         for key in defaults.dictionaryRepresentation().keys { defaults.removeObject(forKey: key) }
-        serverURL = server
+        if let server { serverURL = server }
     }
 
     // MARK: - Alerts waiting to be uploaded
@@ -90,7 +128,7 @@ final class SharedStore {
     }
 
     func remove(clientID: String) {
-        save(pending().filter { ($0["client_id"] as? String) != clientID })
+        save(pending().filter { ($0["clientId"] as? String) != clientID })
     }
 
     private func save(_ q: [[String: Any]]) {
@@ -100,32 +138,44 @@ final class SharedStore {
     /// Uploads queued alerts. Called by the keyboard when it opens and by the app when it starts.
     func flushQueue() async {
         guard let token = deviceToken else { return }
-        let api = Api(serverURL)
         for alert in pending() {
-            guard let id = alert["client_id"] as? String else { continue }
+            guard let id = alert["clientId"] as? String else { continue }
             do {
-                _ = try await api.postAlert(token: token, alert: alert)
+                try await api.postAlert(token: token, alert: alert)
                 remove(clientID: id)
             } catch let e as ApiError where e.status >= 400 && e.status < 500 && e.status != 429 {
-                remove(clientID: id) // rejected for good (e.g. this phone was unlinked)
+                remove(clientID: id) // refused for good (e.g. this phone was unlinked)
             } catch {
                 return // offline: try again later
             }
         }
     }
-}
 
-enum ISOTime {
-    static func now() -> String { string(Date()) }
-
-    static func string(_ date: Date) -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f.string(from: date)
+    /// What this phone tells the parent about itself.
+    func checkinBody(protections extra: [String: Bool] = [:], battery: Double? = nil, charging: Bool? = nil) -> [String: Any] {
+        var protections: [String: Bool] = ["fullAccess": keyboardUsedAt != nil]
+        if let used = keyboardUsedAt { protections["keyboard"] = Date().timeIntervalSince(used) < 14 * 86400 }
+        protections.merge(extra) { _, new in new }
+        var status: [String: Any] = ["protections": protections]
+        if let battery, battery >= 0 { status["battery"] = battery }
+        if let charging { status["charging"] = charging }
+        return [
+            "policyVersion": policy == nil ? 0 : policyVersion,
+            "timezone": TimeZone.current.identifier,
+            "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+            "osVersion": "iOS " + ProcessInfo.processInfo.operatingSystemVersionString
+                .replacingOccurrences(of: "Version ", with: "").components(separatedBy: " ").first!,
+            "status": status,
+        ]
     }
 
-    static func parse(_ s: String?) -> Date? {
-        guard let s else { return nil }
-        return ISO8601DateFormatter().date(from: s)
+    /// Remembers what a check-in said.
+    func apply(_ reply: CheckinReply) {
+        if let p = reply.policy {
+            policy = p
+            policyVersion = reply.policyVersion
+        }
+        childName = reply.child.name
+        lastCheckin = Date()
     }
 }

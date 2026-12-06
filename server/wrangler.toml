@@ -1,0 +1,20 @@
+# Cloudflare Workers settings for the ReThink server (see README.md for the one-time setup).
+name = "rethink"
+main = "src/worker.ts"
+compatibility_date = "2026-06-01"
+
+# The parent website.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rethink"
+# Filled in from the output of "npm run db:create".
+database_id = "REPLACE_WITH_THE_ID_FROM_DB_CREATE"
+migrations_dir = "migrations"
+
+# Daily clean-up of old alerts, locations and screen time.
+[triggers]
+crons = ["17 3 * * *"]

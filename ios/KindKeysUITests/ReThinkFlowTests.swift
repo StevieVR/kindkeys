@@ -4,9 +4,9 @@ import XCTest
 /// link to the parent's server, turn on the keyboard and Allow Full Access in Settings, type a hurtful
 /// message with the ReThink keyboard (in the app, then in Messages) and send it.
 ///
-/// Needs the server address and a pairing code, passed to xcodebuild as the environment variables
-/// TEST_RUNNER_RETHINK_SERVER and TEST_RUNNER_RETHINK_CODE. Screenshots also go to
-/// TEST_RUNNER_RETHINK_SHOTS (a folder) when it is set.
+/// Needs the server address, a link code, the parent's session and the link's id (to approve this
+/// iPhone as the parent would), passed to xcodebuild as TEST_RUNNER_RETHINK_SERVER, _CODE, _PARENT_TOKEN
+/// and _LINK_ID. Screenshots also go to TEST_RUNNER_RETHINK_SHOTS (a folder) when it is set.
 final class ReThinkFlowTests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
     private let app = XCUIApplication()
@@ -31,26 +31,24 @@ final class ReThinkFlowTests: XCTestCase {
     func testChildPhoneFlow() throws {
         let server = try XCTUnwrap(env["RETHINK_SERVER"], "Set TEST_RUNNER_RETHINK_SERVER")
         let code = try XCTUnwrap(env["RETHINK_CODE"], "Set TEST_RUNNER_RETHINK_CODE")
+        let parent = try XCTUnwrap(env["RETHINK_PARENT_TOKEN"], "Set TEST_RUNNER_RETHINK_PARENT_TOKEN")
+        let linkID = try XCTUnwrap(env["RETHINK_LINK_ID"], "Set TEST_RUNNER_RETHINK_LINK_ID")
 
-        // 1. Link this iPhone to the parent.
+        // 1. Link this iPhone: the child enters the parent's code, and the parent approves it.
+        app.launchArguments = ["-server", server, "-resetForTests"]
         app.launch()
-        let serverField = find(app.textFields.firstMatch, in: app, "the server address field")
-        serverField.tap()
-        dismissKeyboardTips(app)
-        serverField.typeText(server)
         shot("welcome", app)
-        find(app.buttons["This is my child's iPhone"], in: app, "the child's iPhone button").tap()
-
-        let agree = find(app.switches.firstMatch, in: app, "the 'knows about ReThink' switch")
-        turnOn(agree)
-        let codeField = find(app.textFields["6-digit pairing code"], in: app, "the pairing code field")
+        find(app.buttons["welcome.child"], in: app, "the Set Up My Child's iPhone button").tap()
+        turnOn(find(app.switches["child.agree"], in: app, "the 'I know about ReThink' switch"))
+        shot("child-intro", app)
+        find(app.buttons["child.enterCode"], in: app, "the Enter Code button").tap()
+        let codeField = find(app.textFields["child.code"], in: app, "the code field")
         codeField.tap()
         codeField.typeText(code)
-        shot("child-link", app)
-        let link = find(app.buttons["Link this iPhone"], in: app, "the Link this iPhone button")
-        if !link.isHittable { app.swipeUp() }
-        link.tap()
-        let openSettings = find(app.buttons["Open Settings"], in: app, "the linked screen", timeout: 20)
+        find(app.staticTexts["Waiting for Approval"], in: app, "the waiting-for-approval screen", timeout: 20)
+        shot("waiting-for-approval", app)
+        try approveAsParent(server: server, token: parent, linkID: linkID)
+        let openSettings = find(app.buttons["setup.openSettings"], in: app, "the keyboard setup screen", timeout: 20)
         shot("linked", app)
 
         // 2. Settings › ReThink › Keyboards: turn on the keyboard and Allow Full Access.
@@ -144,10 +142,43 @@ final class ReThinkFlowTests: XCTestCase {
         shot("sent-in-messages", messages)
         sleep(4) // time for the keyboard to tell the server
 
-        // 5. ReThink shows the keyboard is working.
+        // 5. ReThink shows the keyboard is working, and the parent was told about the message.
         app.activate()
         sleep(2)
         shot("app-status", app)
+        let alerts = try serverCall("GET", server + "/v1/alerts", token: parent)
+        let list = (alerts["alerts"] as? [[String: Any]]) ?? []
+        XCTAssertTrue(list.contains { ($0["message"] as? String)?.contains("nobody likes you") == true },
+                      "The parent wasn't told about the message (alerts: \(list.count))")
+    }
+
+    /// Waits for this iPhone to show up on the parent's side, then approves it, as the parent's app does.
+    private func approveAsParent(server: String, token: String, linkID: String) throws {
+        for _ in 0..<30 {
+            let link = try serverCall("GET", "\(server)/v1/links/\(linkID)", token: token)
+            if (link["link"] as? [String: Any])?["status"] as? String == "claimed" {
+                _ = try serverCall("POST", "\(server)/v1/links/\(linkID)/approve", token: token)
+                return
+            }
+            sleep(1)
+        }
+        XCTFail("The parent never saw this iPhone asking to link")
+    }
+
+    private func serverCall(_ method: String, _ url: String, token: String) throws -> [String: Any] {
+        var req = URLRequest(url: URL(string: url)!)
+        req.httpMethod = method
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if method != "GET" { req.httpBody = Data("{}".utf8) }
+        var result: [String: Any] = [:]
+        let done = expectation(description: url)
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            result = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+            done.fulfill()
+        }.resume()
+        wait(for: [done], timeout: 20)
+        return result
     }
 
     // MARK: - Helpers

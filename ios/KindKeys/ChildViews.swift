@@ -1,0 +1,473 @@
+import AVFoundation
+import SwiftUI
+
+// MARK: - Linking this iPhone to a parent
+
+struct ChildIntroView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var agreed = false
+    @State private var scanning = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 28) {
+                PageHeader(symbol: "iphone.gen3.radiowaves.left.and.right",
+                           title: "Link to Your Parent",
+                           text: "Your parent shows a code on their phone in ReThink: Family › your name › Add Phone.")
+                    .padding(.top, 30)
+                VStack(alignment: .leading, spacing: 18) {
+                    FeatureRow(symbol: "keyboard", title: "ReThink Keyboard",
+                               text: "Checks what you type on this iPhone. If a message looks hurtful, it asks “Are you sure?”.")
+                    FeatureRow(symbol: "person.2.wave.2", title: "What your parent sees",
+                               text: "Messages you send even though ReThink warned you, and messages that suggest you're struggling, so they can help. Nothing else you type leaves this iPhone.")
+                    FeatureRow(symbol: "location", title: "Location, if your parent turns it on",
+                               text: "iOS will ask you first, and you'll see it in Settings.")
+                }
+                Toggle("I know about ReThink and what it shares", isOn: $agreed)
+                    .padding(16)
+                    .glassCard(radius: 20)
+                    .accessibilityIdentifier("child.agree")
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 16)
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 12) {
+                Button { scanning = true } label: { WideLabel("Scan Code", symbol: "qrcode.viewfinder") }
+                    .prominentButton()
+                    .disabled(!agreed)
+                    .accessibilityIdentifier("child.scan")
+                NavigationLink { CodeEntryView() } label: { WideLabel("Enter Code Instead") }
+                    .glassButton()
+                    .disabled(!agreed)
+                    .accessibilityIdentifier("child.enterCode")
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $scanning) {
+            QRScannerSheet { url in
+                scanning = false
+                model.pendingLinkURL = url
+            }
+        }
+        .navigationDestination(item: $model.pendingLinkURL) { url in ClaimView(source: .url(url)) }
+    }
+}
+
+/// The 6-digit code, in boxes like Apple's verification codes.
+struct CodeEntryView: View {
+    @State private var code = ""
+    @State private var go = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 28) {
+            PageHeader(symbol: "number", title: "Enter Code",
+                       text: "Type the 6-digit code shown on your parent's phone.")
+            ZStack {
+                TextField("", text: $code)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .focused($focused)
+                    .opacity(0.02)
+                    .accessibilityIdentifier("child.code")
+                    .onChange(of: code) { new in
+                        code = String(new.filter(\.isNumber).prefix(6))
+                        if code.count == 6 { go = true }
+                    }
+                HStack(spacing: 10) {
+                    ForEach(0..<6, id: \.self) { i in
+                        let chars = Array(code)
+                        Text(i < chars.count ? String(chars[i]) : "")
+                            .font(.title.monospacedDigit().weight(.semibold))
+                            .frame(width: 46, height: 58)
+                            .glassCard(radius: 14)
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(i == chars.count && focused ? Color.accentColor : .clear, lineWidth: 2))
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+            .onTapGesture { focused = true }
+            Spacer()
+        }
+        .padding(24)
+        .onAppear { focused = true }
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $go) { ClaimView(source: .code(code)) }
+    }
+}
+
+/// Sends the code to the server, then waits for the parent to approve this iPhone.
+struct ClaimView: View {
+    enum Source: Hashable { case code(String), url(URL) }
+    let source: Source
+    @EnvironmentObject private var model: AppModel
+    @State private var claim: ClaimReply?
+    @State private var error: String?
+    @State private var denied = false
+    @State private var confirmServer: String?
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Spacer()
+            if let error {
+                PageHeader(symbol: "exclamationmark.triangle", title: "Couldn't Link", text: error, color: .orange)
+            } else if denied {
+                PageHeader(symbol: "xmark.circle", title: "Not Approved",
+                           text: "Your parent didn't approve this iPhone. Ask them for a new code.", color: .red)
+            } else if let claim {
+                PageHeader(symbol: "hourglass", title: "Waiting for Approval",
+                           text: "Ask \(claim.parents.first ?? "your parent") to approve “\(UIDevice.current.name)” on their phone. It's for \(claim.child.name ?? "you") in \(claim.family.name ?? "your family").")
+                ProgressView().controlSize(.large)
+            } else {
+                ProgressView("Checking the code…").controlSize(.large)
+            }
+            Spacer()
+        }
+        .padding(24)
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await run() }
+        .alert("Use a different server?", isPresented: Binding(get: { confirmServer != nil }, set: { if !$0 { confirmServer = nil } })) {
+            Button("Use It") {
+                if let s = confirmServer { SharedStore.shared.serverURL = s }
+                confirmServer = nil
+                Task { await run() }
+            }
+            Button("Cancel", role: .cancel) { error = "This code is for a different ReThink server." }
+        } message: {
+            Text("This code is from \(confirmServer ?? ""). Only use it if your parent showed it to you.")
+        }
+    }
+
+    private func run() async {
+        let store = SharedStore.shared
+        var body: [String: Any] = ["deviceName": UIDevice.current.name, "platform": "ios", "model": deviceModel(),
+                                   "osVersion": "iOS " + UIDevice.current.systemVersion]
+        switch source {
+        case .code(let code): body["code"] = code
+        case .url(let url):
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let value = { (name: String) in items.first { $0.name == name }?.value }
+            guard let secret = value("secret") else { error = "That isn't a ReThink code."; return }
+            body["secret"] = secret
+            if let server = value("server").map(Api.normalize), server != Api.normalize(store.serverURL) {
+                if store.serverURL.isEmpty { store.serverURL = server } else if confirmServer == nil { confirmServer = server; return }
+            }
+        }
+        do {
+            let reply: ClaimReply = try await store.api.post("/v1/link/claim", token: nil, json: body)
+            claim = reply
+            store.familyName = reply.family.name
+            while !Task.isCancelled {
+                try await Task.sleep(nanoseconds: 2_000_000_000)
+                let status: ClaimStatus = try await store.api.get("/v1/link/claim/\(reply.claimId)", token: reply.claimToken)
+                switch status.status {
+                case "approved":
+                    guard let token = status.deviceToken else { return }
+                    store.deviceToken = token
+                    store.deviceName = status.device?.name
+                    store.childName = status.child?.name ?? reply.child.name
+                    model.setRole("child")
+                    model.childNeedsSetup = true
+                    Task { await ChildSync.shared.run() }
+                    return
+                case "denied": denied = true; return
+                case "expired": error = "The code ran out before your parent approved it. Ask them for a new one."; return
+                default: continue
+                }
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+func deviceModel() -> String {
+    var info = utsname()
+    uname(&info)
+    let id = withUnsafePointer(to: &info.machine) { $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) } }
+    return id.hasPrefix("x86") || id.hasPrefix("arm64") ? "iPhone (Simulator)" : id
+}
+
+/// Scans the QR code on the parent's phone.
+struct QRScannerSheet: View {
+    let found: (URL) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var denied = false
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                if denied || AVCaptureDevice.default(for: .video) == nil {
+                    ContentUnavailableView("Camera Not Available", systemImage: "camera",
+                                           description: Text("Use “Enter Code Instead”, or allow ReThink to use the camera in Settings."))
+                } else {
+                    QRScanner(found: found).ignoresSafeArea()
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .stroke(.white.opacity(0.9), lineWidth: 4)
+                        .frame(width: 250, height: 250)
+                }
+            }
+            .navigationTitle("Scan Code")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .task {
+                if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+                    denied = !(await AVCaptureDevice.requestAccess(for: .video))
+                } else {
+                    denied = AVCaptureDevice.authorizationStatus(for: .video) != .authorized
+                }
+            }
+        }
+    }
+}
+
+struct QRScanner: UIViewControllerRepresentable {
+    let found: (URL) -> Void
+
+    func makeUIViewController(context: Context) -> ScannerController {
+        let c = ScannerController()
+        c.found = found
+        return c
+    }
+    func updateUIViewController(_ c: ScannerController, context: Context) {}
+
+    final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+        var found: ((URL) -> Void)?
+        private let session = AVCaptureSession()
+        private var done = false
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            guard let camera = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: camera),
+                  session.canAddInput(input) else { return }
+            session.addInput(input)
+            let output = AVCaptureMetadataOutput()
+            guard session.canAddOutput(output) else { return }
+            session.addOutput(output)
+            output.setMetadataObjectsDelegate(self, queue: .main)
+            output.metadataObjectTypes = [.qr]
+            let preview = AVCaptureVideoPreviewLayer(session: session)
+            preview.videoGravity = .resizeAspectFill
+            preview.frame = view.bounds
+            view.layer.addSublayer(preview)
+            DispatchQueue.global(qos: .userInitiated).async { [session] in session.startRunning() }
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            view.layer.sublayers?.first?.frame = view.bounds
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            session.stopRunning()
+        }
+
+        func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {
+            guard !done, let text = (objects.first as? AVMetadataMachineReadableCodeObject)?.stringValue,
+                  let url = URL(string: text), url.scheme == "rethink" else { return }
+            done = true
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            found?(url)
+        }
+    }
+}
+
+// MARK: - After linking: turning the keyboard on
+
+struct KeyboardSetupView: View {
+    @EnvironmentObject private var model: AppModel
+    var finish: (() -> Void)?
+    @State private var practice = ""
+
+    var body: some View {
+        let store = SharedStore.shared
+        let added = store.keyboardUsedAt != nil
+        List {
+            Section {
+                PageHeader(symbol: "keyboard.badge.ellipsis", title: "Turn On ReThink Keyboard",
+                           text: "Two switches in Settings, then ReThink checks messages in every app.")
+                    .listRowBackground(Color.clear)
+            }
+            Section {
+                step(1, "Open Settings › General › Keyboard › Keyboards, tap Add New Keyboard and choose ReThink.")
+                step(2, "Tap ReThink in that list and turn on Allow Full Access, so it can tell your parent.")
+                step(3, "In any app, hold the globe key and choose ReThink.")
+            } footer: {
+                Text("Full Access lets ReThink reach the internet. It still never shares anything you type unless a message is flagged.")
+            }
+            Section {
+                Button { model.openSettings() } label: { Label("Open Settings", systemImage: "gear") }
+                    .accessibilityIdentifier("setup.openSettings")
+                TextField("Type here with ReThink", text: $practice, axis: .vertical)
+                    .accessibilityIdentifier("setup.practice")
+            } footer: {
+                if added { Label("ReThink Keyboard is on.", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+            }
+            if let finish {
+                Section {
+                    Button(action: finish) { WideLabel(added ? "Done" : "I'll Do It Later") }
+                        .prominentButton()
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                        .accessibilityIdentifier("setup.done")
+                }
+            }
+        }
+        .navigationTitle("Keyboard")
+        .navigationBarTitleDisplayMode(.inline)
+        .id(model.activations)
+    }
+
+    private func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Text("\(n)")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(Color.rethink))
+            Text(text)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+// MARK: - The child's home
+
+struct ChildHomeView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var confirmUnlink = false
+    @State private var asking: AskKind?
+    @State private var practice = ""
+    enum AskKind: String, Identifiable { case time, site; var id: String { rawValue } }
+
+    var body: some View {
+        let store = SharedStore.shared
+        let policy = store.policy
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 14) {
+                        Avatar(name: store.childName ?? "?", color: "blue", size: 56)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.childName ?? "Linked").font(.title2.bold())
+                            Text("Linked to \(store.familyName ?? "your family")").foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                Section("ReThink Keyboard") {
+                    statusRow("Keyboard turned on", ok: store.keyboardUsedAt != nil)
+                    NavigationLink { KeyboardSetupView() } label: { Text("Keyboard Setup") }
+                    TextField("Type here with ReThink", text: $practice, axis: .vertical)
+                        .accessibilityIdentifier("child.practice")
+                }
+                if let policy {
+                    Section {
+                        if policy.screenTime.downtime.enabled {
+                            SettingsRow(symbol: "moon.fill", color: .indigo, title: "Downtime",
+                                        value: "\(policy.screenTime.downtime.start)–\(policy.screenTime.downtime.end)")
+                        }
+                        if policy.screenTime.enabled, let m = policy.screenTime.dailyMinutes[Calendar.current.component(.weekday, from: Date()) - 1] {
+                            SettingsRow(symbol: "hourglass", color: .orange, title: "Today's Limit", value: minutesText(m))
+                        }
+                        SettingsRow(symbol: "location.fill", color: .blue, title: "Location Sharing",
+                                    value: policy.location.enabled ? "On" : "Off")
+                        SettingsRow(symbol: "bell.fill", color: .red, title: "Parent Told About Flagged Messages",
+                                    value: policy.keyboard.alerts ? "Yes" : "No")
+                    } header: {
+                        Text("Your Family's Rules")
+                    } footer: {
+                        Text("On iPhone, time limits and app limits are set with Apple's Screen Time.")
+                    }
+                }
+                Section("Ask Your Parent") {
+                    Button { asking = .time } label: { Label("Ask for More Time", systemImage: "hourglass.badge.plus") }
+                    Button { asking = .site } label: { Label("Ask to Visit a Website", systemImage: "safari") }
+                }
+                Section {
+                    Button("Unlink This iPhone", role: .destructive) { confirmUnlink = true }
+                } footer: {
+                    Text("Your parent will be told if this iPhone is unlinked.")
+                }
+            }
+            .navigationTitle("ReThink")
+            .refreshable { await ChildSync.shared.run(force: true) }
+            .sheet(item: $asking) { kind in AskView(kind: kind) }
+            .confirmationDialog("Unlink this iPhone?", isPresented: $confirmUnlink, titleVisibility: .visible) {
+                Button("Unlink", role: .destructive) { Task { await model.unlinkChild() } }
+            } message: {
+                Text("ReThink will stop telling your parent about flagged messages, and they'll be told it was unlinked.")
+            }
+            .id(model.activations)
+        }
+    }
+
+    private func statusRow(_ title: String, ok: Bool) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(ok ? .green : .orange)
+        }
+    }
+}
+
+/// Asking a parent for more time or a website.
+struct AskView: View {
+    let kind: ChildHomeView.AskKind
+    @Environment(\.dismiss) private var dismiss
+    @State private var minutes = 15
+    @State private var site = ""
+    @State private var note = ""
+    @State private var sent = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if kind == .time {
+                    Picker("Extra Time", selection: $minutes) {
+                        ForEach([15, 30, 60], id: \.self) { Text(minutesText($0)).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                } else {
+                    TextField("Website (e.g. wikipedia.org)", text: $site)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+                Section {
+                    TextField("Why? (optional)", text: $note, axis: .vertical)
+                } footer: {
+                    if sent { Label("Sent. You'll see the answer when your parent replies.", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                    ErrorText(message: error)
+                }
+            }
+            .navigationTitle(kind == .time ? "More Time" : "Website")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(sent ? "Done" : "Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send") { Task { await send() } }.disabled(sent || (kind == .site && !site.contains(".")))
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func send() async {
+        let store = SharedStore.shared
+        guard let token = store.deviceToken else { return }
+        let detail: [String: Any] = kind == .time ? ["minutes": minutes] : ["host": site]
+        do {
+            try await store.api.call("POST", "/v1/device/requests", token: token,
+                                     json: ["kind": kind.rawValue, "detail": detail, "note": note])
+            sent = true
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

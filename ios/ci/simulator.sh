@@ -56,9 +56,9 @@ with_limit() {
 }
 
 finish() {
-  if [ -n "${PARENT_KEY:-}" ]; then
-    curl -s -H "Authorization: Bearer $PARENT_KEY" http://127.0.0.1:8787/api/alerts | python3 -m json.tool > "$OUT/alerts.json"
-    curl -s -H "Authorization: Bearer $PARENT_KEY" http://127.0.0.1:8787/api/family | python3 -m json.tool > "$OUT/family.json"
+  if [ -n "${PARENT_TOKEN:-}" ]; then
+    curl -s -H "Authorization: Bearer $PARENT_TOKEN" http://127.0.0.1:8787/v1/alerts | python3 -m json.tool > "$OUT/alerts.json"
+    curl -s -H "Authorization: Bearer $PARENT_TOKEN" http://127.0.0.1:8787/v1/family | python3 -m json.tool > "$OUT/family.json"
     { echo; echo "### Alerts on the parent's server"; echo '```json'; cat "$OUT/alerts.json"; echo '```'; } >> "$SUMMARY"
   fi
   mkdir -p "$OUT/crashes"
@@ -72,13 +72,21 @@ finish() {
   exit $failed
 }
 
-# A ReThink server with a test family.
-nohup python3 server/kindkeys_server.py --host 127.0.0.1 --port 8787 --db "$RESULTS/test.db" > "$OUT/server.log" 2>&1 &
-for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/ > /dev/null && break; sleep 1; done
-reply=$(curl -sf -X POST http://127.0.0.1:8787/api/families)
-export PARENT_KEY=$(echo "$reply" | python3 -c 'import json,sys; print(json.load(sys.stdin)["parent_key"])')
-PAIRING_CODE=$(echo "$reply" | python3 -c 'import json,sys; print(json.load(sys.stdin)["pairing_code"])')
-[ -n "${GITHUB_ACTIONS:-}" ] && echo "::add-mask::$PARENT_KEY"
+# A ReThink server (server/src/node.ts: Node 22.18 or later) with a test family: a parent, a child,
+# and a code for linking the child's phone.
+if ! node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a==22&&b>=18)?0:1)' 2>/dev/null; then
+  note "!! Node 22.18 or later is needed for the ReThink server (found $(node --version 2>/dev/null || echo none))"
+fi
+nohup node server/src/node.ts --host 127.0.0.1 --port 8787 --db "$RESULTS/test.db" > "$OUT/server.log" 2>&1 &
+for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/healthz > /dev/null && break; sleep 1; done
+api() { curl -sf -X "$1" -H "Content-Type: application/json" ${PARENT_TOKEN:+-H "Authorization: Bearer $PARENT_TOKEN"}   ${3:+-d "$3"} "http://127.0.0.1:8787$2"; }
+field() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval('d$1'))"; }
+export PARENT_TOKEN=$(api POST /v1/auth/signup '{"name":"Test Parent","email":"parent@example.com","password":"test password 1"}' | field '["token"]')
+CHILD_ID=$(api POST /v1/children '{"name":"Alex","birthYear":2014}' | field '["child"]["id"]')
+link=$(api POST "/v1/children/$CHILD_ID/links")
+LINK_ID=$(echo "$link" | field '["id"]')
+LINK_CODE=$(echo "$link" | field '["code"]')
+[ -n "${GITHUB_ACTIONS:-}" ] && echo "::add-mask::$PARENT_TOKEN"
 
 # The newest Xcode (GitHub's images keep several side by side; other services set one up already).
 newest=$(ls -d /Applications/Xcode_[0-9]*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
@@ -240,7 +248,11 @@ fi
 if [ "$FLOW" = true ]; then
   # Linking, typing a hurtful message in ReThink and in Messages, the warning, the parent being told.
   export TEST_RUNNER_RETHINK_SERVER=http://127.0.0.1:8787
-  export TEST_RUNNER_RETHINK_CODE="$PAIRING_CODE"
+  export TEST_RUNNER_RETHINK_CODE="$LINK_CODE"
+  export TEST_RUNNER_RETHINK_PARENT_TOKEN="$PARENT_TOKEN"
+  export TEST_RUNNER_RETHINK_LINK_ID="$LINK_ID"
+  # The parent's screens first (their own account), then the child's iPhone.
+  run_tests parent 8 KindKeysUITests/ReThinkParentTests || true
   xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone.mp4" > /dev/null 2>&1 &
   rec=$!
   sleep 2
@@ -300,8 +312,9 @@ ReThink is ready to try. Under "Explore build machine via SSH or VNC client" abo
 (curl ... | bash), then on your PC, in the ReThink folder, run (this encrypts the whole session):
   powershell -ExecutionPolicy Bypass -File ios\ci\mac-screen.ps1 -Access "<the SSH line>"
 sign in to RealVNC Connect if asked, and log in to the Mac with the VNC password from the same place.
-- On the Mac's screen: the iPhone simulator with ReThink open, and the parent's page in Safari.
-- In Safari, set up the family to get a pairing code. In ReThink, the server address is 127.0.0.1:8787.
+- On the Mac's screen: the iPhone simulator with ReThink open, and the parent website in Safari.
+- In ReThink, tap Server Settings and enter 127.0.0.1:8787. Then either create a parent account, or set
+  up a child's iPhone with the code the parent website shows (create an account there first).
 - Type by clicking ReThink's keys: typing on your own keyboard goes around ReThink.
 - This uses free Mac minutes until you press Cancel build (it stops by itself after $TRY_MINUTES minutes).
 ==================================================================================================

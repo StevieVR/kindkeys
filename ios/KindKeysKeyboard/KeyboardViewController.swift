@@ -330,8 +330,10 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    /// Whether the warning should say the parent will be told: only if they would be (the parent chooses).
     private var parentWillKnow: Bool {
-        verdict.notifyParent && hasFullAccess && store.isLinkedChild
+        guard verdict.notifyParent && hasFullAccess && store.isLinkedChild else { return false }
+        return verdict.level == .wellbeing ? store.parentIsToldWellbeing : store.parentIsTold
     }
 
     private func messageSent(_ text: String) {
@@ -344,16 +346,13 @@ final class KeyboardViewController: UIInputViewController {
         guard !text.isEmpty, v.notifyParent, hasFullAccess, store.isLinkedChild, reportedText != text else { return }
         reportedText = text
         store.enqueue([
-            "client_id": UUID().uuidString,
+            "clientId": UUID().uuidString,
             "level": v.level.rawValue,
             "score": v.score,
             "reason": v.reason,
             "message": String(text.prefix(2000)),
             // iOS doesn't tell keyboards which app or chat they are typing in.
-            "app_package": "",
-            "app_name": "",
-            "recipient": "",
-            "occurred_at": ISOTime.now(),
+            "occurredAt": (Date().timeIntervalSince1970 * 1000).rounded(),
         ])
         let store = self.store
         Task { await store.flushQueue() }
@@ -363,17 +362,14 @@ final class KeyboardViewController: UIInputViewController {
         guard hasFullAccess else { return }
         store.keyboardUsedAt = Date()
         let store = self.store
+        // Tells the parent the keyboard is on (at most every 30 minutes) and picks up their latest choices.
         if store.isLinkedChild, let token = store.deviceToken,
-           store.lastHeartbeat.map({ Date().timeIntervalSince($0) > 1800 }) ?? true {
-            store.lastHeartbeat = Date()
-            let status: [String: Any] = [
-                "keyboard_used_at": ISOTime.now(),
-                "full_access": true,
-                "app_version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
-                "ios": UIDevice.current.systemVersion,
-            ]
-            let server = store.serverURL
-            Task { try? await Api(server).heartbeat(token: token, status: status) }
+           store.lastCheckin.map({ Date().timeIntervalSince($0) > 1800 }) ?? true {
+            store.lastCheckin = Date()
+            let body = store.checkinBody(protections: ["keyboard": true, "fullAccess": true])
+            Task {
+                if let reply = try? await store.api.checkin(token: token, body: body) { store.apply(reply) }
+            }
         }
         Task { await store.flushQueue() }
     }

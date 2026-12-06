@@ -1,0 +1,79 @@
+// Runs the ReThink server on this computer, for testing (production runs on Cloudflare: see README.md).
+//   node src/node.ts                       only this computer can reach it (http://127.0.0.1:8787)
+//   node src/node.ts --host 0.0.0.0        phones on the same Wi-Fi can too
+//   node src/node.ts --port 9000 --db data/test.db   (--db :memory: keeps nothing)
+import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { networkInterfaces } from "node:os";
+import { dirname, extname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { handle, purge } from "./app.ts";
+import { syncDb } from "./db.ts";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const arg = (name: string, d: string) => {
+  const i = process.argv.indexOf("--" + name);
+  return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d;
+};
+const host = arg("host", "127.0.0.1");
+const port = Number(arg("port", process.env.PORT ?? "8787"));
+const dbPath = arg("db", join(root, "data", "rethink.db"));
+
+if (dbPath !== ":memory:") mkdirSync(dirname(resolve(dbPath)), { recursive: true });
+const sqlite = new DatabaseSync(dbPath);
+sqlite.exec("PRAGMA foreign_keys = ON");
+sqlite.exec(readFileSync(join(root, "migrations", "0001_initial.sql"), "utf8"));
+const db = syncDb(sqlite);
+await purge(db);
+setInterval(() => purge(db).catch(console.error), 3600_000).unref();
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json",
+};
+// The same headers Cloudflare adds from public/_headers.
+const PAGE_HEADERS = {
+  "Content-Security-Policy": "default-src 'self'; img-src 'self' data: https://*.tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Cache-Control": "no-store",
+};
+const publicDir = join(root, "public");
+
+const server = createServer(async (req, res) => {
+  try {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const headers: Record<string, string> = {};
+    if (req.headers.authorization) headers.authorization = req.headers.authorization;
+    if (req.headers["content-type"]) headers["content-type"] = req.headers["content-type"];
+    const method = req.method ?? "GET";
+    const request = new Request(`http://${req.headers.host ?? `${host}:${port}`}${req.url ?? "/"}`, {
+      method, headers, body: method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks),
+    });
+    const out = await handle(request, { db, ip: req.socket.remoteAddress ?? "unknown" });
+    if (out) {
+      res.writeHead(out.status, Object.fromEntries(out.headers));
+      res.end(Buffer.from(await out.arrayBuffer()));
+      return;
+    }
+    // The parent website.
+    const path = decodeURIComponent(new URL(request.url).pathname);
+    let file = resolve(publicDir, "." + (path.endsWith("/") ? path + "index.html" : path));
+    if (!file.startsWith(publicDir + sep) || !existsSync(file) || !statSync(file).isFile()) file = join(publicDir, "index.html");
+    res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", ...PAGE_HEADERS });
+    res.end(readFileSync(file));
+  } catch (e) {
+    console.error(e);
+    res.writeHead(500).end();
+  }
+});
+
+server.listen(port, host, () => {
+  console.log("ReThink server running (Ctrl+C to stop).");
+  const addrs = host === "0.0.0.0"
+    ? Object.values(networkInterfaces()).flat().filter((a) => a && a.family === "IPv4" && !a.internal).map((a) => a!.address)
+    : [host];
+  for (const a of addrs) console.log(`  Parent website and server address: http://${a}:${port}`);
+});

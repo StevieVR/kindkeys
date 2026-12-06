@@ -9,11 +9,15 @@ final class TopBarView: UIView {
 
         var title: String {
             switch kind {
-            case .warn: return "⚠️  This message may be inappropriate or hurtful"
-            case .wellbeing: return "💙  Are you okay?"
+            case .warn: return "This message may be inappropriate or hurtful"
+            case .wellbeing: return "Are you okay?"
             case .confirm: return "Are you sure you want to send this?"
             }
         }
+
+        /// An outline SF Symbol, like the system's own warnings (not a coloured emoji).
+        var symbol: String { kind == .wellbeing ? "heart" : "exclamationmark.triangle" }
+        var symbolColor: UIColor { kind == .wellbeing ? .systemBlue : .systemOrange }
 
         var message: String {
             switch kind {
@@ -42,11 +46,29 @@ final class TopBarView: UIView {
     private let slotBackgrounds: [UIView] = (0..<3).map { _ in UIView() }
     private let dividers: [UIView] = (0..<2).map { _ in UIView() }
 
-    private let card = UIView()
+    /// The warning: a Liquid Glass card (iOS 26+) or a frosted one (earlier), with an outline symbol and
+    /// iOS-style capsule buttons, like the system's own cards over the keyboard.
+    private let card: UIVisualEffectView = {
+        if #available(iOS 26.0, *) {
+            let glass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+            glass.cornerConfiguration = .corners(radius: 24)
+            return glass
+        }
+        let frosted = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+        frosted.layer.cornerRadius = 14
+        frosted.layer.cornerCurve = .continuous
+        frosted.clipsToBounds = true
+        return frosted
+    }()
+    private let iconView = UIImageView()
     private let titleLabel = UILabel()
     private let messageLabel = UILabel()
-    private let hideButton = UIButton(type: .system)
-    private let deleteButton = UIButton(type: .system)
+    private let hideButton = UIButton(configuration: .plain())
+    private let deleteButton = UIButton(configuration: .plain())
+
+    private static let pad: CGFloat = 14
+    private static let iconSize: CGFloat = 22
+    private static let buttonHeight: CGFloat = 36
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -63,23 +85,17 @@ final class TopBarView: UIView {
         }
         dividers.forEach { addSubview($0) }
 
-        card.layer.cornerRadius = 12
         addSubview(card)
-        titleLabel.font = .systemFont(ofSize: 14.5, weight: .semibold)
+        iconView.contentMode = .scaleAspectFit
+        iconView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.numberOfLines = 0
-        messageLabel.font = .systemFont(ofSize: 13)
+        messageLabel.font = .systemFont(ofSize: 13.5)
         messageLabel.numberOfLines = 0
-        card.addSubview(titleLabel)
-        card.addSubview(messageLabel)
-        for b in [hideButton, deleteButton] {
-            b.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .semibold)
-            b.layer.cornerRadius = 8
-            b.contentEdgeInsets = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
-            card.addSubview(b)
-        }
+        for v in [iconView, titleLabel, messageLabel, hideButton, deleteButton] as [UIView] { card.contentView.addSubview(v) }
         hideButton.addTarget(self, action: #selector(hideTapped), for: .touchUpInside)
-        deleteButton.setTitle("Delete message", for: .normal)
         deleteButton.addTarget(self, action: #selector(deleteTapped), for: .touchUpInside)
+        iconView.isAccessibilityElement = false
         titleLabel.accessibilityIdentifier = "rethink.banner.title"
         hideButton.accessibilityIdentifier = "rethink.banner.hide"
         deleteButton.accessibilityIdentifier = "rethink.banner.delete"
@@ -116,31 +132,55 @@ final class TopBarView: UIView {
         }
 
         if let banner {
-            let wellbeing = banner.kind == .wellbeing
-            let ink = wellbeing ? theme.wellInk : theme.warnInk
-            let background = wellbeing ? theme.wellBackground : theme.warnBackground
-            card.backgroundColor = background
+            card.overrideUserInterfaceStyle = theme.dark ? .dark : .light
+            iconView.image = UIImage(systemName: banner.symbol)
+            iconView.tintColor = banner.symbolColor
             titleLabel.text = banner.title
-            titleLabel.textColor = ink
+            titleLabel.textColor = theme.textColor
             messageLabel.text = banner.message
-            messageLabel.textColor = ink
-            hideButton.setTitle(banner.kind == .confirm ? "Keep editing" : "Hide", for: .normal)
-            hideButton.setTitleColor(ink, for: .normal)
-            hideButton.layer.borderColor = ink.withAlphaComponent(0.4).cgColor
-            hideButton.layer.borderWidth = 1
-            deleteButton.isHidden = wellbeing
-            deleteButton.backgroundColor = ink
-            deleteButton.setTitleColor(background, for: .normal)
+            messageLabel.textColor = theme.dark ? UIColor(white: 1, alpha: 0.72) : UIColor(white: 0, alpha: 0.62)
+            deleteButton.isHidden = banner.kind == .wellbeing
+            styleButtons(hideTitle: banner.kind == .confirm ? "Keep editing" : "Hide")
         }
         setNeedsLayout()
     }
 
+    /// iOS-style capsule buttons: glass "Hide" and a red prominent-glass "Delete message" on iOS 26+,
+    /// grey and red filled capsules before.
+    private func styleButtons(hideTitle: String) {
+        var hide: UIButton.Configuration
+        var delete: UIButton.Configuration
+        if #available(iOS 26.0, *) {
+            hide = .glass()
+            delete = .prominentGlass()
+        } else {
+            hide = .gray()
+            delete = .filled()
+        }
+        let font = UIFont.systemFont(ofSize: 15, weight: .semibold)
+        hide.title = hideTitle
+        delete.title = "Delete message"
+        hide.cornerStyle = .capsule
+        delete.cornerStyle = .capsule
+        hide.baseForegroundColor = theme.textColor
+        delete.baseForegroundColor = .white
+        delete.baseBackgroundColor = .systemRed
+        hide.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = font; return a }
+        delete.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = font; return a }
+        hideButton.configuration = hide
+        deleteButton.configuration = delete
+        deleteButton.tintColor = .systemRed
+    }
+
+    /// Width the title and message get inside a card this wide (the symbol sits to their left).
+    private static func textWidth(cardWidth: CGFloat) -> CGFloat { cardWidth - pad * 2 - iconSize - 10 }
+
     /// Height the banner needs at this width (the suggestion bar has a fixed height).
     func bannerHeight(width: CGFloat) -> CGFloat {
-        let inner = width - 12 - 24
-        let titleHeight = titleLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude)).height
-        let messageHeight = messageLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude)).height
-        return 6 + 10 + titleHeight + 3 + messageHeight + 8 + 30 + 10 + 4
+        let textW = Self.textWidth(cardWidth: width - 16)
+        let titleHeight = titleLabel.sizeThatFits(CGSize(width: textW, height: .greatestFiniteMagnitude)).height
+        let messageHeight = messageLabel.sizeThatFits(CGSize(width: textW, height: .greatestFiniteMagnitude)).height
+        return 6 + Self.pad + titleHeight + 3 + messageHeight + 12 + Self.buttonHeight + Self.pad + 4
     }
 
     override func layoutSubviews() {
@@ -165,18 +205,23 @@ final class TopBarView: UIView {
             divider.frame = CGRect(x: slotWidth * CGFloat(i + 1) - w / 2, y: (bounds.height - h) / 2, width: w, height: h)
         }
 
-        card.frame = CGRect(x: 6, y: 6, width: w - 12, height: bounds.height - 10)
-        let inner = card.bounds.width - 24
-        let titleHeight = titleLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude)).height
-        titleLabel.frame = CGRect(x: 12, y: 10, width: inner, height: titleHeight)
-        let messageHeight = messageLabel.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude)).height
-        messageLabel.frame = CGRect(x: 12, y: titleLabel.frame.maxY + 3, width: inner, height: messageHeight)
-        var x = card.bounds.width - 12
-        for b in [deleteButton, hideButton] where !b.isHidden {
-            let bw = b.sizeThatFits(CGSize(width: 300, height: 30)).width
-            x -= bw
-            b.frame = CGRect(x: x, y: messageLabel.frame.maxY + 8, width: bw, height: 30)
-            x -= 8
+        card.frame = CGRect(x: 8, y: 6, width: w - 16, height: bounds.height - 10)
+        let pad = Self.pad, icon = Self.iconSize
+        let textX = pad + icon + 10
+        let textW = Self.textWidth(cardWidth: card.bounds.width)
+        let titleHeight = titleLabel.sizeThatFits(CGSize(width: textW, height: .greatestFiniteMagnitude)).height
+        titleLabel.frame = CGRect(x: textX, y: pad, width: textW, height: titleHeight)
+        // The symbol is centred on the title's first line.
+        iconView.frame = CGRect(x: pad, y: pad + (titleLabel.font.lineHeight - icon) / 2, width: icon, height: icon)
+        let messageHeight = messageLabel.sizeThatFits(CGSize(width: textW, height: .greatestFiniteMagnitude)).height
+        messageLabel.frame = CGRect(x: textX, y: titleLabel.frame.maxY + 3, width: textW, height: messageHeight)
+        // Side by side and equally wide, like the buttons of an iOS alert.
+        let buttons = [hideButton, deleteButton].filter { !$0.isHidden }
+        let rowY = messageLabel.frame.maxY + 12
+        let rowW = card.bounds.width - pad * 2
+        let bw = (rowW - CGFloat(buttons.count - 1) * 10) / CGFloat(max(buttons.count, 1))
+        for (i, b) in buttons.enumerated() {
+            b.frame = CGRect(x: pad + CGFloat(i) * (bw + 10), y: rowY, width: bw, height: Self.buttonHeight)
         }
     }
 
