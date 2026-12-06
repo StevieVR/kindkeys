@@ -77,7 +77,7 @@ finish() {
 if ! node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a==22&&b>=18)?0:1)' 2>/dev/null; then
   note "!! Node 22.18 or later is needed for the ReThink server (found $(node --version 2>/dev/null || echo none))"
 fi
-nohup node server/src/node.ts --host 127.0.0.1 --port 8787 --db "$RESULTS/test.db" > "$OUT/server.log" 2>&1 &
+nohup node server/src/node.ts --host 127.0.0.1 --port 8787 --db "$RESULTS/test.db" --log > "$OUT/server.log" 2>&1 &
 for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/healthz > /dev/null && break; sleep 1; done
 api() { curl -sf -X "$1" -H "Content-Type: application/json" ${PARENT_TOKEN:+-H "Authorization: Bearer $PARENT_TOKEN"}   ${3:+-d "$3"} "http://127.0.0.1:8787$2"; }
 field() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval('d$1'))"; }
@@ -230,7 +230,9 @@ run_tests() {
     { echo '```'; grep -E "error:|XCTAssert|Couldn't find|Test Case.*failed|stopped after" "$OUT/$name.log" | head -15; echo '```'; } >> "$SUMMARY"
     # Where it got to, in this run's log too (the service's log may be all there is to look at).
     echo "---- last steps of $name:"
-    grep -E "^ *t = |error:|XCTAssert|Couldn't find|stopped after|KeyTapper" "$OUT/$name.log" | tail -60 | cut -c1-200
+    grep -E "^ *t = |error:|XCTAssert|Couldn't find|stopped after|KeyTapper|^On screen:" "$OUT/$name.log" | tail -60 | cut -c1-300
+    echo "---- last requests the test server got:"
+    tail -15 "$OUT/server.log" | cut -c1-200
     echo "----"
     failed=1
   fi
@@ -247,7 +249,8 @@ fi
 
 if [ "$FLOW" = true ]; then
   # Linking, typing a hurtful message in ReThink and in Messages, the warning, the parent being told.
-  export TEST_RUNNER_RETHINK_SERVER=http://127.0.0.1:8787
+  # localhost, not 127.0.0.1: the app only allows plain http to local names (NSAllowsLocalNetworking).
+  export TEST_RUNNER_RETHINK_SERVER=http://localhost:8787
   export TEST_RUNNER_RETHINK_CODE="$LINK_CODE"
   export TEST_RUNNER_RETHINK_PARENT_TOKEN="$PARENT_TOKEN"
   export TEST_RUNNER_RETHINK_LINK_ID="$LINK_ID"
@@ -302,7 +305,7 @@ if [ "$TRY" = true ]; then
   for viewer in "$dev/Applications/Simulator.app" "$dev/../Applications/DeviceHub.app"; do
     [ -d "$viewer" ] && { open "$viewer" --args -CurrentDeviceUDID "$UDID"; break; }
   done
-  open "http://127.0.0.1:8787/"
+  open "http://localhost:8787/"
   sleep 5
   xcrun simctl launch "$UDID" com.kindkeys.app > /dev/null
   note "ready to try by hand ($(minutes) min)"
@@ -313,7 +316,7 @@ ReThink is ready to try. Under "Explore build machine via SSH or VNC client" abo
   powershell -ExecutionPolicy Bypass -File ios\ci\mac-screen.ps1 -Access "<the SSH line>"
 sign in to RealVNC Connect if asked, and log in to the Mac with the VNC password from the same place.
 - On the Mac's screen: the iPhone simulator with ReThink open, and the parent website in Safari.
-- In ReThink, tap Server Settings and enter 127.0.0.1:8787. Then either create a parent account, or set
+- In ReThink, tap Server Settings and enter localhost:8787. Then either create a parent account, or set
   up a child's iPhone with the code the parent website shows (create an account there first).
 - Type by clicking ReThink's keys: typing on your own keyboard goes around ReThink.
 - This uses free Mac minutes until you press Cancel build (it stops by itself after $TRY_MINUTES minutes).

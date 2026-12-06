@@ -2,6 +2,7 @@
 //   node src/node.ts                       only this computer can reach it (http://127.0.0.1:8787)
 //   node src/node.ts --host 0.0.0.0        phones on the same Wi-Fi can too
 //   node src/node.ts --port 9000 --db data/test.db   (--db :memory: keeps nothing)
+//   node src/node.ts --log                 prints each request's method, path and status (never its query or body)
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
@@ -19,6 +20,7 @@ const arg = (name: string, d: string) => {
 const host = arg("host", "127.0.0.1");
 const port = Number(arg("port", process.env.PORT ?? "8787"));
 const dbPath = arg("db", join(root, "data", "rethink.db"));
+const logRequests = process.argv.includes("--log");
 
 if (dbPath !== ":memory:") mkdirSync(dirname(resolve(dbPath)), { recursive: true });
 const sqlite = new DatabaseSync(dbPath);
@@ -54,6 +56,7 @@ const server = createServer(async (req, res) => {
     });
     const out = await handle(request, { db, ip: req.socket.remoteAddress ?? "unknown" });
     if (out) {
+      if (logRequests) console.log(`${new Date().toISOString()} ${method} ${new URL(request.url).pathname} ${out.status}`);
       res.writeHead(out.status, Object.fromEntries(out.headers));
       res.end(Buffer.from(await out.arrayBuffer()));
       return;

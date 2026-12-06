@@ -194,7 +194,9 @@ final class ReThinkFlowTests: XCTestCase {
             attachment.name = "UI tree: \(what)"
             attachment.lifetime = .keepAlways
             add(attachment)
-            XCTFail("Couldn't find \(what)")
+            let words = host.visibleText
+            print("On screen: \(words)")
+            XCTFail("Couldn't find \(what). On screen: \(words)")
         }
         return element
     }

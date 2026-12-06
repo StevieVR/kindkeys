@@ -1,6 +1,11 @@
 import XCTest
 
 extension XCUIApplication {
+    /// The words on the screen, for failure messages: what the app said instead of what the test expected.
+    var visibleText: String {
+        staticTexts.allElementsBoundByIndex.prefix(40).map(\.label).filter { !$0.isEmpty }.joined(separator: " | ")
+    }
+
     /// One of the ReThink keyboard's keys or views, by accessibility identifier ("rethink.key.q" …).
     func rethink(_ id: String) -> XCUIElement {
         descendants(matching: .any)[id]

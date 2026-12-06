@@ -38,7 +38,7 @@ final class ReThinkParentTests: XCTestCase {
         tap("account.submit", "the Create Account button")
 
         // The recovery key, once.
-        XCTAssertTrue(app.staticTexts["recovery.key"].waitForExistence(timeout: 20), "No recovery key shown")
+        expect(app.staticTexts["recovery.key"], "the recovery key", timeout: 20)
         shot("parent-recovery-key")
         let saved = app.switches["recovery.saved"]
         if saved.value as? String != "1" { saved.switches.firstMatch.exists ? saved.switches.firstMatch.tap() : saved.tap() }
@@ -52,7 +52,7 @@ final class ReThinkParentTests: XCTestCase {
         type("child.name", "Alex")
         shot("parent-add-child")
         tap("child.add", "the Add button")
-        XCTAssertTrue(app.staticTexts["link.code"].waitForExistence(timeout: 20), "No link code shown")
+        expect(app.staticTexts["link.code"], "the link code", timeout: 20)
         sleep(1)
         shot("parent-link-code")
         app.navigationBars.buttons["Done"].firstMatch.tap()
@@ -91,13 +91,19 @@ final class ReThinkParentTests: XCTestCase {
 
     private func tap(_ id: String, _ what: String) {
         let e = app.descendants(matching: .any)[id].firstMatch
-        if !e.waitForExistence(timeout: 15) {
-            shot("missing")
-            print("==== UI tree while looking for \(what) ====\n\(app.debugDescription)\n==== end of UI tree ====")
-            XCTFail("Couldn't find \(what)")
-        }
+        expect(e, what)
         if !e.isHittable { app.swipeUp() }
         e.tap()
+    }
+
+    /// Waits for an element; if it never comes, says what was on the screen instead (an error message, say).
+    private func expect(_ e: XCUIElement, _ what: String, timeout: TimeInterval = 15) {
+        if e.waitForExistence(timeout: timeout) { return }
+        shot("missing")
+        let words = app.visibleText
+        print("On screen: \(words)")
+        print("==== UI tree while looking for \(what) ====\n\(app.debugDescription)\n==== end of UI tree ====")
+        XCTFail("Couldn't find \(what). On screen: \(words)")
     }
 
     private func type(_ id: String, _ text: String) {
