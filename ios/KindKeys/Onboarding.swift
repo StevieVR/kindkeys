@@ -149,6 +149,12 @@ struct AccountFormView: View {
     @FocusState private var focus: Field?
     enum Field { case name, email, password }
 
+    /// UI tests turn off password AutoFill: its "Strong Password" offer swallows what the test types.
+    private var passwordType: UITextContentType? {
+        if ProcessInfo.processInfo.arguments.contains("-resetForTests") { return .oneTimeCode }
+        return mode == .signUp ? .newPassword : .password
+    }
+
     private var ready: Bool {
         email.contains("@") && password.count >= 8 && (mode == .signIn || !name.trimmingCharacters(in: .whitespaces).isEmpty)
     }
@@ -178,7 +184,7 @@ struct AccountFormView: View {
                     .onSubmit { focus = .password }
                     .accessibilityIdentifier("account.email")
                 SecureField(mode == .signUp ? "Password (8 or more characters)" : "Password", text: $password)
-                    .textContentType(mode == .signUp ? .newPassword : .password)
+                    .textContentType(passwordType)
                     .focused($focus, equals: .password)
                     .submitLabel(.go)
                     .onSubmit { if ready { Task { await submit() } } }

@@ -34,6 +34,11 @@ final class ReThinkParentTests: XCTestCase {
         XCTAssertTrue(password.waitForExistence(timeout: 10))
         password.tap()
         password.typeText("correct horse battery")
+        // A secure field shows one dot per character; type again if the first go didn't land.
+        if (password.value as? String ?? "").filter({ $0 == "•" }).count < 8 {
+            password.tap()
+            password.typeText("correct horse battery")
+        }
         shot("parent-create-account")
         tap("account.submit", "the Create Account button")
 

@@ -83,9 +83,12 @@ api() { curl -sf -X "$1" -H "Content-Type: application/json" ${PARENT_TOKEN:+-H 
 field() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval('d$1'))"; }
 export PARENT_TOKEN=$(api POST /v1/auth/signup '{"name":"Test Parent","email":"parent@example.com","password":"test password 1"}' | field '["token"]')
 CHILD_ID=$(api POST /v1/children '{"name":"Alex","birthYear":2014}' | field '["child"]["id"]')
-link=$(api POST "/v1/children/$CHILD_ID/links")
-LINK_ID=$(echo "$link" | field '["id"]')
-LINK_CODE=$(echo "$link" | field '["code"]')
+# A link code lasts 10 minutes, so it's made just before the test that types it (new_link).
+new_link() {
+  link=$(api POST "/v1/children/$CHILD_ID/links")
+  LINK_ID=$(echo "$link" | field '["id"]')
+  LINK_CODE=$(echo "$link" | field '["code"]')
+}
 [ -n "${GITHUB_ACTIONS:-}" ] && echo "::add-mask::$PARENT_TOKEN"
 
 # The newest Xcode (GitHub's images keep several side by side; other services set one up already).
@@ -251,11 +254,12 @@ if [ "$FLOW" = true ]; then
   # Linking, typing a hurtful message in ReThink and in Messages, the warning, the parent being told.
   # localhost, not 127.0.0.1: the app only allows plain http to local names (NSAllowsLocalNetworking).
   export TEST_RUNNER_RETHINK_SERVER=http://localhost:8787
-  export TEST_RUNNER_RETHINK_CODE="$LINK_CODE"
   export TEST_RUNNER_RETHINK_PARENT_TOKEN="$PARENT_TOKEN"
-  export TEST_RUNNER_RETHINK_LINK_ID="$LINK_ID"
   # The parent's screens first (their own account), then the child's iPhone.
   run_tests parent 8 KindKeysUITests/ReThinkParentTests || true
+  new_link
+  export TEST_RUNNER_RETHINK_CODE="$LINK_CODE"
+  export TEST_RUNNER_RETHINK_LINK_ID="$LINK_ID"
   xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone.mp4" > /dev/null 2>&1 &
   rec=$!
   sleep 2

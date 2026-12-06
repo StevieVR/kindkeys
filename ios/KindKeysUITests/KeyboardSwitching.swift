@@ -2,8 +2,16 @@ import XCTest
 
 extension XCUIApplication {
     /// The words on the screen, for failure messages: what the app said instead of what the test expected.
+    /// The words on screen, read in one go (reading element by element fails if the screen changes meanwhile).
     var visibleText: String {
-        staticTexts.allElementsBoundByIndex.prefix(40).map(\.label).filter { !$0.isEmpty }.joined(separator: " | ")
+        guard let snap = try? snapshot() else { return "(couldn't read the screen)" }
+        var out: [String] = []
+        func walk(_ s: XCUIElementSnapshot) {
+            if s.elementType == .staticText, !s.label.isEmpty { out.append(s.label) }
+            s.children.forEach(walk)
+        }
+        walk(snap)
+        return out.prefix(40).joined(separator: " | ")
     }
 
     /// One of the ReThink keyboard's keys or views, by accessibility identifier ("rethink.key.q" …).
