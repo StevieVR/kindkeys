@@ -1,0 +1,121 @@
+/* ReThink's parent website, in the style of Apple's own apps (inset grouped lists, large titles,
+   glass bars), light and dark. */
+:root {
+  --bg: #f2f2f7; --cell: #fff; --cell2: #e5e5ea; --label: #000; --label2: rgba(60, 60, 67, .6);
+  --label3: rgba(60, 60, 67, .3); --sep: rgba(60, 60, 67, .29); --tint: #2f6f5e; --red: #ff3b30;
+  --orange: #ff9500; --green: #34c759; --blue: #007aff; --fill: rgba(120, 120, 128, .16);
+  --glass: rgba(255, 255, 255, .72); --shadow: 0 8px 30px rgba(0, 0, 0, .08);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000; --cell: #1c1c1e; --cell2: #2c2c2e; --label: #fff; --label2: rgba(235, 235, 245, .6);
+    --label3: rgba(235, 235, 245, .3); --sep: rgba(84, 84, 88, .6); --tint: #4fb394; --red: #ff453a;
+    --orange: #ff9f0a; --green: #30d158; --blue: #0a84ff; --fill: rgba(120, 120, 128, .32);
+    --glass: rgba(30, 30, 30, .7); --shadow: 0 8px 30px rgba(0, 0, 0, .5);
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--label); font-size: 17px; line-height: 1.3; }
+main { max-width: 720px; margin: 0 auto; padding: 0 16px 120px; }
+button, input, select { font: inherit; color: inherit; }
+a { color: var(--tint); }
+
+/* Navigation bar: glass, sticky, with a back button. */
+.nav { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; min-height: 52px;
+  margin: 0 -16px; padding: 8px 16px; backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+  background: var(--glass); }
+.nav .back { background: none; border: 0; color: var(--tint); font-size: 17px; padding: 6px 0; cursor: pointer; }
+.nav .back::before { content: "‹"; font-size: 28px; line-height: 0; margin-right: 4px; position: relative; top: 2px; }
+.nav .spacer { flex: 1; }
+.nav .action { background: none; border: 0; color: var(--tint); font-weight: 600; cursor: pointer; }
+.top { padding-top: max(28px, env(safe-area-inset-top)); }
+h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px 4px 14px; }
+.subtitle { color: var(--label2); margin: -10px 4px 18px; }
+
+/* Inset grouped lists. */
+.section { margin: 0 0 30px; }
+.section > .header { color: var(--label2); font-size: 13px; text-transform: uppercase; letter-spacing: -.08px; margin: 0 16px 7px; }
+.section > .footer { color: var(--label2); font-size: 13px; margin: 7px 16px 0; }
+.list { background: var(--cell); border-radius: 12px; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 10px 16px; position: relative; }
+.row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--sep); }
+.row + .row.icon::before { left: 57px; }
+.row .grow { flex: 1; min-width: 0; }
+.row .value { color: var(--label2); text-align: right; }
+.row .sub { color: var(--label2); font-size: 15px; margin-top: 2px; }
+.row.link { cursor: pointer; }
+.row.link::after { content: "›"; color: var(--label3); font-size: 24px; line-height: 0; margin-left: 2px; }
+.row.link:active { background: var(--cell2); }
+.row.button { color: var(--tint); cursor: pointer; justify-content: flex-start; }
+.row.button.destructive { color: var(--red); }
+.row.center { justify-content: center; text-align: center; }
+.row input[type=text], .row input[type=email], .row input[type=password], .row input[type=number] {
+  flex: 1; border: 0; background: none; outline: none; padding: 2px 0; min-width: 0; }
+.row select { border: 0; background: none; color: var(--label2); text-align: right; outline: none; }
+.icon-box { width: 29px; height: 29px; border-radius: 7px; display: grid; place-items: center; color: #fff; font-size: 15px; flex: none; }
+
+/* iOS switches. */
+.switch { appearance: none; -webkit-appearance: none; width: 51px; height: 31px; border-radius: 16px; background: var(--fill);
+  position: relative; cursor: pointer; transition: background .2s; flex: none; margin: 0; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, .15), 0 1px 1px rgba(0, 0, 0, .16); transition: transform .2s; }
+.switch:checked { background: var(--green); }
+.switch:checked::after { transform: translateX(20px); }
+
+/* Buttons: capsules like iOS 26's glass buttons. */
+.btn { display: block; width: 100%; border: 0; border-radius: 999px; padding: 14px 20px; font-weight: 600; cursor: pointer;
+  background: var(--tint); color: #fff; box-shadow: var(--shadow); }
+.btn.secondary { background: var(--glass); color: var(--label); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  border: .5px solid var(--sep); box-shadow: none; }
+.btn.small { display: inline-block; width: auto; padding: 7px 16px; font-size: 15px; box-shadow: none; }
+.btn.danger { background: var(--red); }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn + .btn { margin-top: 12px; }
+.buttons { display: flex; gap: 10px; }
+.buttons .btn { margin: 0; }
+
+/* Avatars and the big header of a child's page. */
+.avatar { border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 600; flex: none; }
+.hero { text-align: center; margin: 4px 0 26px; }
+.hero .avatar { margin: 0 auto 8px; }
+.hero h2 { margin: 0; font-size: 22px; }
+.hero p { margin: 4px 0 0; color: var(--label2); }
+
+/* Screen time. */
+.big { font-size: 34px; font-weight: 600; letter-spacing: .3px; }
+.bars { display: flex; align-items: flex-end; gap: 8px; height: 110px; margin: 12px 0 4px; }
+.bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
+.bars span.bar { width: 100%; border-radius: 4px; background: var(--tint); opacity: .35; min-height: 2px; }
+.bars span.bar.today { opacity: 1; }
+.bars small { color: var(--label2); font-size: 11px; }
+
+/* Days of the week. */
+.days { display: flex; gap: 6px; flex-wrap: wrap; }
+.days button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--fill); cursor: pointer; font-weight: 600; font-size: 14px; }
+.days button.on { background: var(--tint); color: #fff; }
+
+/* Linking a phone. */
+.code { font-size: 44px; font-weight: 600; letter-spacing: 6px; font-variant-numeric: tabular-nums; text-align: center; padding: 18px 0 6px; }
+.badge { background: var(--red); color: #fff; border-radius: 999px; font-size: 13px; font-weight: 600; padding: 1px 8px; }
+.error { color: var(--red); font-size: 15px; margin: 8px 4px; }
+.notice { color: var(--label2); font-size: 15px; }
+.key { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 22px; font-weight: 600; text-align: center; padding: 18px; user-select: all; }
+
+/* The tab bar: a floating glass capsule, like iOS 26. */
+.tabs { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; gap: 4px;
+  padding: 5px; border-radius: 999px; background: var(--glass); backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px); box-shadow: var(--shadow); border: .5px solid var(--sep); z-index: 10; }
+.tabs button { border: 0; background: none; border-radius: 999px; padding: 8px 20px; font-size: 13px; font-weight: 600; cursor: pointer;
+  color: var(--label); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.tabs button .glyph { font-size: 20px; line-height: 1; }
+.tabs button.on { background: var(--fill); color: var(--tint); }
+
+dialog { border: 0; border-radius: 22px; padding: 0; background: var(--bg); color: var(--label); width: min(440px, 92vw); box-shadow: var(--shadow); }
+dialog::backdrop { background: rgba(0, 0, 0, .35); }
+dialog .inner { padding: 20px 16px; }
+.center-page { max-width: 420px; margin: 9vh auto 0; }
+.logo { width: 72px; height: 72px; border-radius: 18px; background: linear-gradient(#3b8a74, #2f6f5e); display: grid; place-items: center;
+  color: #fff; font-size: 36px; margin: 0 auto 14px; box-shadow: var(--shadow); }

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node src/node.ts",
     "test": "node --test test/api.test.ts",
+    "demo": "node scripts/demo.ts",
     "db:create": "npx wrangler d1 create rethink",
     "db:migrate": "npx wrangler d1 migrations apply rethink --remote",
     "deploy": "npx wrangler deploy"
