@@ -2,9 +2,9 @@ package com.kindkeys.app.guard
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
@@ -16,10 +16,16 @@ import android.widget.TextView
 import com.kindkeys.app.R
 import com.kindkeys.app.ml.Level
 import com.kindkeys.app.ml.Verdict
+import com.kindkeys.app.ui.Fonts
+import com.kindkeys.app.ui.Glyph
+import com.kindkeys.app.ui.col
+import com.kindkeys.app.ui.dp
+import com.kindkeys.app.ui.dpf
 
 /**
- * The warning card shown above the text box (over the app, not inside the keyboard), plus an
- * invisible "shield" over the app's Send button that turns a tap on Send into "Are you sure?".
+ * The warning shown above the text box, styled like the iPhone's: a frosted glass card with an outline
+ * symbol and iOS capsule buttons. Plus an invisible "shield" over the app's Send button that turns a
+ * tap on Send into "Are you sure?".
  */
 class WarningOverlay(private val service: AccessibilityService, private val listener: Listener) {
     interface Listener {
@@ -35,14 +41,15 @@ class WarningOverlay(private val service: AccessibilityService, private val list
     private var confirming = false
     private var lastKey = ""
 
-    fun show(verdict: Verdict, fieldBounds: Rect, sendBounds: Rect?, parentWillKnow: Boolean, minimized: Boolean) {
+    /** [keyboardTop]: where the on-screen keyboard starts, if it's open; the card never covers its keys. */
+    fun show(verdict: Verdict, fieldBounds: Rect, sendBounds: Rect?, parentWillKnow: Boolean, minimized: Boolean, keyboardTop: Int? = null) {
         val key = "${verdict.level}|$parentWillKnow|$minimized|$confirming"
         if (card == null || key != lastKey) {
             removeCard()
             if (!minimized || confirming) addCard(verdict, parentWillKnow)
             lastKey = key
         }
-        card?.let { positionCard(it, fieldBounds) }
+        card?.let { positionCard(it, fieldBounds, keyboardTop) }
         updateShield(sendBounds, verdict)
     }
 
@@ -53,80 +60,97 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         lastKey = ""
     }
 
-    // ---- card -------------------------------------------------------------------------------
+    // ---- the card ---------------------------------------------------------------------------------
 
     private fun addCard(v: Verdict, parentWillKnow: Boolean) {
         val wellbeing = v.level == Level.WELLBEING
-        val bg = ctx.getColor(if (wellbeing) R.color.well_bg else R.color.warn_bg)
-        val ink = ctx.getColor(if (wellbeing) R.color.well_ink else R.color.warn_ink)
-
-        val box = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(10))
-            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(bg) }
-            elevation = dp(6).toFloat()
-        }
         val (title, body) = when {
             confirming -> "Are you sure you want to send this?" to
                 "It may be hurtful to the person who reads it." + if (parentWillKnow) " If you send it, your parent will be notified." else ""
-            wellbeing -> "💙  Are you okay?" to
+            wellbeing -> "Are you okay?" to
                 "It sounds like things might be really hard right now. You're not alone. Talk to someone you trust, " +
                 "or call or text 988 (US) any time." + if (parentWillKnow) " If you send this, your parent will be told so they can check in on you." else ""
-            else -> "⚠️  This message may be inappropriate or hurtful" to
+            else -> "This message may be inappropriate or hurtful" to
                 "Are you sure you want to send it?" + if (parentWillKnow) " If you send it, your parent will be notified." else ""
         }
-        box.addView(TextView(ctx).apply {
-            text = title
-            setTextColor(ink)
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-        })
-        box.addView(TextView(ctx).apply {
-            text = body
-            setTextColor(ink)
-            textSize = 13f
-            setPadding(0, dp(4), 0, dp(6))
-        })
-        val actions = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
-        if (confirming) {
-            actions.addView(action("Keep editing", ink, filled = false) { confirming = false; lastKey = ""; listener.onDismiss() })
-            actions.addView(action("Send anyway", ink, filled = true) { confirming = false; listener.onSendAnyway() })
-        } else {
-            actions.addView(action("Hide", ink, filled = false) { listener.onDismiss() })
-            actions.addView(action("Delete message", ink, filled = true) { listener.onDeleteMessage() })
+
+        // Glass, like iOS 26's: a soft light-to-darker sheen with a bright edge and a shadow. Solid rather
+        // than see-through, because an overlay window that lets the app show through is hard to read.
+        val glass = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ctx.dp(14), ctx.dp(14), ctx.dp(14), ctx.dp(14))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(ctx.col(R.color.warning_sheen), ctx.col(R.color.warning_glass))).apply {
+                cornerRadius = ctx.dpf(24f)
+                setStroke(ctx.dp(1), ctx.col(R.color.glass_edge))
+            }
+            elevation = ctx.dpf(12f)
         }
-        box.addView(actions)
+
+        val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        val symbol = if (wellbeing) "heart" else "exclamationmark.triangle"
+        val symbolColor = ctx.col(if (wellbeing) R.color.blue else R.color.orange)
+        top.addView(android.widget.ImageView(ctx).apply { setImageDrawable(Glyph(symbol, symbolColor, 1.8f)) },
+            LinearLayout.LayoutParams(ctx.dp(24), ctx.dp(24)).apply { marginEnd = ctx.dp(10); topMargin = ctx.dp(1) })
+        val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(ctx).apply {
+            text = title; textSize = 15f; typeface = Fonts.semibold; setTextColor(ctx.col(R.color.ink))
+            contentDescription = title
+            tag = "rethink.banner.title"
+        })
+        texts.addView(TextView(ctx).apply {
+            text = body; textSize = 13.5f; setTextColor(ctx.col(R.color.muted)); setPadding(0, ctx.dp(3), 0, 0); setLineSpacing(0f, 1.08f)
+        })
+        top.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        glass.addView(top)
+
+        val actions = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        if (confirming) {
+            actions.addView(button("Keep Editing", prominent = false) { confirming = false; lastKey = ""; listener.onDismiss() })
+            actions.addView(button("Send Anyway", prominent = true) { confirming = false; listener.onSendAnyway() })
+        } else {
+            actions.addView(button("Hide", prominent = false) { listener.onDismiss() })
+            actions.addView(button("Delete", prominent = true) { listener.onDeleteMessage() })
+        }
+        glass.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(12) })
 
         val frame = FrameLayout(ctx).apply {
-            setPadding(dp(10), 0, dp(10), 0)
-            addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            setPadding(ctx.dp(8), ctx.dp(4), ctx.dp(8), ctx.dp(8))
+            clipToPadding = false
+            addView(glass, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         wm.addView(frame, params(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0))
         card = frame
     }
 
-    private fun action(label: String, ink: Int, filled: Boolean, onClick: () -> Unit) = TextView(ctx).apply {
+    /** iOS capsule buttons of equal width: a grey glass one, and a red one for Delete / Send Anyway. */
+    private fun button(label: String, prominent: Boolean, onClick: () -> Unit) = TextView(ctx).apply {
         text = label
-        textSize = 14f
-        typeface = Typeface.DEFAULT_BOLD
-        setPadding(dp(14), dp(8), dp(14), dp(8))
-        setTextColor(if (filled) ctx.getColor(R.color.card) else ink)
+        textSize = 15f
+        typeface = Fonts.semibold
+        gravity = Gravity.CENTER
+        setTextColor(if (prominent) Color.WHITE else ctx.col(R.color.ink))
         background = GradientDrawable().apply {
-            cornerRadius = dp(999).toFloat()
-            if (filled) setColor(ink) else setStroke(dp(1), ink)
+            cornerRadius = ctx.dpf(999f)
+            setColor(if (prominent) ctx.col(R.color.danger) else ctx.col(R.color.warning_button))
         }
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { marginStart = dp(8) }
+        contentDescription = label
+        layoutParams = LinearLayout.LayoutParams(0, ctx.dp(36), 1f).apply { marginStart = ctx.dp(4); marginEnd = ctx.dp(4) }
+        isClickable = true
+        defaultFocusHighlightEnabled = false // no grey box behind the capsule when it has keyboard focus
         setOnClickListener { onClick() }
     }
 
-    private fun positionCard(v: View, field: Rect) {
+    private fun positionCard(v: View, field: Rect, keyboardTop: Int?) {
         val screenW = ctx.resources.displayMetrics.widthPixels
         v.measure(View.MeasureSpec.makeMeasureSpec(screenW, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         val h = v.measuredHeight
-        var y = field.top - h - dp(8)
-        if (y < statusBarHeight()) y = field.bottom + dp(8) // text box is near the top: show it underneath
+        var y = field.top - h
+        if (y < statusBarHeight()) y = field.bottom + ctx.dp(4) // the text box is near the top: show it underneath
+        // Never over the keys: if the text box is hidden behind the keyboard, sit on top of the keyboard instead.
+        // (A keyboard window as tall as the screen says nothing about where its keys start, so it's ignored.)
+        val screenH = ctx.resources.displayMetrics.heightPixels
+        if (keyboardTop != null && keyboardTop > screenH / 3 && y + h > keyboardTop) y = maxOf(statusBarHeight(), keyboardTop - h)
         val lp = v.layoutParams as WindowManager.LayoutParams
         if (lp.y != y) {
             lp.y = y
@@ -139,7 +163,7 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         card = null
     }
 
-    // ---- send-button shield -----------------------------------------------------------------------
+    // ---- the Send button shield --------------------------------------------------------------------
 
     private fun updateShield(bounds: Rect?, v: Verdict) {
         if (bounds == null || confirming || !v.showWarning) {
@@ -150,15 +174,15 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         if (existing == null) {
             val view = View(ctx).apply {
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(999).toFloat()
-                    setStroke(dp(2), ctx.getColor(R.color.warn_ink))
-                    setColor(0x22FFB74D)
+                    cornerRadius = ctx.dpf(999f)
+                    setStroke(ctx.dp(2), ctx.col(R.color.orange))
+                    setColor(0x22FF9500)
                 }
                 contentDescription = "Send (ReThink will ask if you're sure)"
                 setOnClickListener {
                     confirming = true
                     lastKey = ""
-                    listener.onDismiss() // re-renders: shows the confirm card
+                    listener.onDismiss() // re-renders: shows "Are you sure?"
                 }
             }
             wm.addView(view, params(bounds.width(), bounds.height(), bounds.left, bounds.top))
@@ -177,8 +201,6 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         shield = null
     }
 
-    // ---- helpers -------------------------------------------------------------------------------
-
     private fun params(w: Int, h: Int, x: Int, y: Int) = WindowManager.LayoutParams(
         w, h,
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -195,8 +217,6 @@ class WarningOverlay(private val service: AccessibilityService, private val list
 
     private fun statusBarHeight(): Int {
         val id = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (id > 0) ctx.resources.getDimensionPixelSize(id) else dp(24)
+        return if (id > 0) ctx.resources.getDimensionPixelSize(id) else ctx.dp(24)
     }
-
-    private fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
 }

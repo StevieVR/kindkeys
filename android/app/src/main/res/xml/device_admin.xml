@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Device admin: lets ReThink lock the screen when a parent locks this phone, and means the app
+     has to be deactivated in Settings before it can be removed (the parent is told when it is). -->
+<device-admin>
+    <uses-policies>
+        <force-lock />
+    </uses-policies>
+</device-admin>

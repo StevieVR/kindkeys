@@ -1,250 +1,608 @@
 package com.kindkeys.app.ui
 
 import android.Manifest
-import android.app.Activity
-import android.app.AlertDialog
+import android.app.admin.DevicePolicyManager
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PersistableBundle
+import android.provider.MediaStore
 import android.provider.Settings
 import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import com.kindkeys.app.R
 import com.kindkeys.app.data.Api
-import com.kindkeys.app.data.DeviceStatus
-import com.kindkeys.app.data.HeartbeatWorker
+import com.kindkeys.app.data.ApiException
+import com.kindkeys.app.data.Notifier
 import com.kindkeys.app.data.Prefs
+import com.kindkeys.app.data.Protections
+import com.kindkeys.app.data.Rules
+import com.kindkeys.app.data.Schedule
+import com.kindkeys.app.data.Sync
+import com.kindkeys.app.data.SyncWorker
+import com.kindkeys.app.data.Usage
+import com.kindkeys.app.guard.AdminReceiver
+import org.json.JSONArray
 import org.json.JSONObject
-import java.time.Instant
-import java.time.temporal.ChronoUnit
-import java.util.UUID
+import java.time.LocalDate
+import java.time.LocalTime
 
-/** First-run setup for both phones, and the home screen on a child's phone. */
-class MainActivity : Activity() {
+/** First run for both phones, linking a child's phone, and the home screen on a child's phone. */
+class MainActivity : IosActivity() {
     private val prefs by lazy { Prefs(this) }
+    private val main = Handler(Looper.getMainLooper())
     private var screen = ""
+    private var pendingLink: Uri? = null
+    private var poll: Runnable? = null
+    private var page: Page? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        takeLink(intent)
         route()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (takeLink(intent) && prefs.role == null) childIntro()
     }
 
     override fun onResume() {
         super.onResume()
-        if (prefs.role == Prefs.ROLE_CHILD) childHome() // refresh the ✓ marks after visiting Settings
+        when (screen) {
+            "setup" -> setup()
+            "home" -> childHome()
+        }
+    }
+
+    override fun onDestroy() {
+        stopPolling()
+        super.onDestroy()
+    }
+
+    /** A rethink://link address from the QR code a parent shows, opened by the Camera app. */
+    private fun takeLink(i: Intent?): Boolean {
+        val uri = i?.data ?: return false
+        if (uri.scheme != "rethink" || uri.host != "link") return false
+        pendingLink = uri
+        return true
     }
 
     private fun route() {
-        when (prefs.role) {
-            Prefs.ROLE_PARENT -> {
+        when {
+            prefs.role == Prefs.ROLE_PARENT && prefs.parentToken != null -> {
                 startActivity(Intent(this, ParentActivity::class.java))
                 finish()
             }
-            Prefs.ROLE_CHILD -> childHome()
+            prefs.isLinkedChild -> if (prefs.setupDone) childHome() else setup()
+            pendingLink != null -> childIntro()
             else -> welcome()
         }
     }
 
-    // ---- first run -------------------------------------------------------------------------------
+    // ---- welcome -------------------------------------------------------------------------------------
 
     private fun welcome() {
         screen = "welcome"
-        val p = Page(this)
-        p.title("ReThink")
-        p.body("Helps kids think twice before sending something hurtful, and lets a parent know if they send it anyway. Works with the phone's own keyboard.")
-        p.heading("Server address")
-        val server = p.input("http://192.168.1.20:8787", prefs.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        p.muted("Shown in the window where the ReThink server is running on your computer.")
-        val err = p.error()
-        p.text("", bottom = 4)
-        p.button("This is my child's phone", primary = true) { if (saveServer(server.text.toString(), err)) childLink() }
-        p.button("I'm the parent") { if (saveServer(server.text.toString(), err)) parentLink() }
+        stopPolling()
+        val p = Page(this, null, large = false)
+        p.space(28)
+        p.add(ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }.also { it.layoutParams = LinearLayout.LayoutParams(dp(96), dp(96)) }, bottom = 14, width = dp(96), gravity = Gravity.CENTER_HORIZONTAL)
+        p.text("ReThink", 34f, weight = 700, center = true, bottom = 4)
+        p.subtitle("Kinder messages, and a family that's looking out for each other.", center = true)
+        feature(p, "exclamationmark.triangle", R.color.orange, "Think Before Sending", "A gentle warning when a message might hurt someone.")
+        feature(p, "hourglass", R.color.indigo, "Healthy Screen Time", "Daily limits, downtime and app limits your family agrees on.")
+        feature(p, "person.2", R.color.accent, "Parents Stay in the Loop", "Alerts, requests and location, all in one place.")
+        p.space(20)
+        p.button("I'm a Parent") { parentStart() }.contentDescription = "I'm a Parent"
+        p.button("Set Up My Child's Phone", prominent = false) { childIntro() }
+        p.add(TextView(this).apply {
+            text = "Server Settings"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(10)); setOnClickListener { serverSettings { welcome() } }
+        })
     }
 
-    private fun saveServer(input: String, err: TextView): Boolean {
-        val url = Api.normalizeUrl(input)
-        if (url.isEmpty()) {
-            err.showError("Enter the server address first.")
-            return false
-        }
-        prefs.serverUrl = url
-        return true
+    private fun feature(p: Page, symbol: String, color: Int, title: String, body: String) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), 0, dp(8), 0) }
+        row.addView(glyphView(symbol, col(color), 34, 1.6f).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(16) })
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(this).apply { text = title; textSize = 16f; typeface = Fonts.semibold; setTextColor(col(R.color.ink)) })
+        texts.addView(TextView(this).apply { text = body; textSize = 15f; setTextColor(col(R.color.muted)) })
+        row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        p.add(row, bottom = 18)
     }
 
-    private fun childLink() {
-        screen = "childLink"
-        val p = Page(this)
-        p.title("Link this phone")
-        p.card {
-            p.text("What ReThink does on this phone", 16f, bold = true, parent = this)
-            listOf(
-                "Checks messages as they're typed, here on the phone. It keeps the phone's normal keyboard. Nothing leaves the phone while typing.",
-                "Shows a warning when a message looks hurtful, and asks “Are you sure?” when Send is tapped.",
-                "If a flagged message is sent anyway, your parent sees the message, which app it was sent in, and the chat name.",
-                "Never reads password fields. A notification shows whenever ReThink is on.",
-            ).forEach { p.text("•  $it", 15f, parent = this, bottom = 6) }
+    private fun serverSettings(back: () -> Unit) {
+        screen = "server"
+        lateinit var field: EditText
+        lateinit var result: TextView
+        val save: () -> Unit = {
+            val url = Api.normalizeUrl(field.text.toString())
+            if (url.isEmpty()) result.apply { text = "Enter your server's address."; setTextColor(col(R.color.danger)) }
+            else { prefs.serverUrl = url; back() }
         }
-        p.heading("Pairing code from your parent")
-        val code = p.input("6-digit code", type = InputType.TYPE_CLASS_NUMBER)
-        p.heading("Name for this phone")
-        val name = p.input("e.g. Sam's phone", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
-        val err = p.error()
-        p.button("Link to parent", primary = true) { btn ->
-            btn.isEnabled = false
-            btn.alpha = 0.6f
-            val n = name.text.toString().trim().ifEmpty { "${Build.MODEL}" }
-            bg({ Api(prefs.serverUrl).pair(code.text.toString().trim(), n) }) { r ->
-                btn.isEnabled = true
-                btn.alpha = 1f
+        val p = Page(this, "Server", back = back, action = "Save" to save)
+        p.subtitle("ReThink uses your family's own server. Every phone and the website must use the same one.")
+        p.section("Address", "For a server on your computer, use the address it prints, like http://192.168.1.20:8787.") {
+            field = field("https://rethink.example.workers.dev", prefs.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, icon("server", R.color.gray))
+        }
+        result = p.text("", 15f, R.color.muted, bottom = 16).apply { setPadding(dp(16), 0, dp(16), 0) }
+        p.button("Test Connection", prominent = false) { b ->
+            b.enabled(false)
+            val url = field.text.toString()
+            bg({ Api(url).get("/healthz") }) { r ->
+                b.enabled(true)
                 r.onSuccess { j ->
-                    prefs.deviceToken = j.getString("device_token")
-                    prefs.deviceName = n
-                    prefs.role = Prefs.ROLE_CHILD
-                    HeartbeatWorker.schedule(this)
-                    HeartbeatWorker.now(this)
-                    childHome()
-                }.onFailure { err.showError(friendly(it, prefs.serverUrl)) }
+                    result.text = "Connected to ReThink ${j.optString("version")}."
+                    result.setTextColor(col(R.color.green))
+                }.onFailure {
+                    result.text = friendly(it)
+                    result.setTextColor(col(R.color.danger))
+                }
             }
         }
-        p.link("Back") { welcome() }
+        p.button("Save") { save() }
     }
 
-    private fun parentLink() {
-        screen = "parentLink"
-        val p = Page(this)
-        p.title("Parent setup")
-        p.body("Create a family to get your parent key and a code to link your child's phone.")
+    // ---- parents ---------------------------------------------------------------------------------
+
+    private fun parentStart() {
+        screen = "parent"
+        val p = Page(this, null, back = { welcome() }, large = false)
+        p.hero("person.2", "Set Up as a Parent", "Create an account to link your children's phones, choose their limits and get alerts. Already have one? Sign in.")
+        p.button("Create Account") { accountForm(signUp = true) }
+        p.button("Sign In", prominent = false) { accountForm(signUp = false) }
+    }
+
+    private fun accountForm(signUp: Boolean) {
+        screen = "account"
+        val p = Page(this, if (signUp) "Create Account" else "Sign In", back = { parentStart() })
+        var name: EditText? = null
+        lateinit var email: EditText
+        lateinit var password: EditText
+        p.section(footer = if (signUp) "Use 8 or more characters for your password. Your email is only used to sign in." else null) {
+            if (signUp) name = field("Name", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_VARIATION_PERSON_NAME)
+            email = field("Email", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+            password = field("Password", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        }
         val err = p.error()
-        p.button("Create a new family", primary = true) { btn ->
-            btn.isEnabled = false
-            bg({ Api(prefs.serverUrl).createFamily() }) { r ->
-                btn.isEnabled = true
-                r.onSuccess { j -> showNewKey(j.getString("parent_key")) }
-                    .onFailure { err.showError(friendly(it, prefs.serverUrl)) }
+        p.button(if (signUp) "Create Account" else "Sign In") { b ->
+            if (prefs.serverUrl.isEmpty()) return@button serverSettings { accountForm(signUp) }
+            b.enabled(false)
+            val body = JSONObject().put("email", email.text.toString().trim()).put("password", password.text.toString())
+                .put("deviceName", Build.MODEL)
+            name?.let { body.put("name", it.text.toString().trim()) }
+            bg({ prefs.api.post(if (signUp) "/v1/auth/signup" else "/v1/auth/signin", null, body) }) { r ->
+                b.enabled(true)
+                r.onSuccess { j -> if (signUp) recoveryKey(j.getString("recoveryKey"), j.getString("token")) else becomeParent(j.getString("token")) }
+                    .onFailure { err.text = friendly(it); err.visibility = View.VISIBLE }
             }
         }
-        p.heading("Already have a parent key?")
-        val key = p.input("pk_…", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
-        p.button("Sign in") { btn ->
-            val k = key.text.toString().trim()
-            btn.isEnabled = false
-            bg({ Api(prefs.serverUrl).family(k) }) { r ->
-                btn.isEnabled = true
-                r.onSuccess { becomeParent(k) }.onFailure { err.showError(friendly(it, prefs.serverUrl)) }
+        if (!signUp) p.add(TextView(this).apply {
+            text = "Forgot Password?"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(8)); setOnClickListener { recover() }
+        })
+        if (prefs.serverUrl.isEmpty()) p.add(TextView(this).apply {
+            text = "Choose your family's server first: Server Settings"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
+            setOnClickListener { serverSettings { accountForm(signUp) } }
+        })
+        (name ?: email).requestFocus()
+    }
+
+    private fun recover() {
+        screen = "recover"
+        val p = Page(this, "Reset Password", back = { accountForm(signUp = false) })
+        p.subtitle("Use the recovery key you saved when you made your account.")
+        lateinit var email: EditText
+        lateinit var key: EditText
+        lateinit var password: EditText
+        p.section {
+            email = field("Email", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+            key = field("Recovery key", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+            password = field("New password", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        }
+        val err = p.error()
+        p.button("Reset Password") { b ->
+            b.enabled(false)
+            val body = JSONObject().put("email", email.text.toString().trim()).put("recoveryKey", key.text.toString().trim()).put("newPassword", password.text.toString())
+            bg({ prefs.api.post("/v1/auth/recover", null, body) }) { r ->
+                b.enabled(true)
+                r.onSuccess { j -> recoveryKey(j.getString("recoveryKey"), j.getString("token")) }
+                    .onFailure { err.text = friendly(it); err.visibility = View.VISIBLE }
             }
         }
-        p.link("Back") { welcome() }
     }
 
-    private fun showNewKey(key: String) {
-        AlertDialog.Builder(this)
-            .setTitle("Save your parent key")
-            .setMessage("This key is the only way back into your family's alerts, here or on the web dashboard. Keep it somewhere safe.\n\n$key")
-            .setCancelable(false)
-            .setNeutralButton("Copy") { _, _ ->
-                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("ReThink parent key", key))
-                becomeParent(key)
+    private fun recoveryKey(key: String, token: String) {
+        screen = "recovery"
+        val p = Page(this, null, large = false)
+        p.hero("key", "Save Your Recovery Key", "If you forget your password, this key is the only way back into your account. Keep it somewhere safe, like a password manager.")
+        p.section {
+            view(TextView(this@MainActivity).apply {
+                text = key; textSize = 24f; typeface = android.graphics.Typeface.MONOSPACE; gravity = Gravity.CENTER
+                setTextColor(col(R.color.ink)); setTextIsSelectable(true); setPadding(0, dp(10), 0, dp(10))
+                contentDescription = "Recovery key"
+            })
+            action("Copy") {
+                val clip = ClipData.newPlainText("ReThink recovery key", key)
+                if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
             }
-            .setPositiveButton("I've saved it") { _, _ -> becomeParent(key) }
-            .show()
+        }
+        lateinit var cont: TextView
+        p.section { toggle("I've saved my recovery key", false) { cont.enabled(it) } }
+        cont = p.button("Continue") { becomeParent(token) }
+        cont.enabled(false)
     }
 
-    private fun becomeParent(key: String) {
-        prefs.parentKey = key
+    private fun becomeParent(token: String) {
+        prefs.parentToken = token
         prefs.role = Prefs.ROLE_PARENT
-        startActivity(Intent(this, ParentActivity::class.java))
+        startActivity(Intent(this, ParentActivity::class.java).putExtra("welcome", true))
         finish()
     }
 
-    // ---- child's phone home ------------------------------------------------------------------
+    // ---- linking a child's phone ------------------------------------------------------------------------
 
-    private fun childHome() {
-        screen = "child"
-        val p = Page(this)
-        val on = DeviceStatus.guardEnabled(this)
-        val notif = Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        p.title(if (on) "ReThink is on" else "Finish setting up")
-        p.muted("Linked as ${prefs.deviceName}. Alerts go to your parent.")
-
-        step(p, on, "Turn on ReThink protection",
-            "Android calls this an accessibility service. It lets ReThink check what's typed in other apps while the phone keeps its normal keyboard.",
-            if (on) null else "Turn on" to { disclosure() })
-        if (!on && Build.VERSION.SDK_INT >= 33) {
-            p.muted("If ReThink is greyed out in the list: open App info, tap ⋮ in the top corner, choose “Allow restricted settings”, then try again.")
-            p.link("Open App info") {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            }
+    private fun childIntro() {
+        screen = "intro"
+        stopPolling()
+        val p = Page(this, null, back = { pendingLink = null; welcome() }, large = false)
+        p.hero("shield", "Set Up Your Child's Phone", "Do this on your child's phone, together with them.")
+        p.section("What ReThink does on this phone") {
+            row("Warns before hurtful messages are sent", sub = "Messages are checked on this phone, with its normal keyboard.", icon = icon("exclamationmark.triangle", R.color.orange))
+            row("Tells your parent about those messages", sub = "Only if one ReThink warned about is sent anyway, or a message suggests you're struggling.", icon = icon("person", R.color.accent))
+            row("Applies your family's screen time rules", sub = "Like downtime and app limits, if your parent sets them.", icon = icon("hourglass", R.color.indigo))
+            row("Shares location if your parent turns it on", sub = "You'll be asked first, and can always see that it's on.", icon = icon("location", R.color.blue))
+            row("Always shows when it's on", sub = "A notification stays while ReThink is on. It never reads passwords.", icon = icon("bell", R.color.pink))
         }
-        if (Build.VERSION.SDK_INT >= 33) {
-            step(p, notif, "Allow the ReThink notification",
-                "Shows a small notification while protection is on, so it's never hidden.",
-                if (notif) null else "Allow" to { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) })
-        }
-
-        p.heading("Try it")
-        p.input("Type a message to test…", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
-        p.muted("Type “nobody likes you” to see the warning. Messages typed here aren't sent to anyone.")
-
-        p.heading("This phone")
-        p.link("Unlink this phone", danger = true) { confirmUnlink() }
-        HeartbeatWorker.now(this)
-    }
-
-    private fun step(p: Page, done: Boolean, title: String, body: String, action: Pair<String, () -> Unit>?) {
-        p.card {
-            p.text((if (done) "✅  " else "○  ") + title, 17f, bold = true, parent = this, bottom = 4)
-            p.text(body, 14f, R.color.muted, parent = this)
-            action?.let { (label, go) -> p.button(label, primary = true, parent = this) { go() } }
+        p.button("Agree and Continue") {
+            val link = pendingLink
+            if (link != null) {
+                pendingLink = null
+                claimFromLink(link)
+            } else linkChoice()
         }
     }
 
-    /** Google Play requires a clear explanation before sending someone to turn on an accessibility service. */
-    private fun disclosure() {
-        AlertDialog.Builder(this)
-            .setTitle("Turn on ReThink protection?")
-            .setMessage(
-                "ReThink uses Android's accessibility service to:\n\n" +
-                    "• read text typed in apps on this phone, so it can check messages for hurtful content. Checking happens on the phone.\n" +
-                    "• read the chat name at the top of the screen\n" +
-                    "• show warnings over other apps, and ask “Are you sure?” when Send is tapped\n\n" +
-                    "If a message it flags is sent anyway, the message, the app and the chat name are sent to your parent's ReThink server. " +
-                    "Password fields are never read. Nothing else leaves the phone.\n\n" +
-                    "On the next screen, tap “ReThink protection” and turn it on.",
-            )
-            .setPositiveButton("Continue") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            .setNegativeButton("Not now", null)
-            .show()
+    private fun linkChoice() {
+        screen = "link"
+        stopPolling()
+        val p = Page(this, null, back = { childIntro() }, large = false)
+        p.hero("qrcode", "Link to Your Parent", "On your parent's phone or computer, open ReThink, choose your name and tap Add Phone. Then enter the code, or scan the QR code with this phone's Camera app.")
+        p.button("Enter Code") { codeEntry() }
+        p.button("Scan QR Code with Camera", prominent = false) {
+            runCatching { startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }
+                .onFailure { iosAlert("No Camera App", "Enter the code instead.", listOf(AlertButton("OK"))) }
+        }
+        if (prefs.serverUrl.isEmpty()) p.add(TextView(this).apply {
+            text = "Choose your family's server first: Server Settings"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0); setOnClickListener { serverSettings { linkChoice() } }
+        })
     }
 
-    private fun confirmUnlink() {
-        AlertDialog.Builder(this)
-            .setTitle("Unlink this phone?")
-            .setMessage("Your parent will be told this phone was unlinked, and it will stop sending alerts.")
-            .setPositiveButton("Unlink") { _, _ ->
-                val token = prefs.deviceToken
-                val server = prefs.serverUrl
-                val note = JSONObject()
-                    .put("client_id", UUID.randomUUID().toString())
-                    .put("level", "info")
-                    .put("message", "ReThink was unlinked on this phone.")
-                    .put("occurred_at", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString())
-                bg({ if (token != null) Api(server).postAlert(token, note) }) {
-                    prefs.clear()
-                    prefs.serverUrl = server
-                    welcome()
+    private fun codeEntry() {
+        screen = "code"
+        val p = Page(this, "Enter Code", back = { linkChoice() })
+        p.subtitle("Type the 6-digit code shown on your parent's screen.")
+        val err = p.error()
+        lateinit var boxes: CodeBoxes
+        boxes = CodeBoxes(this) { code ->
+            err.visibility = View.GONE
+            claim(JSONObject().put("code", code), prefs.serverUrl) { e -> err.text = e; err.visibility = View.VISIBLE; boxes.clear() }
+        }
+        p.add(boxes, bottom = 20)
+        p.add(TextView(this).apply {
+            text = "Server Settings"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
+            setOnClickListener { serverSettings { codeEntry() } }
+        })
+        boxes.post { boxes.focus() }
+    }
+
+    private fun claimFromLink(link: Uri) {
+        val server = link.getQueryParameter("server")?.let { Api.normalizeUrl(it) } ?: prefs.serverUrl
+        val body = JSONObject().put("secret", link.getQueryParameter("secret") ?: "").put("code", link.getQueryParameter("code") ?: "")
+        val go = { claim(body, server) { e -> iosAlert("Couldn't Link", e, listOf(AlertButton("OK") { linkChoice() })) } }
+        if (prefs.serverUrl.isNotEmpty() && server != prefs.serverUrl) {
+            iosAlert("Use a Different Server?", "This QR code is for the ReThink server at ${Uri.parse(server).host}. Only continue if it came from your parent.",
+                listOf(AlertButton("Cancel", AlertButton.CANCEL) { linkChoice() }, AlertButton("Continue") { go() }))
+        } else go()
+    }
+
+    private fun claim(body: JSONObject, server: String, onError: (String) -> Unit) {
+        if (server.isEmpty()) return onError("Choose your family's server first, under Server Settings.")
+        val name = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
+        body.put("deviceName", name).put("platform", "android").put("model", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}")
+            .put("osVersion", "Android ${Build.VERSION.RELEASE}")
+        bg({ Api(server).post("/v1/link/claim", null, body) }) { r ->
+            r.onSuccess { j ->
+                prefs.serverUrl = server
+                waiting(j, name)
+            }.onFailure { onError(friendly(it)) }
+        }
+    }
+
+    private fun waiting(claim: JSONObject, deviceName: String) {
+        screen = "waiting"
+        val child = claim.optJSONObject("child")?.optString("name").orEmpty()
+        val family = claim.optJSONObject("family")?.optString("name").orEmpty()
+        val parents = claim.optJSONArray("parents")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        val who = when (parents.size) { 0 -> "your parent"; 1 -> parents[0]; else -> parents.dropLast(1).joinToString(", ") + " or " + parents.last() }
+        val p = Page(this, null, back = { stopPolling(); linkChoice() }, large = false)
+        p.hero("iphone", "Waiting for Approval", "Ask $who to approve this phone on their phone or computer. It's linking to $child${if (family.isNotEmpty()) " in $family" else ""}.")
+        p.add(Spinner(this), gravity = Gravity.CENTER_HORIZONTAL, width = LinearLayout.LayoutParams.WRAP_CONTENT)
+        val status = p.text("", 15f, R.color.muted, center = true)
+        val id = claim.getString("claimId")
+        val token = claim.getString("claimToken")
+        val api = prefs.api
+        stopPolling()
+        val r = object : Runnable {
+            override fun run() {
+                bg({ api.get("/v1/link/claim/$id", token) }) { res ->
+                    if (poll !== this) return@bg
+                    res.onSuccess { j ->
+                        when (j.optString("status")) {
+                            "approved" -> {
+                                stopPolling()
+                                prefs.deviceToken = j.getString("deviceToken")
+                                prefs.role = Prefs.ROLE_CHILD
+                                prefs.childName = j.optJSONObject("child")?.optString("name") ?: child
+                                prefs.deviceName = j.optJSONObject("device")?.optString("name") ?: deviceName
+                                prefs.familyName = family
+                                prefs.setupDone = false
+                                SyncWorker.schedule(this@MainActivity)
+                                SyncWorker.now(this@MainActivity)
+                                Notifier.showProtectionOn(this@MainActivity)
+                                setup()
+                            }
+                            "denied" -> { stopPolling(); ended("Not Approved", "Your parent didn't approve this phone. Ask them for a new code to try again.") }
+                            "expired" -> { stopPolling(); ended("Code Expired", "It took too long to approve. Ask your parent for a new code.") }
+                            else -> main.postDelayed(this, 2000)
+                        }
+                    }.onFailure { e ->
+                        if (e is ApiException && (e.code == 404 || e.code == 410)) { stopPolling(); ended("Couldn't Link", friendly(e)) }
+                        else { status.text = friendly(e); main.postDelayed(this, 4000) }
+                    }
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
+        poll = r
+        main.post(r)
+    }
+
+    private fun ended(title: String, body: String) {
+        val p = Page(this, null, back = { linkChoice() }, large = false)
+        p.hero("xmark", title, body, tint = R.color.danger)
+        p.button("Try Again") { linkChoice() }
+    }
+
+    private fun stopPolling() {
+        poll?.let { main.removeCallbacks(it) }
+        poll = null
+    }
+
+    // ---- turning things on -----------------------------------------------------------------------
+
+    private fun setup() {
+        val y = if (screen == "setup") page?.scrollY ?: 0 else 0
+        screen = "setup"
+        val rules = prefs.rules
+        val guard = Protections.guard(this)
+        val usage = Usage.hasAccess(this)
+        val admin = Protections.admin(this)
+        val notif = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val location = Protections.location(this)
+        val p = Page(this, "Set Up ReThink", back = if (prefs.setupDone) ({ childHome() }) else null)
+        page = p
+        p.subtitle("Turn these on so ReThink can protect this phone and apply your family's rules. Your parent can see which are on.")
+        p.section("Needed") {
+            step(this, guard, "ReThink Protection", "Checks messages and applies your family's rules. Android calls this an accessibility service.", "shield", R.color.accent) { disclosure() }
+            step(this, usage, "Screen Time", "Counts how long apps are used, for limits and your parent's screen time view.", "hourglass", R.color.indigo) {
+                val i = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                if (Build.VERSION.SDK_INT >= 29) i.data = Uri.parse("package:$packageName")
+                runCatching { startActivity(i) }.onFailure { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+            }
+            step(this, admin, "Uninstall Protection", "ReThink can't be removed without your parent being told.", "lock", R.color.gray) {
+                startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(this@MainActivity, AdminReceiver::class.java))
+                    .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, getString(R.string.admin_description)))
+            }
+            if (Build.VERSION.SDK_INT >= 33) step(this, notif, "Notifications", "Shows that ReThink is on, and answers to your requests.", "bell", R.color.pink) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            }
+            if (rules.locationOn) step(this, location && Protections.backgroundLocation(this@MainActivity), "Location",
+                "Your parent turned on location sharing. Choose “Allow all the time” so it works in the background.", "location", R.color.blue) {
+                if (!location) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2)
+                else if (Build.VERSION.SDK_INT >= 29) requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 3)
+            }
+        }
+        if (!guard && Build.VERSION.SDK_INT >= 33) {
+            p.section(footer = "If ReThink is greyed out in the list: open App Info, tap ⋮ in the corner, choose “Allow restricted settings”, then try again.") {
+                action("Open App Info") { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+            }
+        }
+        if (rules.blockAdult) p.section("Recommended", "Settings › Network & internet › Private DNS › Private DNS provider hostname: family.cloudflare-dns.com. This blocks adult websites in every app, not only browsers.") {
+            row("Adult Website Filter", sub = if (privateDnsOn()) "On for every app" else "Blocks adult websites in every app", icon = icon("globe", R.color.teal))
+                .addView(if (privateDnsOn()) glyphView("checkmark", col(R.color.green), 22, 2.4f) else capsule("Copy", prominent = false, small = true) {
+                    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Private DNS", "family.cloudflare-dns.com"))
+                    runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+                })
+        }
+        p.section("Try It", "Type “nobody likes you” to see the warning. Nothing typed here is sent to anyone.") {
+            field("Type a message…", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+                .contentDescription = "Practice message"
+        }
+        p.button(if (guard) "Done" else "Finish Later", prominent = guard) {
+            prefs.setupDone = true
+            childHome()
+        }
+        if (y > 0) p.scrollTo(y)
+    }
+
+    private fun privateDnsOn(): Boolean {
+        val mode = Settings.Global.getString(contentResolver, "private_dns_mode")
+        val host = Settings.Global.getString(contentResolver, "private_dns_specifier").orEmpty()
+        return mode == "hostname" && host.contains("family")
+    }
+
+    private fun step(s: Section, done: Boolean, title: String, body: String, symbol: String, color: Int, turnOn: () -> Unit) {
+        val r = s.row(title, sub = body, icon = s.icon(symbol, color))
+        r.addView(if (done) glyphView("checkmark", col(R.color.green), 22, 2.4f).apply { contentDescription = "$title is on" }
+        else capsule("Turn On", small = true) { turnOn() }.apply { contentDescription = "Turn on $title" })
+    }
+
+    /** Google Play asks apps to explain clearly before sending someone to turn on an accessibility service. */
+    private fun disclosure() {
+        iosAlert(
+            "Turn On ReThink Protection?",
+            "ReThink uses Android's accessibility service to:\n\n" +
+                "• read text typed in apps on this phone, to check messages for hurtful content (checked on the phone)\n" +
+                "• read the chat name at the top of the screen\n" +
+                "• notice which app or website is open, to apply your family's limits\n" +
+                "• show warnings and limit screens over other apps\n\n" +
+                "If a message it warned about is sent anyway, the message, the app and the chat name go to your parent. Passwords are never read.\n\n" +
+                "On the next screen, tap “ReThink protection” and turn it on.",
+            listOf(AlertButton("Not Now", AlertButton.CANCEL), AlertButton("Continue") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }),
+        )
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (prefs.role == Prefs.ROLE_CHILD) childHome()
+        if (requestCode == 1) Notifier.showProtectionOn(this)
+        if (requestCode == 2 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && Build.VERSION.SDK_INT >= 29) {
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 3)
+        }
+        SyncWorker.now(this)
+        if (screen == "setup") setup()
+    }
+
+    // ---- the child's home screen ---------------------------------------------------------------------
+
+    private fun childHome() {
+        val y = if (screen == "home") page?.scrollY ?: 0 else 0
+        screen = "home"
+        if (!prefs.isLinkedChild) return welcome()
+        val rules = prefs.rules
+        val ready = Protections.guard(this) && Usage.hasAccess(this)
+        val today = LocalDate.now()
+        val day = today.dayOfWeek.value % 7
+        val used = Usage.today(this).minutes
+        val counted = rules.countedMinutes(used)
+        val bonus = prefs.bonusMinutes(today.toString())
+        val p = Page(this, "Hi, ${prefs.childName ?: "there"}")
+        page = p
+        if (y > 0) p.scrollTo(y)
+        p.section {
+            if (ready) row("ReThink Is On", sub = "Linked to ${prefs.familyName?.takeIf { it.isNotEmpty() } ?: "your family"} as ${prefs.deviceName}", icon = icon("checkmark", R.color.green))
+            else row("Finish Setting Up", sub = "Some protections are off. Your parent can see this.", icon = icon("exclamationmark.triangle", R.color.orange), chevron = true) { setup() }
+            if (prefs.locked) row("This Phone Is Locked", sub = "Your parent locked it for now. Calls still work.", icon = icon("lock", R.color.danger))
+        }
+
+        val limit = rules.dailyLimit(day)
+        val time = LocalTime.now()
+        val minute = time.hour * 60 + time.minute
+        p.section("Today") {
+            row("Screen Time", value = Rules.duration(counted) + (limit?.let { " of ${Rules.duration(it + bonus)}" } ?: ""), icon = icon("hourglass", R.color.indigo))
+            if (bonus > 0) row("Extra Time", value = Rules.duration(bonus), icon = icon("plus", R.color.green))
+            if (rules.screenTimeOn && rules.downtime.enabled) {
+                val now = rules.downtime.activeAt(day, minute)
+                row("Downtime", value = if (now) "Until ${rules.downtime.endText}" else "${Schedule.clock(rules.downtime.start)}–${rules.downtime.endText}", icon = icon("moon", R.color.indigo))
+            }
+            if (rules.screenTimeOn && rules.schoolTime.enabled && rules.schoolTime.days.contains(day)) {
+                row("School Time", value = "${Schedule.clock(rules.schoolTime.start)}–${rules.schoolTime.endText}", icon = icon("book", R.color.orange))
+            }
+        }
+
+        p.section("Your Family's Rules", "Your parent chooses these. Ask them if something doesn't seem right.") {
+            row("Daily Limit", value = limit?.let { Rules.duration(it) } ?: "None", icon = icon("clock", R.color.indigo))
+            if (rules.appLimits.isNotEmpty() || rules.blockedApps.isNotEmpty()) {
+                row("Apps", value = listOfNotNull(
+                    rules.appLimits.size.takeIf { it > 0 }?.let { "$it with limits" },
+                    rules.blockedApps.size.takeIf { it > 0 }?.let { "$it off" },
+                ).joinToString(" · "), icon = icon("square.grid", R.color.blue))
+            }
+            if (rules.approveNew) row("New Apps", value = "Need a parent's OK", icon = icon("hand", R.color.green))
+            row("Websites", value = when { rules.allowListOnly -> "Only chosen sites"; rules.blockAdult -> "Adult sites blocked"; else -> "No filter" }, icon = icon("globe", R.color.teal))
+            row("Location", value = if (rules.locationOn) "Shared with your parent" else "Not shared", icon = icon("location", R.color.blue))
+            row("Messages", value = if (rules.keyboardAlerts) "Parent told after a warning" else "Warnings only", icon = icon("bubble", R.color.orange))
+        }
+
+        val requests = p.section("Ask Your Parent") {
+            action("Ask for More Time", icon = icon("hourglass", R.color.indigo)) {
+                val options = listOf(15, 30, 60)
+                iosMenu("How much more time?", options.map { Rules.duration(it) }) { i -> ask(JSONObject().put("kind", "time").put("detail", JSONObject().put("minutes", options[i]))) }
+            }
+            action("Ask to Visit a Website", icon = icon("globe", R.color.teal)) {
+                val host = EditText(this@MainActivity).apply { hint = "example.com"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+                iosAlert("Ask to Visit a Website", "Your parent will be asked to allow it.", listOf(
+                    AlertButton("Cancel", AlertButton.CANCEL),
+                    AlertButton("Ask") {
+                        val h = host.text.toString().trim().lowercase().removePrefix("https://").removePrefix("http://").removePrefix("www.").substringBefore('/')
+                        if (h.contains('.')) ask(JSONObject().put("kind", "site").put("detail", JSONObject().put("host", h)))
+                    },
+                ), listOf(host))
+            }
+        }
+        p.section {
+            action("Set Up Again") { setup() }
+            action("Unlink This Phone", destructive = true) {
+                iosAlert("Unlink This Phone?", "Your parent will see that it was unlinked. ReThink will stop checking messages and applying your family's rules.", listOf(
+                    AlertButton("Cancel", AlertButton.CANCEL),
+                    AlertButton("Unlink", AlertButton.DESTRUCTIVE) { unlink() },
+                ))
+            }
+        }
+
+        // Recent requests and their answers, and fresh rules from the server.
+        val token = prefs.deviceToken
+        bg({
+            runCatching { Sync.run(this) }
+            prefs.api.get("/v1/device/requests", token).optJSONArray("requests") ?: JSONArray()
+        }) { r ->
+            r.onSuccess { list ->
+                if (screen != "home") return@onSuccess
+                for (i in 0 until minOf(list.length(), 5)) {
+                    val q = list.getJSONObject(i)
+                    val state = when (q.optString("status")) { "approved" -> "Allowed"; "denied" -> "Not allowed"; else -> "Waiting" }
+                    requests.row(Notifier.requestText(q.apply { remove("note") }), value = state)
+                }
+            }.onFailure { if (it is ApiException && it.code == 401) welcome() }
+        }
+    }
+
+    private fun ask(body: JSONObject) {
+        val token = prefs.deviceToken ?: return
+        bg({ prefs.api.post("/v1/device/requests", token, body) }) { r ->
+            r.onSuccess { iosAlert("Request Sent", "Your parent has been asked. You'll see their answer here.", listOf(AlertButton("OK") { childHome() })) }
+                .onFailure { iosAlert("Couldn't Ask", friendly(it), listOf(AlertButton("OK"))) }
+        }
+    }
+
+    private fun unlink() {
+        val token = prefs.deviceToken
+        val api = prefs.api
+        bg({ if (token != null) runCatching { api.delete("/v1/device", token) } }) {
+            Sync.unlinked(this)
+            if (Protections.admin(this)) runCatching {
+                getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(ComponentName(this, AdminReceiver::class.java))
+            }
+            welcome()
+        }
     }
 }

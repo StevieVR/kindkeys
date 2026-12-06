@@ -1,14 +1,12 @@
 package com.kindkeys.app.data
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.Settings
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -26,13 +24,15 @@ import com.kindkeys.app.ui.ParentActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 private val ONLINE = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-/** Alerts waiting to be uploaded. Survives restarts and no-signal periods. */
+/** Alerts waiting to be sent. Kept through restarts and times without signal. */
 object AlertQueue {
-    private const val FILE = "kindkeys_alert_queue"
+    private const val FILE = "rethink_alert_queue"
     private const val MAX = 200
 
     private fun read(c: Context) = JSONArray(c.getSharedPreferences(FILE, 0).getString("q", "[]"))
@@ -54,25 +54,26 @@ object AlertQueue {
     fun remove(context: Context, clientId: String) {
         val a = read(context)
         val keep = JSONArray()
-        for (i in 0 until a.length()) a.getJSONObject(i).let { if (it.optString("client_id") != clientId) keep.put(it) }
+        for (i in 0 until a.length()) a.getJSONObject(i).let { if (it.optString("clientId") != clientId) keep.put(it) }
         write(context, keep)
     }
+
+    fun clear(context: Context) = context.getSharedPreferences(FILE, 0).edit().clear().commit()
 }
 
 class AlertUploadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val prefs = Prefs(applicationContext)
         val token = prefs.deviceToken ?: return Result.success()
-        val api = Api(prefs.serverUrl)
         while (true) {
             val next = AlertQueue.peek(applicationContext) ?: return Result.success()
-            val id = next.optString("client_id")
+            val id = next.optString("clientId")
             try {
-                api.postAlert(token, next)
+                prefs.api.post("/v1/device/alerts", token, next)
                 AlertQueue.remove(applicationContext, id)
             } catch (e: ApiException) {
                 if (e.code == 429 || e.code >= 500) return Result.retry()
-                AlertQueue.remove(applicationContext, id) // rejected for good (e.g. phone was unlinked)
+                AlertQueue.remove(applicationContext, id) // refused for good (e.g. the phone was unlinked)
                 if (e.code == 401) return Result.success()
             } catch (e: IOException) {
                 return Result.retry()
@@ -86,72 +87,135 @@ class AlertUploadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, pa
                 .setConstraints(ONLINE)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork("kk-upload", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
+            WorkManager.getInstance(context).enqueueUniqueWork("rt-upload", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
         }
     }
 }
 
-/** What the parent dashboard shows about this phone, so a parent can tell if protection was switched off. */
-object DeviceStatus {
-    fun guardEnabled(c: Context): Boolean {
-        val list = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        return list.split(':').any {
-            val cn = ComponentName.unflattenFromString(it)
-            cn?.packageName == c.packageName && cn.className == GuardService::class.java.name
+/**
+ * A child's phone and the server keeping each other up to date: this phone's status, screen time,
+ * apps and location go up; the family's rules, extra time, lock and commands (Play Sound, Locate) come back.
+ */
+object Sync {
+    @Synchronized
+    fun run(c: Context) {
+        val prefs = Prefs(c)
+        val token = prefs.deviceToken ?: return
+        val api = prefs.api
+        val body = JSONObject()
+            .put("policyVersion", prefs.policyVersion)
+            .put("timezone", ZoneId.systemDefault().id)
+            .put("appVersion", appVersion(c))
+            .put("osVersion", Build.VERSION.RELEASE)
+            .put("status", Protections.status(c, prefs.rules))
+        val reply = try {
+            api.post("/v1/device/checkin", token, body)
+        } catch (e: ApiException) {
+            if (e.code == 401) unlinked(c)
+            throw e
         }
+        apply(c, reply)
+
+        // Screen time today, and the apps on the phone (when they change, or twice a day).
+        val day = Usage.today(c)
+        if (Usage.hasAccess(c)) {
+            api.post("/v1/device/usage", token, JSONObject().put("day", LocalDate.now().toString()).put("apps", Usage.usageJson(day, c)))
+        }
+        val apps = Usage.apps(c)
+        val names = apps.map { it.pkg }.toSet()
+        if (names != prefs.knownApps || System.currentTimeMillis() - prefs.lastAppsUpload > 12 * 3600_000L) {
+            val list = JSONArray().apply { apps.forEach { put(JSONObject().put("package", it.pkg).put("name", it.name).put("category", it.category)) } }
+            api.post("/v1/device/apps", token, JSONObject().put("apps", list))
+            prefs.knownApps = names
+            prefs.lastAppsUpload = System.currentTimeMillis()
+            if (prefs.rules.approveNew) apply(c, api.post("/v1/device/checkin", token, body.put("policyVersion", prefs.policyVersion)))
+        }
+
+        // Commands from a parent.
+        val commands = reply.optJSONArray("commands") ?: JSONArray()
+        var located = false
+        for (i in 0 until commands.length()) {
+            val cmd = commands.getJSONObject(i)
+            when (cmd.optString("kind")) {
+                "ring" -> Ringer.ring(c)
+                "locate" -> located = sendLocation(c, force = true) || located
+            }
+            runCatching { api.post("/v1/device/commands/${cmd.optLong("id")}/done", token) }
+        }
+        if (!located && prefs.rules.locationOn && System.currentTimeMillis() - prefs.lastLocationAt > 14 * 60_000L) sendLocation(c, force = false)
+        prefs.lastCheckin = System.currentTimeMillis()
     }
 
-    fun notificationsAllowed(c: Context): Boolean = c.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+    private fun sendLocation(c: Context, force: Boolean): Boolean {
+        val prefs = Prefs(c)
+        if (!prefs.rules.locationOn && !force) return false
+        val l = Locator.current(c) ?: return false
+        if (!force && l.time <= prefs.lastLocationAt) return false
+        runCatching { prefs.api.post("/v1/device/location", prefs.deviceToken, Locator.json(l)) }.onFailure { return false }
+        prefs.lastLocationAt = maxOf(l.time, System.currentTimeMillis() - 60_000)
+        return true
+    }
 
-    fun json(c: Context): JSONObject = JSONObject()
-        .put("guard_enabled", guardEnabled(c))
-        .put("notifications_allowed", notificationsAllowed(c))
-        .put("app_version", appVersion(c))
-        .put("android", Build.VERSION.RELEASE)
+    fun apply(c: Context, r: JSONObject) {
+        val prefs = Prefs(c)
+        r.optJSONObject("policy")?.let { prefs.policy = it }
+        if (r.has("policyVersion")) prefs.policyVersion = r.optInt("policyVersion")
+        prefs.locked = r.optBoolean("locked", false)
+        r.optJSONObject("today")?.let { prefs.bonus = it.optString("day") + "|" + it.optInt("bonusMinutes") }
+        r.optJSONArray("pendingApps")?.let { a -> prefs.pendingApps = (0 until a.length()).map { a.optString(it) }.toSet() }
+        r.optJSONObject("child")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { prefs.childName = it }
+        r.optJSONObject("device")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { prefs.deviceName = it }
+        GuardService.rulesChanged()
+    }
+
+    /** A parent unlinked this phone (or removed the child): stop applying rules and go back to the start. */
+    fun unlinked(c: Context) {
+        Prefs(c).clear()
+        AlertQueue.clear(c)
+        SyncWorker.stop(c)
+        GuardService.rulesChanged()
+        Notifier.hideProtectionOn(c)
+    }
 
     fun appVersion(c: Context): String =
-        try { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "" } catch (e: PackageManager.NameNotFoundException) { "" }
+        runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "" }.getOrDefault("")
 }
 
-class HeartbeatWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
-    override fun doWork(): Result {
-        val prefs = Prefs(applicationContext)
-        val token = prefs.deviceToken ?: return Result.success()
-        return try {
-            Api(prefs.serverUrl).heartbeat(token, DeviceStatus.json(applicationContext))
-            Result.success()
-        } catch (e: ApiException) {
-            if (e.code >= 500) Result.retry() else Result.success()
-        } catch (e: IOException) {
-            Result.retry()
-        }
+class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
+    override fun doWork(): Result = try {
+        Sync.run(applicationContext)
+        Result.success()
+    } catch (e: ApiException) {
+        if (e.code >= 500 || e.code == 429) Result.retry() else Result.success()
+    } catch (e: IOException) {
+        Result.retry()
     }
 
     companion object {
         fun schedule(context: Context) {
-            val req = PeriodicWorkRequest.Builder(HeartbeatWorker::class.java, 1, TimeUnit.HOURS).setConstraints(ONLINE).build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork("kk-heartbeat", ExistingPeriodicWorkPolicy.KEEP, req)
+            val req = PeriodicWorkRequest.Builder(SyncWorker::class.java, 15, TimeUnit.MINUTES).setConstraints(ONLINE).build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork("rt-sync", ExistingPeriodicWorkPolicy.KEEP, req)
         }
 
         fun now(context: Context) {
-            val req = OneTimeWorkRequest.Builder(HeartbeatWorker::class.java).setConstraints(ONLINE).build()
-            WorkManager.getInstance(context).enqueueUniqueWork("kk-heartbeat-now", ExistingWorkPolicy.REPLACE, req)
+            val req = OneTimeWorkRequest.Builder(SyncWorker::class.java).setConstraints(ONLINE).build()
+            WorkManager.getInstance(context).enqueueUniqueWork("rt-sync-now", ExistingWorkPolicy.REPLACE, req)
+        }
+
+        fun stop(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork("rt-sync")
         }
     }
 }
 
-/** Parent phones: checks for new alerts every 15 minutes and shows a notification. */
-class ParentPollWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
+/** Parent phones: checks for new alerts, requests and phones waiting for approval, and shows notifications. */
+class ParentFeedWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val prefs = Prefs(applicationContext)
-        val key = prefs.parentKey ?: return Result.success()
+        val token = prefs.parentToken ?: return Result.success()
         if (!prefs.parentNotifications) return Result.success()
         return try {
-            val alerts = Api(prefs.serverUrl).alerts(key, prefs.lastSeenAlertId)
-            var newest = prefs.lastSeenAlertId
-            for (i in 0 until alerts.length()) newest = maxOf(newest, alerts.getJSONObject(i).getLong("id"))
-            if (alerts.length() > 0) Notifier.showNewAlerts(applicationContext, alerts)
-            prefs.lastSeenAlertId = newest
+            check(applicationContext)
             Result.success()
         } catch (e: ApiException) {
             if (e.code >= 500) Result.retry() else Result.success()
@@ -161,71 +225,112 @@ class ParentPollWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, par
     }
 
     companion object {
+        fun check(c: Context) {
+            val prefs = Prefs(c)
+            val token = prefs.parentToken ?: return
+            val first = prefs.lastFeedAt == 0L
+            val r = prefs.api.get("/v1/feed?after=${prefs.lastFeedAt}", token)
+            if (!first) Notifier.showFeed(c, r)
+            prefs.lastFeedAt = r.optLong("now", System.currentTimeMillis())
+        }
+
         fun setEnabled(context: Context, on: Boolean) {
             val wm = WorkManager.getInstance(context)
             if (on) {
-                val req = PeriodicWorkRequest.Builder(ParentPollWorker::class.java, 15, TimeUnit.MINUTES).setConstraints(ONLINE).build()
-                wm.enqueueUniquePeriodicWork("kk-parent-poll", ExistingPeriodicWorkPolicy.KEEP, req)
+                val req = PeriodicWorkRequest.Builder(ParentFeedWorker::class.java, 15, TimeUnit.MINUTES).setConstraints(ONLINE).build()
+                wm.enqueueUniquePeriodicWork("rt-parent-feed", ExistingPeriodicWorkPolicy.KEEP, req)
             } else {
-                wm.cancelUniqueWork("kk-parent-poll")
+                wm.cancelUniqueWork("rt-parent-feed")
             }
         }
     }
 }
 
 object Notifier {
-    private const val CHANNEL = "alerts"
-    private const val STATUS_CHANNEL = "status"
+    private const val ALERTS = "alerts"
+    private const val REQUESTS = "requests"
+    private const val STATUS = "status"
+    private const val FIND = "find"
     private const val STATUS_ID = 1
+    private const val RING_ID = 2
 
-    /** Always visible while protection runs, so monitoring is never hidden from the child. */
-    fun showProtectionOn(context: Context) {
-        val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(STATUS_CHANNEL, "ReThink protection status", NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(
-            context, 1, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val n = android.app.Notification.Builder(context, STATUS_CHANNEL)
+    private fun open(c: Context, cls: Class<*>, code: Int) = PendingIntent.getActivity(
+        c, code, Intent(c, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun channel(c: Context, id: String, name: String, importance: Int) =
+        c.getSystemService(NotificationManager::class.java).apply { createNotificationChannel(NotificationChannel(id, name, importance)) }
+
+    /** Always visible while protection runs, so it's never hidden from the child. */
+    fun showProtectionOn(c: Context) {
+        val nm = channel(c, STATUS, "ReThink is on", NotificationManager.IMPORTANCE_LOW)
+        val n = Notification.Builder(c, STATUS)
             .setSmallIcon(R.drawable.ic_stat_kindkeys)
             .setContentTitle("ReThink is on")
-            .setContentText("Messages are checked for hurtful content on this phone.")
+            .setContentText("Checking messages and applying your family's rules.")
             .setOngoing(true)
-            .setContentIntent(open)
+            .setContentIntent(open(c, MainActivity::class.java, 1))
             .build()
         runCatching { nm.notify(STATUS_ID, n) }
     }
 
-    fun hideProtectionOn(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(STATUS_ID)
+    fun hideProtectionOn(c: Context) = c.getSystemService(NotificationManager::class.java).cancel(STATUS_ID)
 
-    fun showNewAlerts(context: Context, alerts: JSONArray) {
-        val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Alerts from your child's phone", NotificationManager.IMPORTANCE_HIGH),
-        )
+    fun showRinging(c: Context) {
+        val nm = channel(c, FIND, "Find this phone", NotificationManager.IMPORTANCE_HIGH)
+        val n = Notification.Builder(c, FIND)
+            .setSmallIcon(R.drawable.ic_stat_kindkeys)
+            .setContentTitle("Your parent is looking for this phone")
+            .setContentText("It's playing a sound so it can be found.")
+            .setAutoCancel(true)
+            .setContentIntent(open(c, MainActivity::class.java, 3))
+            .build()
+        runCatching { nm.notify(RING_ID, n) }
+    }
+
+    fun hideRinging(c: Context) = c.getSystemService(NotificationManager::class.java).cancel(RING_ID)
+
+    fun showFeed(c: Context, feed: JSONObject) {
+        val nm = channel(c, ALERTS, "Alerts", NotificationManager.IMPORTANCE_HIGH)
+        channel(c, REQUESTS, "Requests and new phones", NotificationManager.IMPORTANCE_DEFAULT)
         if (Build.VERSION.SDK_INT >= 33 && !nm.areNotificationsEnabled()) return
-        val open = PendingIntent.getActivity(
-            context, 0, Intent(context, ParentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+        val tap = open(c, ParentActivity::class.java, 0)
+        fun post(id: Int, channel: String, title: String, body: String) = runCatching {
+            nm.notify(id, Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_stat_kindkeys).setContentTitle(title)
+                .setContentText(body).setStyle(Notification.BigTextStyle().bigText(body)).setContentIntent(tap).setAutoCancel(true).build())
+        }
+        val alerts = feed.optJSONArray("alerts") ?: JSONArray()
         for (i in 0 until minOf(alerts.length(), 5)) {
             val a = alerts.getJSONObject(i)
-            val wellbeing = a.optString("level") == "wellbeing"
-            val where = listOfNotNull(
-                a.optString("app_name").takeIf { it.isNotBlank() },
-                a.optString("recipient").takeIf { it.isNotBlank() }?.let { "to $it" },
-            ).joinToString(" ")
-            val title = if (wellbeing) "Wellbeing check: ${a.optString("device_name")}" else "Hurtful message sent: ${a.optString("device_name")}"
-            val body = (if (where.isNotEmpty()) "$where: " else "") + "“" + a.optString("message").take(140) + "”"
-            val n = android.app.Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_stat_kindkeys)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(android.app.Notification.BigTextStyle().bigText(body))
-                .setContentIntent(open)
-                .setAutoCancel(true)
-                .build()
-            nm.notify(a.optLong("id").toInt(), n)
+            val who = a.optString("childName").ifEmpty { "Your child" }
+            val title = when (a.optString("level")) {
+                "wellbeing" -> "$who may be struggling"
+                "info" -> "ReThink on ${a.optString("deviceName").ifEmpty { "a phone" }}"
+                else -> "$who sent a message ReThink warned about"
+            }
+            post(1000 + a.optInt("id"), ALERTS, title, a.optString("message").take(200))
         }
+        val requests = feed.optJSONArray("requests") ?: JSONArray()
+        for (i in 0 until minOf(requests.length(), 5)) {
+            val r = requests.getJSONObject(i)
+            post(500_000 + r.optInt("id"), REQUESTS, "${r.optString("childName").ifEmpty { "Your child" }} is asking", requestText(r))
+        }
+        val links = feed.optJSONArray("links") ?: JSONArray()
+        for (i in 0 until links.length()) {
+            val l = links.getJSONObject(i)
+            post(l.optString("id").hashCode(), REQUESTS, "A phone wants to link", "“${l.optJSONObject("device")?.optString("name") ?: "A phone"}” is waiting for your approval.")
+        }
+    }
+
+    fun requestText(r: JSONObject): String {
+        val d = r.optJSONObject("detail") ?: JSONObject()
+        val text = when (r.optString("kind")) {
+            "time" -> "For ${Rules.duration(d.optInt("minutes", 15))} more" + (d.optString("name").takeIf { it.isNotEmpty() }?.let { " on $it" } ?: "")
+            "app" -> "To use ${d.optString("name").ifEmpty { d.optString("package") }}"
+            else -> "To visit ${d.optString("host")}"
+        }
+        val note = r.optString("note").takeIf { it.isNotEmpty() && !r.isNull("note") }
+        return if (note != null) "$text · “$note”" else text
     }
 }

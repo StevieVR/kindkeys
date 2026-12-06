@@ -1,44 +1,105 @@
 package com.kindkeys.app.data
 
 import android.content.Context
+import com.kindkeys.app.R
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** Small settings store shared by the app screens, the keyboard and the workers (same process). */
+/** Settings shared by the app screens, the protection service and the background workers (one process). */
 class Prefs(context: Context) {
-    private val sp = context.applicationContext.getSharedPreferences("kindkeys", Context.MODE_PRIVATE)
+    private val ctx = context.applicationContext
+    private val sp = ctx.getSharedPreferences("rethink", Context.MODE_PRIVATE)
 
+    private fun str(k: String) = sp.getString(k, null)
+    private fun put(k: String, v: String?) = sp.edit().putString(k, v).apply()
+
+    /** "parent", "child" or null (not set up yet). */
     var role: String?
-        get() = sp.getString("role", null)
-        set(v) = sp.edit().putString("role", v).apply()
+        get() = str("role")
+        set(v) = put("role", v)
 
     var serverUrl: String
-        get() = sp.getString("server_url", "") ?: ""
-        set(v) = sp.edit().putString("server_url", v).apply()
+        get() = str("server") ?: ctx.getString(R.string.default_server)
+        set(v) = put("server", v)
 
-    /** Child phones: the secret this phone uses to send alerts. */
-    var deviceToken: String?
-        get() = sp.getString("device_token", null)
-        set(v) = sp.edit().putString("device_token", v).apply()
+    val api get() = Api(serverUrl)
 
-    var deviceName: String?
-        get() = sp.getString("device_name", null)
-        set(v) = sp.edit().putString("device_name", v).apply()
-
-    /** Parent phones: the family's parent key. */
-    var parentKey: String?
-        get() = sp.getString("parent_key", null)
-        set(v) = sp.edit().putString("parent_key", v).apply()
-
-    var lastSeenAlertId: Long
-        get() = sp.getLong("last_seen_alert", 0)
-        set(v) = sp.edit().putLong("last_seen_alert", v).apply()
-
+    // ---- parent's phone --------------------------------------------------------------------------
+    var parentToken: String?
+        get() = str("parent_token")
+        set(v) = put("parent_token", v)
     var parentNotifications: Boolean
         get() = sp.getBoolean("parent_notifications", false)
         set(v) = sp.edit().putBoolean("parent_notifications", v).apply()
+    /** Newest alert or request time (ms) the parent has been notified about. */
+    var lastFeedAt: Long
+        get() = sp.getLong("last_feed_at", 0)
+        set(v) = sp.edit().putLong("last_feed_at", v).apply()
+
+    // ---- child's phone ---------------------------------------------------------------------------
+    var deviceToken: String?
+        get() = str("device_token")
+        set(v) = put("device_token", v)
+    var deviceName: String?
+        get() = str("device_name")
+        set(v) = put("device_name", v)
+    var childName: String?
+        get() = str("child_name")
+        set(v) = put("child_name", v)
+    var familyName: String?
+        get() = str("family_name")
+        set(v) = put("family_name", v)
+    var setupDone: Boolean
+        get() = sp.getBoolean("setup_done", false)
+        set(v) = sp.edit().putBoolean("setup_done", v).apply()
+
+    /** The family's rules for this child, as the server last sent them. */
+    var policy: JSONObject
+        get() = str("policy")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+        set(v) = put("policy", v.toString())
+    var policyVersion: Int
+        get() = sp.getInt("policy_version", -1)
+        set(v) = sp.edit().putInt("policy_version", v).apply()
+    var locked: Boolean
+        get() = sp.getBoolean("locked", false)
+        set(v) = sp.edit().putBoolean("locked", v).apply()
+    /** Extra time a parent gave today: "yyyy-mm-dd|minutes". */
+    var bonus: String?
+        get() = str("bonus")
+        set(v) = put("bonus", v)
+    var pendingApps: Set<String>
+        get() = str("pending_apps")?.let { s -> JSONArray(s).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } } ?: emptySet()
+        set(v) = put("pending_apps", JSONArray(v.toList()).toString())
+    var lastCheckin: Long
+        get() = sp.getLong("last_checkin", 0)
+        set(v) = sp.edit().putLong("last_checkin", v).apply()
+    /** The apps last sent to the server (new ones may need a parent's OK). */
+    var knownApps: Set<String>
+        get() = sp.getStringSet("known_apps", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("known_apps", HashSet(v)).apply()
+    var lastAppsUpload: Long
+        get() = sp.getLong("last_apps_upload", 0)
+        set(v) = sp.edit().putLong("last_apps_upload", v).apply()
+    /** Location sharing: the newest point sent (ms). */
+    var lastLocationAt: Long
+        get() = sp.getLong("last_location_at", 0)
+        set(v) = sp.edit().putLong("last_location_at", v).apply()
 
     val isLinkedChild get() = role == ROLE_CHILD && deviceToken != null
+    val rules get() = Rules(policy)
 
-    fun clear() = sp.edit().clear().apply()
+    fun bonusMinutes(today: String): Int {
+        val b = bonus ?: return 0
+        val (day, m) = b.split('|').let { (it.getOrNull(0) ?: "") to (it.getOrNull(1)?.toIntOrNull() ?: 0) }
+        return if (day == today) m else 0
+    }
+
+    /** Forget everything except the chosen server. */
+    fun clear() {
+        val server = str("server")
+        sp.edit().clear().apply()
+        if (server != null) put("server", server)
+    }
 
     companion object {
         const val ROLE_CHILD = "child"

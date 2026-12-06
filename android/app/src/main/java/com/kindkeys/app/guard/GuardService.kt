@@ -1,37 +1,54 @@
 package com.kindkeys.app.guard
 
 import android.accessibilityservice.AccessibilityService
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
+import android.telecom.TelecomManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import com.kindkeys.app.data.AlertQueue
-import com.kindkeys.app.data.HeartbeatWorker
+import com.kindkeys.app.data.Block
+import com.kindkeys.app.data.BlockKind
 import com.kindkeys.app.data.Notifier
 import com.kindkeys.app.data.Prefs
+import com.kindkeys.app.data.Protections
+import com.kindkeys.app.data.SyncWorker
+import com.kindkeys.app.data.Usage
+import com.kindkeys.app.ml.Level
 import com.kindkeys.app.ml.ToxicityClassifier
 import com.kindkeys.app.ml.Verdict
 import org.json.JSONObject
-import java.time.Instant
-import java.time.temporal.ChronoUnit
+import java.time.LocalDate
+import java.time.LocalTime
 import java.util.UUID
 import kotlin.math.abs
 
 /**
- * KindKeys protection. Works with the phone's own keyboard:
- *  1. Reads the text box being typed in (never password fields) and scores it on the phone.
+ * ReThink protection. Works with the phone's own keyboard:
+ *  1. Reads the text box being typed in (never password fields) and checks it on the phone.
  *  2. Shows a warning card above the text box when the message looks hurtful.
  *  3. If it can find the app's Send button, covers it so tapping Send asks "Are you sure?".
  *  4. If a flagged message is sent anyway, queues an alert for the parent with the message,
  *     the app and the chat name.
+ * And applies the family's rules: downtime, school time, daily and app limits, blocked apps, new apps
+ * waiting for a parent's OK, a locked phone, and blocked websites in browsers.
  */
 class GuardService : AccessibilityService(), WarningOverlay.Listener {
     private lateinit var classifier: ToxicityClassifier
     private lateinit var overlay: WarningOverlay
+    private lateinit var blocker: BlockOverlay
+    private val handler = Handler(Looper.getMainLooper())
     private val ignored = HashSet<String>()
+    private val prefs by lazy { Prefs(this) }
 
     // The text box currently being typed in.
     private var fieldKey: String? = null
@@ -45,19 +62,35 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     private var dismissedLevel: Int = -1
     private var ownClearAt = 0L
 
+    // The app on screen, for the family's rules.
+    private var foreground: String? = null
+    private var essentials: Set<String> = emptySet()
+    private var usage: Usage.Day? = null
+    private var usageAt = 0L
+    private var lastUrlCheck = 0L
+    private var wasLocked = false
+
     override fun onServiceConnected() {
+        instance = this
         classifier = ToxicityClassifier.get(this)
         overlay = WarningOverlay(this, this)
+        blocker = BlockOverlay(this)
         ignored += "com.android.systemui"
         getSystemService(InputMethodManager::class.java).inputMethodList.forEach { ignored += it.packageName }
-        Notifier.showProtectionOn(this)
-        HeartbeatWorker.now(this)
+        essentials = essentialApps()
+        wasLocked = prefs.locked
+        if (prefs.isLinkedChild) Notifier.showProtectionOn(this)
+        SyncWorker.now(this)
+        handler.post(tick)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        instance = null
+        handler.removeCallbacksAndMessages(null)
         if (::overlay.isInitialized) overlay.hide()
+        if (::blocker.isInitialized) blocker.hide()
         Notifier.hideProtectionOn(this)
-        HeartbeatWorker.now(this)
+        SyncWorker.now(this)
         return super.onUnbind(intent)
     }
 
@@ -69,12 +102,126 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         when (e.eventType) {
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> onTextChanged(e, pkg)
             AccessibilityEvent.TYPE_VIEW_CLICKED -> if (pkg != packageName) onClicked(e, pkg)
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> if (pkg != packageName) {
-                if (pkg == fieldPkg) refreshOverlay() else overlay.hide()
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                if (pkg != packageName) { if (pkg == fieldPkg) refreshOverlay() else overlay.hide() }
+                onAppShown(pkg, e)
             }
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> refreshOverlay()
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> if (pkg in BROWSERS && pkg == foreground) checkWebsite(pkg)
         }
     }
+
+    // ---- the family's rules --------------------------------------------------------------------------
+
+    /** Phone calls, emergency calls, home screens, Settings and ReThink always work. */
+    private fun essentialApps(): Set<String> {
+        val dialer = runCatching { getSystemService(TelecomManager::class.java).defaultDialerPackage }.getOrNull()
+        return Usage.ignored(this) + setOfNotNull(
+            dialer, "com.android.phone", "com.android.server.telecom", "com.android.emergency", "com.google.android.dialer",
+            "com.android.settings", "com.google.android.permissioncontroller", "com.android.permissioncontroller",
+            "com.google.android.packageinstaller", "com.android.packageinstaller",
+        )
+    }
+
+    private fun onAppShown(pkg: String, e: AccessibilityEvent) {
+        // Only full screens count, not pop-ups or keyboards.
+        val isActivity = e.className?.let { cls -> runCatching { packageManager.getActivityInfo(ComponentName(pkg, cls.toString()), 0) }.isSuccess } ?: false
+        if (!isActivity && pkg != foreground && packageManager.getLaunchIntentForPackage(pkg) == null) return
+        if (pkg != foreground) {
+            foreground = pkg
+            check(pkg)
+        }
+    }
+
+    private fun todayUsage(): Usage.Day {
+        val now = SystemClock.elapsedRealtime()
+        val cached = usage
+        if (cached != null && now - usageAt < 20_000) return cached
+        return Usage.today(this).also { usage = it; usageAt = now }
+    }
+
+    /** Covers [pkg] if the rules don't allow it now, or uncovers it if they do. */
+    private fun check(pkg: String) {
+        if (!prefs.isLinkedChild || pkg == packageName || pkg in essentials) {
+            if (blocker.showing && pkg != packageName) blocker.hide()
+            return
+        }
+        val rules = prefs.rules
+        val name = Usage.label(this, pkg)
+        val today = LocalDate.now()
+        val time = LocalTime.now()
+        val day = today.dayOfWeek.value % 7 // Sunday = 0
+        val waiting = prefs.pendingApps.toMutableSet()
+        // A new app while new apps need approval: ask the server (it makes the request), and wait.
+        if (rules.approveNew && pkg !in prefs.knownApps && prefs.knownApps.isNotEmpty() && packageManager.getLaunchIntentForPackage(pkg) != null) {
+            waiting += pkg
+            SyncWorker.now(this)
+        }
+        val block = rules.appBlock(pkg, name, day, time.hour * 60 + time.minute, todayUsage().minutes, prefs.bonusMinutes(today.toString()), prefs.locked, waiting)
+        if (block != null) {
+            blocker.show(block, pkg, name, onDone = { performGlobalAction(GLOBAL_ACTION_HOME) })
+        } else if (blocker.showing && blocker.target == pkg) {
+            blocker.hide()
+        } else if (pkg in BROWSERS) {
+            checkWebsite(pkg)
+        }
+    }
+
+    /** Reads the address in a browser and covers websites the family's rules don't allow. */
+    private fun checkWebsite(pkg: String) {
+        if (!prefs.isLinkedChild) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastUrlCheck < 700) return
+        lastUrlCheck = now
+        val root = rootInActiveWindow ?: return
+        val bar = BROWSERS[pkg]?.let { id -> root.findAccessibilityNodeInfosByViewId(id)?.firstOrNull() } ?: return
+        if (bar.isFocused) return // still typing
+        val address = bar.text?.toString()?.trim().orEmpty()
+        if (address.isEmpty() || address.contains(' ')) return
+        val host = address.removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore(':').lowercase()
+        val rules = prefs.rules
+        val block = rules.siteBlock(host)
+        val safe = if (block == null) rules.safeSearchUrl(address) else null
+        when {
+            block != null -> blocker.show(block, pkg, Usage.label(this, pkg), host, onDone = { performGlobalAction(GLOBAL_ACTION_BACK) })
+            safe != null -> blocker.show(
+                Block(BlockKind.SAFE_SEARCH, "Use SafeSearch", "Your parent turned on SafeSearch, which keeps search results family-friendly."),
+                pkg, Usage.label(this, pkg), host, onDone = { performGlobalAction(GLOBAL_ACTION_BACK) }, safeUrl = safe,
+            )
+            blocker.showing && blocker.target != pkg -> blocker.hide()
+        }
+    }
+
+    /** Every 30 seconds while the screen is on: limits can run out, and downtime can start, mid-app. */
+    private val tick = object : Runnable {
+        override fun run() {
+            val screenOn = getSystemService(PowerManager::class.java).isInteractive
+            if (screenOn && prefs.isLinkedChild) {
+                usageAt = 0
+                foreground?.let { check(it) }
+                if (System.currentTimeMillis() - prefs.lastCheckin > 10 * 60_000L) SyncWorker.now(this@GuardService)
+            }
+            handler.postDelayed(this, 30_000)
+        }
+    }
+
+    /** New rules, extra time or a lock arrived from the parent. */
+    private fun onRulesChanged() {
+        if (!prefs.isLinkedChild) {
+            blocker.hide()
+            Notifier.hideProtectionOn(this)
+            return
+        }
+        Notifier.showProtectionOn(this)
+        if (prefs.locked && !wasLocked && Protections.admin(this)) {
+            runCatching { getSystemService(DevicePolicyManager::class.java).lockNow() }
+        }
+        wasLocked = prefs.locked
+        usageAt = 0
+        foreground?.let { check(it) }
+    }
+
+    // ---- checking messages -----------------------------------------------------------------------------
 
     private fun onTextChanged(e: AccessibilityEvent, pkg: String) {
         val node = e.source ?: return
@@ -84,6 +231,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             return
         }
         if (!node.isEditable) return
+        if (pkg in BROWSERS && node.viewIdResourceName == BROWSERS[pkg]) return // typing a web address
         val text = if (node.isShowingHintText) "" else node.text?.toString() ?: e.text.joinToString("")
         val key = pkg + "|" + (node.viewIdResourceName ?: "") + "|" + e.windowId
         if (key != fieldKey) resetField(key, pkg)
@@ -125,6 +273,13 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         dismissedLevel = -1
     }
 
+    /** Would the parent be told if this were sent? Depends on the phone being linked and the parent's settings. */
+    private fun parentWillKnow(v: Verdict): Boolean {
+        if (!v.notifyParent || !prefs.isLinkedChild) return false
+        val rules = prefs.rules
+        return if (v.level == Level.WELLBEING) rules.wellbeingAlerts else rules.keyboardAlerts
+    }
+
     private fun refreshOverlay() {
         val node = fieldNode
         if (node == null || !lastVerdict.showWarning || !node.refresh()) {
@@ -138,38 +293,35 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             verdict = lastVerdict,
             fieldBounds = fieldBounds,
             sendBounds = sendBounds,
-            parentWillKnow = lastVerdict.notifyParent && Prefs(this).isLinkedChild,
+            parentWillKnow = parentWillKnow(lastVerdict),
             minimized = dismissedLevel >= lastVerdict.level.ordinal,
+            keyboardTop = keyboardTop(),
         )
     }
+
+    /** The top of the on-screen keyboard, if one is open. */
+    private fun keyboardTop(): Int? = runCatching {
+        windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { w -> Rect().also { w.getBoundsInScreen(it) }.top }
+    }.getOrNull()
 
     private fun report(text: String, v: Verdict) {
         if (!v.notifyParent || text.isBlank() || text == reportedText) return
         reportedText = text
-        val prefs = Prefs(this)
-        if (!prefs.isLinkedChild) return
+        if (!parentWillKnow(v)) return
         val pkg = fieldPkg
         AlertQueue.add(
             this,
             JSONObject()
-                .put("client_id", UUID.randomUUID().toString())
+                .put("clientId", UUID.randomUUID().toString())
                 .put("level", v.apiLevel)
                 .put("score", v.score)
                 .put("reason", v.reason)
                 .put("message", text.take(2000))
-                .put("app_package", pkg)
-                .put("app_name", appLabel(pkg))
+                .put("appPackage", pkg)
+                .put("appName", pkg?.let { Usage.label(this, it) })
                 .put("recipient", chatTitle ?: fieldNode?.window?.root?.let { ChatTitle.find(it, pkg ?: "", this) })
-                .put("occurred_at", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()),
+                .put("occurredAt", System.currentTimeMillis()),
         )
-    }
-
-    private fun appLabel(pkg: String?): String? = pkg?.let {
-        try {
-            packageManager.getApplicationLabel(packageManager.getApplicationInfo(it, 0)).toString()
-        } catch (e: Exception) {
-            null
-        }
     }
 
     // ---- WarningOverlay.Listener --------------------------------------------------------------
@@ -196,7 +348,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         refreshOverlay()
     }
 
-    // ---- Finding the Send button ----------------------------------------------------------------
+    // ---- finding the Send button ----------------------------------------------------------------
 
     private fun looksLikeSend(n: AccessibilityNodeInfo): Boolean {
         val label = listOfNotNull(n.contentDescription, n.text, n.viewIdResourceName?.substringAfter(":id/"))
@@ -236,6 +388,26 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
 
     companion object {
         private val SEND = Regex("(?i)(^|[^a-z])send([^a-z]|$)|send_?button|btn_?send|send_?message|send_?btn")
+
+        /** Browsers, and the id of their address bar. */
+        val BROWSERS = mapOf(
+            "com.android.chrome" to "com.android.chrome:id/url_bar",
+            "com.chrome.beta" to "com.chrome.beta:id/url_bar",
+            "com.brave.browser" to "com.brave.browser:id/url_bar",
+            "com.microsoft.emmx" to "com.microsoft.emmx:id/url_bar",
+            "com.sec.android.app.sbrowser" to "com.sec.android.app.sbrowser:id/location_bar_edit_text",
+            "org.mozilla.firefox" to "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
+            "com.opera.browser" to "com.opera.browser:id/url_field",
+            "com.duckduckgo.mobile.android" to "com.duckduckgo.mobile.android:id/omnibarTextInput",
+        )
+
+        @Volatile private var instance: GuardService? = null
+
+        /** Called when new rules arrive; safe from any thread. */
+        fun rulesChanged() {
+            val s = instance ?: return
+            s.handler.post { s.onRulesChanged() }
+        }
     }
 }
 
@@ -255,11 +427,7 @@ object ChatTitle {
                 ?.takeIf { it.isNotEmpty() }?.let { return it }
         }
         val topLimit = (service.resources.displayMetrics.heightPixels * 0.16).toInt()
-        val appLabel = try {
-            service.packageManager.getApplicationLabel(service.packageManager.getApplicationInfo(pkg, 0)).toString()
-        } catch (e: Exception) {
-            ""
-        }
+        val appLabel = Usage.label(service, pkg)
         var best: Pair<Rect, String>? = null
         val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
         var visited = 0
