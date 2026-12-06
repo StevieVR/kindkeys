@@ -52,6 +52,7 @@ final class CalloutView: UIView {
     func showBubble(_ text: String, font: UIFont, key k: CGRect, container: CGRect, topLimit: CGFloat,
                     theme: KeyboardTheme, labelOffset: CGFloat = 0) {
         self.theme = theme
+        panelStyle = false
         labels.forEach { $0.removeFromSuperview() }
         labels = []
         highlight.path = nil
@@ -90,6 +91,69 @@ final class CalloutView: UIView {
         selectedIndex = nil
     }
 
+    /// iOS 26+ press-and-hold menu: a rounded panel floating just above the key with the plain letter in it,
+    /// highlighted in grey to begin with; more rows above it when one row would be too wide. Measured on
+    /// Apple's keyboard (iOS 27.2, 402pt wide): cells 37.3pt apart, rows 67.5pt tall with a 47.3pt
+    /// highlight, 9.5pt padding at the sides, 3.5pt above the key, kept 8.3pt in from the screen's edges,
+    /// shown and hidden without animation. The plain letter's cell sits over the key unless that would push
+    /// the panel off the screen. A third-party keyboard can't draw above its own view, so when there isn't
+    /// room the rows get shorter and, failing that, the panel comes down over the key.
+    func showPanel(_ rows: [[String]], base: (row: Int, col: Int), key k: CGRect, container: CGRect,
+                   topLimit: CGFloat, cellWidth: CGFloat, font: UIFont, theme: KeyboardTheme) {
+        self.theme = theme
+        labels.forEach { $0.removeFromSuperview() }
+        labels = []
+        let pad: CGFloat = 9.5, edge: CGFloat = 8.3, gap: CGFloat = 3.5
+        let cols = rows.map(\.count).max() ?? 1
+        let w = CGFloat(cols) * cellWidth + 2 * pad
+        var rowH: CGFloat = 67.5
+        let room = k.minY - gap - topLimit
+        if CGFloat(rows.count) * rowH > room { rowH = max(54, room / CGFloat(rows.count)) }
+        let h = CGFloat(rows.count) * rowH
+        var x = k.midX - (CGFloat(base.col) + 0.5) * cellWidth - pad
+        x = max(container.minX + edge, min(x, container.maxX - edge - w))
+        let y = max(k.minY - gap - h, topLimit)
+        let panel = CGRect(x: x, y: y, width: w, height: h)
+
+        let margin: CGFloat = 12
+        frame = panel.insetBy(dx: -margin, dy: -margin)
+        let local = CGRect(x: margin, y: margin, width: w, height: h)
+        let path = UIBezierPath(roundedRect: local, cornerRadius: min(20, rowH / 2))
+        shape.frame = bounds
+        highlight.frame = bounds
+        shape.path = path.cgPath
+        shape.shadowPath = path.cgPath
+        shape.fillColor = (theme.dark ? KeyboardTheme.rgb(56, 56, 56) : UIColor.white).cgColor
+        shape.strokeColor = nil
+        shape.lineWidth = 0
+        shape.shadowOpacity = theme.dark ? 0.35 : 0.16
+        shape.shadowRadius = 6
+        shape.shadowOffset = CGSize(width: 0, height: 2)
+
+        // Rows go up from the one nearest the key; a short row lines up on the plain letter's side.
+        let cellH = rowH - 20
+        let alignRight = base.col > 0 && base.col == rows[base.row].count - 1
+        options = []
+        cellsInContainer = []
+        for (r, row) in rows.enumerated() {
+            let top = panel.maxY - CGFloat(r + 1) * rowH + (rowH - cellH) / 2
+            let shift = alignRight ? CGFloat(cols - row.count) * cellWidth : 0
+            for (c, text) in row.enumerated() {
+                let cell = CGRect(x: panel.minX + pad + shift + CGFloat(c) * cellWidth, y: top, width: cellWidth, height: cellH)
+                options.append(text)
+                cellsInContainer.append(cell)
+                let label = makeLabel(text, font: font)
+                label.frame = cell.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            }
+        }
+        panelStyle = true
+        let start = rows[..<base.row].reduce(0) { $0 + $1.count } + base.col
+        select(index: min(start, options.count - 1))
+    }
+
+    /// iOS 26+ panel: the highlight is grey and the letters stay dark.
+    private var panelStyle = false
+
     /// The row of alternatives shown after holding a key. Slide to choose; the one under the finger is blue.
     func showOptions(_ opts: [String], key k: CGRect, container: CGRect, topLimit: CGFloat, balloonHeight h: CGFloat,
                      cellWidth: CGFloat, font: UIFont, theme: KeyboardTheme) {
@@ -116,12 +180,22 @@ final class CalloutView: UIView {
         select(index: leftToRight ? 0 : options.count - 1)
     }
 
-    /// Picks the option under the finger (x in the container's coordinates).
-    func select(atX x: CGFloat) {
+    /// Picks the option under the finger (in the container's coordinates). With more than one row, the
+    /// finger's height picks the row: the bottom row until it is moved up into a row above.
+    func select(atX x: CGFloat, y: CGFloat? = nil) {
         guard !cellsInContainer.isEmpty else { return }
-        var best = 0
+        var candidates = Array(cellsInContainer.indices)
+        if let y, Set(cellsInContainer.map(\.minY)).count > 1 {
+            let rowTops = Set(cellsInContainer.map(\.minY)).sorted()
+            let rowH = rowTops.count > 1 ? rowTops[1] - rowTops[0] : 0
+            // The row whose band (cell plus its share of the panel) holds the finger; below the panel is the bottom row.
+            let row = rowTops.last { y >= $0 - (rowH - cellsInContainer[0].height) / 2 } ?? rowTops[0]
+            candidates = candidates.filter { cellsInContainer[$0].minY == row }
+        }
+        var best = candidates[0]
         var bestDistance = CGFloat.greatestFiniteMagnitude
-        for (i, cell) in cellsInContainer.enumerated() {
+        for i in candidates {
+            let cell = cellsInContainer[i]
             let d = cell.contains(CGPoint(x: x, y: cell.midY)) ? 0 : min(abs(cell.minX - x), abs(cell.maxX - x))
             if d < bestDistance { bestDistance = d; best = i }
         }
@@ -130,6 +204,13 @@ final class CalloutView: UIView {
 
     private func select(index: Int) {
         selectedIndex = index
+        if panelStyle {
+            // iOS 26+: a grey rounded square behind the letter, which stays dark.
+            let cell = labels[index].frame
+            highlight.path = UIBezierPath(roundedRect: cell, cornerRadius: 10).cgPath
+            highlight.fillColor = (theme.dark ? KeyboardTheme.rgb(79, 79, 82) : KeyboardTheme.rgb(228, 228, 230)).cgColor
+            return
+        }
         for (i, label) in labels.enumerated() {
             label.textColor = i == index ? .white : theme.textColor
         }
@@ -154,6 +235,7 @@ final class CalloutView: UIView {
 
     /// Draws the shape and moves this view over it. Returns this view's origin in container coordinates.
     private func draw(key k: CGRect, balloon b: CGRect, below: Bool) -> CGPoint {
+        panelStyle = false
         labels.forEach { $0.removeFromSuperview() }
         labels = []
         highlight.path = nil

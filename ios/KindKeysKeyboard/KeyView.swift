@@ -101,6 +101,31 @@ final class KeyView: UIView {
         applyColors()
     }
 
+    private var flashLabel: UILabel?
+
+    /// Shows words on the key for a moment and fades them out (the space bar's language name on iOS 26+).
+    func flash(_ text: String, font: UIFont, hold: TimeInterval, fade: TimeInterval) {
+        flashLabel?.removeFromSuperview()
+        let l = UILabel()
+        l.text = text
+        l.font = font
+        l.textColor = theme.textColor
+        l.textAlignment = .center
+        l.adjustsFontSizeToFitWidth = true
+        l.minimumScaleFactor = 0.6
+        l.frame = bounds.insetBy(dx: 6, dy: 0)
+        l.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        l.isAccessibilityElement = false
+        addSubview(l)
+        flashLabel = l
+        UIView.animate(withDuration: fade, delay: hold, options: [.allowUserInteraction, .curveEaseInOut]) {
+            l.alpha = 0
+        } completion: { [weak self] _ in
+            l.removeFromSuperview()
+            if self?.flashLabel === l { self?.flashLabel = nil }
+        }
+    }
+
     func setContentHidden(_ hidden: Bool) {
         UIView.animate(withDuration: 0.15) {
             self.label.alpha = hidden ? 0 : 1

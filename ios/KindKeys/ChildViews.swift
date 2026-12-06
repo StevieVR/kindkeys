@@ -306,7 +306,7 @@ struct KeyboardSetupView: View {
                 TextField("Type here with ReThink", text: $practice, axis: .vertical)
                     .accessibilityIdentifier("setup.practice")
             } footer: {
-                if added { Label("ReThink Keyboard is on.", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                if added { Label("ReThink Keyboard is on.", systemImage: "checkmark.circle.fill").foregroundStyle(Color.ink) }
             }
             if let finish {
                 Section {
@@ -327,9 +327,9 @@ struct KeyboardSetupView: View {
         HStack(alignment: .top, spacing: 14) {
             Text("\(n)")
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onInk)
                 .frame(width: 26, height: 26)
-                .background(Circle().fill(Color.rethink))
+                .background(Circle().fill(Color.ink))
             Text(text)
         }
         .padding(.vertical, 2)
@@ -442,7 +442,7 @@ struct AskView: View {
                 Section {
                     TextField("Why? (optional)", text: $note, axis: .vertical)
                 } footer: {
-                    if sent { Label("Sent. You'll see the answer when your parent replies.", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                    if sent { Label("Sent. You'll see the answer when your parent replies.", systemImage: "checkmark.circle.fill").foregroundStyle(Color.ink) }
                     ErrorText(message: error)
                 }
             }

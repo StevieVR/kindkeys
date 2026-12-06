@@ -124,6 +124,14 @@ final class TopBarView: UIView {
             slotButtons[i].isEnabled = slot != nil
             slotBackgrounds[i].backgroundColor = slot?.highlighted == true ? theme.suggestionHighlight : .clear
         }
+        // iOS 26+: a word that's new in its slot wipes in from the left.
+        let titles = slotButtons.map { $0.title(for: .normal) }
+        let changed = (0..<3).filter { titles[$0] != nil && titles[$0] != shownTitles[$0] }
+        shownTitles = titles
+        if theme.modern && !showBanner && !changed.isEmpty {
+            layoutIfNeeded()
+            changed.forEach { reveal(slotButtons[$0]) }
+        }
         for (i, divider) in dividers.enumerated() {
             divider.backgroundColor = theme.divider
             let nextToHighlight = slots.indices.contains(i) && slots[i].highlighted
@@ -143,6 +151,38 @@ final class TopBarView: UIView {
             styleButtons(hideTitle: banner.kind == .confirm ? "Keep editing" : "Hide")
         }
         setNeedsLayout()
+    }
+
+    private var shownTitles: [String?] = [nil, nil, nil]
+
+    /// Apple's suggestion words appear with a soft edge sweeping left to right, about 0.17s per word
+    /// (measured at 60fps on an iPhone with iOS 27).
+    private func reveal(_ button: UIButton) {
+        guard UIView.areAnimationsEnabled, !UIAccessibility.isReduceMotionEnabled, let label = button.titleLabel else { return }
+        button.layoutIfNeeded()
+        let b = label.bounds
+        guard b.width > 0, b.height > 0 else { return }
+        let soft = max(b.width * 0.6, 12)
+        let total = b.width * 2 + soft
+        let mask = CAGradientLayer()
+        mask.startPoint = CGPoint(x: 0, y: 0.5)
+        mask.endPoint = CGPoint(x: 1, y: 0.5)
+        mask.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor, UIColor.clear.cgColor]
+        mask.locations = [0, NSNumber(value: Double(b.width / total)), NSNumber(value: Double((b.width + soft) / total)), 1]
+        mask.anchorPoint = .zero
+        mask.frame = CGRect(x: 0, y: 0, width: total, height: b.height)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak label, weak mask] in
+            if let label, label.layer.mask === mask { label.layer.mask = nil }
+        }
+        let sweep = CABasicAnimation(keyPath: "position.x")
+        sweep.fromValue = -(b.width + soft)
+        sweep.toValue = 0
+        sweep.duration = 0.17
+        sweep.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        mask.add(sweep, forKey: "reveal")
+        label.layer.mask = mask
+        CATransaction.commit()
     }
 
     /// iOS-style capsule buttons: glass "Hide" and a red prominent-glass "Delete message" on iOS 26+,

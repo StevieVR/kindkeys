@@ -74,6 +74,35 @@ enum KeyboardLayout {
         ".com": [".net", ".org", ".edu", ".us", ".co.uk"],
     ]
 
+    /// iOS 26+ press-and-hold menus where Apple's own have been seen (iOS 27.2 simulator: a, e; an iPhone on
+    /// iOS 27: d, w, y): left to right, the row nearest the key first. They include the plain letter.
+    static let modernAccents: [String: [[String]]] = [
+        "a": [["a", "à", "á", "â", "ä", "ǎ"], ["æ", "ã", "å", "ā", "ă", "ą"]],
+        "e": [["ë", "é", "e", "è", "ê", "ě", "ẽ", "ē", "ė", "ę"]],
+        "d": [["d", "ď", "ð"]],
+        "w": [["w", "ŵ"]],
+        "y": [["ÿ", "ŷ", "ý", "y"]],
+    ]
+
+    /// The iOS 26+ menu for a held key: Apple's where known, otherwise the plain key followed by its
+    /// alternatives, running away from the nearer screen edge, in as many rows as the width needs.
+    static func accentRows(for c: String, keyMidX: CGFloat, width: CGFloat, cellWidth: CGFloat)
+        -> (rows: [[String]], base: (row: Int, col: Int))? {
+        let plain = c.lowercased()
+        if let rows = modernAccents[plain] {
+            return (rows, (0, rows[0].firstIndex(of: plain) ?? 0))
+        }
+        guard let alts = alternates[plain], !alts.isEmpty else { return nil }
+        let all = [c] + alts
+        let maxCols = max(2, Int((width - 2 * 8.3 - 19) / cellWidth))
+        let rowCount = (all.count + maxCols - 1) / maxCols
+        let perRow = (all.count + rowCount - 1) / rowCount
+        var rows = stride(from: 0, to: all.count, by: perRow).map { Array(all[$0..<min($0 + perRow, all.count)]) }
+        let rightSide = keyMidX > width / 2
+        if rightSide { rows = rows.map { $0.reversed() } }
+        return (rows, (0, rightSide ? rows[0].count - 1 : 0))
+    }
+
     static func keys(mode: KeyboardMode, metrics m: KeyboardMetrics, showGlobe: Bool, bottom: BottomRow) -> [Key] {
         let rows: [[String]]
         switch mode {

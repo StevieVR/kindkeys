@@ -112,6 +112,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         debugLog("appearing")
         keyboardOpened()
+        DispatchQueue.main.async { [weak self] in self?.keyboardView.flashLanguage(Self.languageName) }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -538,7 +539,11 @@ final class KeyboardViewController: UIInputViewController {
             updateShift()
         }
         refresh()
+        if !show { keyboardView.flashLanguage(Self.languageName) }
     }
+
+    /// The layout's language as iOS names it on the space bar.
+    static let languageName = "English (US)"
 
     private func hideBanner() {
         if confirmingSend {

@@ -1,40 +1,49 @@
 import SwiftUI
+import UIKit
 
-/// ReThink's look: Apple's own (inset grouped lists, SF Symbols, Liquid Glass on iOS 26 and later).
+/// ReThink's look: Apple's own, in black and white — inset grouped lists, SF Symbols, SF Pro, Liquid Glass
+/// on iOS 26 and later, and iOS's own animations. The only colour is the system red for destructive things.
 extension Color {
-    static let rethink = Color(red: 0.184, green: 0.435, blue: 0.369)
+    /// The accent: black in light mode, white in dark (iOS's label colour).
+    static let ink = Color(uiColor: .label)
+    /// Text and symbols on top of `ink`: white in light mode, black in dark.
+    static let onInk = Color(uiColor: .systemBackground)
+    /// A switch that is on: black in light mode; mid grey in dark, where a white track would hide the knob.
+    static let switchOn = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .systemGray : .label })
+    /// Settings-style icon tiles, like iOS 26's "Clear" icons: grey glass with a white symbol.
+    static let tileTop = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark ? UIColor(white: 0.36, alpha: 1) : UIColor(white: 0.62, alpha: 1)
+    })
+    static let tileBottom = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark ? UIColor(white: 0.24, alpha: 1) : UIColor(white: 0.46, alpha: 1)
+    })
+}
 
-    static func named(_ name: String) -> Color {
-        switch name {
-        case "purple": return .purple
-        case "pink": return .pink
-        case "red": return .red
-        case "orange": return .orange
-        case "yellow": return .yellow
-        case "green": return .green
-        case "teal": return .teal
-        case "indigo": return .indigo
-        default: return .blue
-        }
+/// Switches in ReThink: iOS's own switch, in black and white.
+struct InkSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).toggleStyle(.switch).tint(.switchOn)
     }
 }
 
 extension View {
-    /// The main button on a screen: prominent Liquid Glass on iOS 26+, a filled capsule before.
+    /// The main button on a screen: prominent Liquid Glass on iOS 26+, a filled capsule before; black with
+    /// white words in light mode, white with black words in dark.
     @ViewBuilder func prominentButton() -> some View {
         if #available(iOS 26.0, *) {
-            self.buttonStyle(.glassProminent).controlSize(.large)
+            self.buttonStyle(.glassProminent).controlSize(.large).tint(.ink).foregroundStyle(Color.onInk)
         } else {
             self.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+                .tint(.ink).foregroundStyle(Color.onInk)
         }
     }
 
-    /// A secondary button: Liquid Glass on iOS 26+, a tinted capsule before.
+    /// A secondary button: Liquid Glass on iOS 26+, a grey capsule before.
     @ViewBuilder func glassButton() -> some View {
         if #available(iOS 26.0, *) {
-            self.buttonStyle(.glass).controlSize(.large)
+            self.buttonStyle(.glass).controlSize(.large).foregroundStyle(Color.ink)
         } else {
-            self.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
+            self.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).tint(.ink)
         }
     }
 
@@ -45,6 +54,24 @@ extension View {
         } else {
             self.background(.regularMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
         }
+    }
+
+    /// Content settling in when a page first shows: a short fade and rise, like Apple's setup screens.
+    func appearAnimation(delay: Double = 0) -> some View { modifier(AppearAnimation(delay: delay)) }
+}
+
+private struct AppearAnimation: ViewModifier {
+    let delay: Double
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 12)
+            .onAppear {
+                withAnimation(.smooth(duration: 0.45).delay(delay)) { shown = true }
+            }
     }
 }
 
@@ -66,32 +93,42 @@ struct WideLabel: View {
     }
 }
 
-/// A child's round initial, like the contact photos in Apple's apps.
+/// A person's picture: Apple's default contact picture (a white silhouette on a grey circle), the same
+/// for everyone, like Contacts before a photo is added.
 struct Avatar: View {
     let name: String
-    let color: String
+    var color: String = ""
     var size: CGFloat = 40
 
     var body: some View {
         Circle()
-            .fill(LinearGradient(colors: [Color.named(color).opacity(0.75), Color.named(color)], startPoint: .top, endPoint: .bottom))
-            .frame(width: size, height: size)
+            .fill(LinearGradient(colors: [Color(white: 0.66), Color(white: 0.52)], startPoint: .top, endPoint: .bottom))
             .overlay(
-                Text(String(name.prefix(1)).uppercased())
-                    .font(.system(size: size * 0.45, weight: .semibold, design: .rounded))
+                Image(systemName: "person.fill")
+                    .resizable()
+                    .scaledToFit()
                     .foregroundStyle(.white)
+                    .frame(width: size * 0.62, height: size * 0.62)
+                    .offset(y: size * 0.14)
             )
+            .clipShape(Circle())
+            .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 }
 
-/// A Settings-style row icon: a white symbol on a coloured rounded square.
+/// A Settings-style row icon like iOS 26's "Clear" icons: a white symbol on a grey glass tile.
 struct SettingsIcon: View {
     let symbol: String
-    let color: Color
+    var color: Color = .gray
     var body: some View {
         RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(color.gradient)
+            .fill(LinearGradient(colors: [.tileTop, .tileBottom], startPoint: .top, endPoint: .bottom))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 0.6)
+            )
             .frame(width: 29, height: 29)
             .overlay(Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white))
             .accessibilityHidden(true)
@@ -101,32 +138,39 @@ struct SettingsIcon: View {
 /// A Settings-style row: icon, title, and a value on the right.
 struct SettingsRow: View {
     let symbol: String
-    let color: Color
+    var color: Color = .gray
     let title: String
     var value: String?
     var body: some View {
         HStack(spacing: 14) {
-            SettingsIcon(symbol: symbol, color: color)
+            SettingsIcon(symbol: symbol)
             Text(title)
             Spacer(minLength: 8)
-            if let value { Text(value).foregroundStyle(.secondary).lineLimit(1) }
+            if let value {
+                Text(value).foregroundStyle(.secondary).lineLimit(1)
+                    .contentTransition(.numericText())
+                    .animation(.smooth, value: value)
+            }
         }
     }
 }
 
-/// The big symbol and words at the top of a setup page, like Apple's own setup screens.
+/// The big symbol and words at the top of a setup page, like Apple's own setup screens: the symbol in the
+/// label colour (two-tone), bouncing once as the page appears.
 struct PageHeader: View {
     let symbol: String
     let title: String
     let text: String
-    var color: Color = .rethink
+    var color: Color = .ink
+    @State private var bounce = false
 
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: symbol)
                 .font(.system(size: 54, weight: .regular))
-                .foregroundStyle(color.gradient)
+                .foregroundStyle(Color.ink)
                 .symbolRenderingMode(.hierarchical)
+                .symbolEffect(.bounce, value: bounce)
                 .padding(.bottom, 4)
             Text(title)
                 .font(.largeTitle.bold())
@@ -138,6 +182,8 @@ struct PageHeader: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 8)
+        .appearAnimation()
+        .onAppear { bounce.toggle() }
     }
 }
 
@@ -146,13 +192,14 @@ struct FeatureRow: View {
     let symbol: String
     let title: String
     let text: String
-    var color: Color = .rethink
+    var color: Color = .ink
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             Image(systemName: symbol)
                 .font(.system(size: 28))
-                .foregroundStyle(color)
+                .foregroundStyle(Color.ink)
+                .symbolRenderingMode(.hierarchical)
                 .frame(width: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
@@ -186,6 +233,7 @@ struct ErrorText: View {
             Label(message, systemImage: "exclamationmark.circle")
                 .font(.footnote)
                 .foregroundStyle(.red)
+                .transition(.opacity)
         }
     }
 }

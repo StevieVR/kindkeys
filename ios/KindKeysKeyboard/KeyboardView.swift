@@ -242,7 +242,7 @@ final class KeyboardView: UIView {
             }
             s.last = p
             if s.accent {
-                s.callout?.select(atX: p.x)
+                s.callout?.select(atX: p.x, y: p.y)
                 continue
             }
             guard let action = s.action else { continue }
@@ -375,16 +375,33 @@ final class KeyboardView: UIView {
     }
 
     private func scheduleAccents(_ s: TouchState, for c: String) {
-        guard let alternates = KeyboardLayout.alternates[c.lowercased()], !alternates.isEmpty else { return }
-        s.timer = Timer.scheduledTimer(withTimeInterval: 0.42, repeats: false) { [weak self, weak s] _ in
+        let plain = c.lowercased()
+        guard KeyboardLayout.alternates[plain] != nil || KeyboardLayout.modernAccents[plain] != nil else { return }
+        // Apple's menu opens 0.36-0.41s into a hold (measured at 60fps on an iPhone with iOS 27).
+        s.timer = Timer.scheduledTimer(withTimeInterval: metrics.modern ? 0.39 : 0.42, repeats: false) { [weak self, weak s] _ in
             guard let self, let s, !s.done, let kv = s.keyView else { return }
-            var options = alternates
-            if let cfg = self.config, cfg.mode == .letters, cfg.shift != .off {
-                options = options.map { $0 == "ß" ? $0 : $0.uppercased() }
-            }
+            let upper = (self.config.map { $0.mode == .letters && $0.shift != .off }) ?? false
+            func cased(_ t: String) -> String { upper && t != "ß" ? t.uppercased() : t }
             s.callout?.removeFromSuperview()
             let callout = CalloutView()
             let wide = c.count > 1
+            if self.metrics.modern {
+                let cellWidth: CGFloat = wide ? 56 : 37.3
+                guard let menu = KeyboardLayout.accentRows(for: c, keyMidX: kv.key.frame.midX,
+                                                           width: self.bounds.width, cellWidth: cellWidth) else { return }
+                // Apple's menu letters are a little smaller than the keys' (lowercase 22pt, capitals 21pt).
+                callout.showPanel(menu.rows.map { $0.map(cased) }, base: menu.base, key: kv.key.frame,
+                                  container: self.bounds, topLimit: -self.frame.minY, cellWidth: cellWidth,
+                                  font: wide ? .systemFont(ofSize: 17) : .systemFont(ofSize: upper ? 21 : 22),
+                                  theme: self.theme)
+                self.addSubview(callout)
+                s.callout = callout
+                s.accent = true
+                kv.isPressed = true
+                return
+            }
+            guard let alternates = KeyboardLayout.alternates[plain] else { return }
+            let options = alternates.map(cased)
             // Above the key if it fits inside the keyboard's view (iOS cuts off anything outside it),
             // otherwise below it. iOS 26+ has no bar above the keys when iOS keeps the keyboard at 216pt.
             callout.showOptions(options, key: kv.key.frame, container: self.bounds,
@@ -419,6 +436,13 @@ final class KeyboardView: UIView {
         s.trackX = 0
         unpress(s)
         keyViews.forEach { $0.setContentHidden(true) }
+    }
+
+    /// iOS 26+ puts the keyboard's language on the space bar for a moment when it comes up and when emoji
+    /// closes. Measured on an iPhone with iOS 27: 16pt, shown about 0.8s, then a 0.25s fade.
+    func flashLanguage(_ name: String) {
+        guard metrics.modern, let space = keyViews.first(where: { $0.key.action == .space }) else { return }
+        space.flash(name, font: .systemFont(ofSize: 16), hold: 0.8, fade: 0.25)
     }
 
     // MARK: - Globe

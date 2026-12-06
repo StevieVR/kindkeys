@@ -78,8 +78,8 @@ struct DayPicker: View {
                 Text(Calendar.current.veryShortWeekdaySymbols[i])
                     .font(.subheadline.weight(.semibold))
                     .frame(width: 36, height: 36)
-                    .foregroundStyle(on ? .white : .primary)
-                    .background(Circle().fill(on ? Color.rethink : Color(.tertiarySystemFill)))
+                    .foregroundStyle(on ? Color.onInk : Color.primary)
+                    .background(Circle().fill(on ? Color.ink : Color(.tertiarySystemFill)))
                     .onTapGesture {
                         if on { days.removeAll { $0 == i } } else { days = (days + [i]).sorted() }
                     }
@@ -285,8 +285,8 @@ struct AppleScreenTimeGuide: View {
 
     private func step(_ n: Int, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Text("\(n)").font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                .frame(width: 26, height: 26).background(Circle().fill(Color.rethink))
+            Text("\(n)").font(.subheadline.weight(.bold)).foregroundStyle(Color.onInk)
+                .frame(width: 26, height: 26).background(Circle().fill(Color.ink))
             Text(text)
         }
         .padding(.vertical, 2)

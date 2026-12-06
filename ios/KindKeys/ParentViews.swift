@@ -54,7 +54,7 @@ struct FamilyTab: View {
                 } else if model.family != nil {
                     Section {
                         VStack(spacing: 10) {
-                            Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 44)).foregroundStyle(Color.rethink)
+                            Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 44)).foregroundStyle(Color.ink)
                             Text("Add Your First Child").font(.headline)
                             Text("Then link their phone, choose their limits and get alerts.")
                                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -114,7 +114,7 @@ struct RequestRow: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Image(systemName: request.kind == "time" ? "hourglass" : request.kind == "app" ? "app.badge" : "safari")
-                    .font(.title3).foregroundStyle(Color.rethink).frame(width: 28)
+                    .font(.title3).foregroundStyle(Color.ink).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(request.childName ?? "Your child") is asking").font(.headline)
                     Text(requestText(request)).font(.subheadline)
@@ -156,17 +156,6 @@ struct AddChildView: View {
                         let now = Calendar.current.component(.year, from: Date())
                         ForEach((now - 18)...(now - 3), id: \.self) { Text(String($0)).tag($0) }
                     }
-                }
-                Section("Colour") {
-                    HStack {
-                        ForEach(["blue", "purple", "pink", "orange", "green", "teal", "indigo"], id: \.self) { c in
-                            Circle().fill(Color.named(c)).frame(width: 30, height: 30)
-                                .overlay(Circle().stroke(.primary, lineWidth: color == c ? 2.5 : 0).padding(-4))
-                                .onTapGesture { color = c }
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                    .padding(.vertical, 6)
                 }
                 Section { ErrorText(message: error) }
             }
@@ -408,7 +397,7 @@ struct ChildDetailView: View {
                 if !week.isEmpty {
                     Chart(week) { day in
                         BarMark(x: .value("Day", shortDay(day.day)), y: .value("Minutes", day.minutes))
-                            .foregroundStyle(day.day == d.today.day ? Color.rethink : Color.rethink.opacity(0.35))
+                            .foregroundStyle(day.day == d.today.day ? Color.ink : Color.ink.opacity(0.3))
                             .cornerRadius(4)
                     }
                     .chartYAxis { AxisMarks(position: .trailing) }
@@ -505,7 +494,7 @@ struct ChildDetailView: View {
                 if let place = d.location {
                     let pin = CLLocationCoordinate2D(latitude: place.lat, longitude: place.lon)
                     Map(initialPosition: .region(MKCoordinateRegion(center: pin, latitudinalMeters: 1200, longitudinalMeters: 1200))) {
-                        Marker(d.child.name, coordinate: pin).tint(Color.named(d.child.color))
+                        Marker(d.child.name, coordinate: pin).tint(Color.ink)
                     }
                     .frame(height: 200)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -587,8 +576,8 @@ struct DeviceRow: View {
                 Text(subtitle).font(.footnote).foregroundStyle(.secondary)
             }
             Spacer()
-            if device.locked { Image(systemName: "lock.fill").foregroundStyle(.orange) }
-            if problems > 0 { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+            if device.locked { Image(systemName: "lock.fill").foregroundStyle(.secondary) }
+            if problems > 0 { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.secondary) }
         }
     }
 
