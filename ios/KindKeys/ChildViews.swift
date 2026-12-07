@@ -412,7 +412,8 @@ struct ChildHomeView: View {
             Text(title)
             Spacer()
             Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                .foregroundStyle(ok ? .green : .orange)
+                .foregroundStyle(ok ? Color.ink : Color.red)
+                .contentTransition(.symbolEffect(.replace))
         }
     }
 }

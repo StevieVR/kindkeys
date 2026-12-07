@@ -208,8 +208,7 @@ struct LinkPhoneView: View {
             VStack(spacing: 24) {
                 if approved {
                     PageHeader(symbol: "checkmark.circle.fill", title: "Phone Linked",
-                               text: "\(link?.device?.name ?? "The phone") now belongs to \(child.name). Next, \(child.name) turns on ReThink Keyboard: the app shows them how.",
-                               color: .green)
+                               text: "\(link?.device?.name ?? "The phone") now belongs to \(child.name). Next, \(child.name) turns on \(link?.device?.platform == "android" ? "ReThink Protection" : "ReThink Keyboard"): the app shows them how.")
                 } else if let link, link.status == "claimed", let phone = link.device {
                     PageHeader(symbol: phone.platform == "ios" ? "iphone" : "smartphone", title: "Approve This Phone?",
                                text: "“\(phone.name)” wants to link to \(child.name).\(phone.model.map { " (\($0))" } ?? "")")

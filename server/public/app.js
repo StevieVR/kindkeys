@@ -339,7 +339,7 @@ async function linkPage(child) {
     countdown = offer && left() > 0 && page.startsWith("code") ? h("p", { class: "notice" }, clock()) : null;
     show(nav("", back), approved
       ? h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, h("h1", { class: "large" }, "Phone Linked"),
-        h("p", { class: "subtitle" }, `${link?.device?.name || "The phone"} now belongs to ${child.name}. Next, ${child.name} turns on ReThink Keyboard: the app shows them how.`),
+        h("p", { class: "subtitle" }, `${link?.device?.name || "The phone"} now belongs to ${child.name}. Next, ${child.name} turns on ${link?.device?.platform === "android" ? "ReThink Protection" : "ReThink Keyboard"}: the app shows them how.`),
         h("button", { class: "btn", onclick: back }, "Done"))
       : page.startsWith("claimed")
         ? h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, h("h1", { class: "large" }, "Approve This Phone?"),
