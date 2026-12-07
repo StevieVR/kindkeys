@@ -53,6 +53,8 @@ final class ReThinkParentTests: XCTestCase {
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
         if allow.waitForExistence(timeout: 8) { allow.tap() }
         sleep(2)
+        _ = app.sheets.buttons["Not Now"].firstMatch.waitForExistence(timeout: 4)
+        declineSavePassword()
         shot("parent-family-empty")
 
         // A child, and the code for their phone.
@@ -106,6 +108,7 @@ final class ReThinkParentTests: XCTestCase {
     /// can say it can't be hit while it's in plain view, and XCUITest's own tap then does nothing: tap
     /// where it is on screen instead.
     private func press(_ e: XCUIElement) {
+        declineSavePassword()
         if !app.frame.contains(e.frame) { app.swipeUp() }
         if e.isHittable { return e.tap() }
         // The List row around it is where iOS 27 really draws it (the element's own frame can be off).
@@ -116,6 +119,16 @@ final class ReThinkParentTests: XCTestCase {
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: cell.frame.midX, dy: cell.frame.midY)).tap()
         } else {
             e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+    }
+
+    /// iOS offers to save the new account's password in a sheet over the page, which takes the taps meant
+    /// for the page (Add Child sits right under it): say Not Now.
+    private func declineSavePassword() {
+        let notNow = app.sheets.buttons["Not Now"].firstMatch
+        if notNow.exists {
+            notNow.tap()
+            sleep(1)
         }
     }
 

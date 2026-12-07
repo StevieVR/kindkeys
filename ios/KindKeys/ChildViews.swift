@@ -23,16 +23,18 @@ struct ChildIntroView: View {
                     FeatureRow(symbol: "location", title: "Location, if your parent turns it on",
                                text: "iOS will ask you first, and you'll see it in Settings.")
                 }
-                Toggle("I know about ReThink and what it shares", isOn: $agreed)
-                    .padding(16)
-                    .glassCard(radius: 20)
-                    .accessibilityIdentifier("child.agree")
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 16)
         }
         .bottomButtons {
             VStack(spacing: 12) {
+                // Right above the buttons it unlocks, so it's never hidden under them.
+                Toggle("I know about ReThink and what it shares", isOn: $agreed)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .glassCard(radius: 20)
+                    .accessibilityIdentifier("child.agree")
                 Button { scanning = true } label: { WideLabel("Scan Code", symbol: "qrcode.viewfinder") }
                     .prominentButton()
                     .disabled(!agreed)
