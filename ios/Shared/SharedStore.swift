@@ -105,6 +105,22 @@ final class SharedStore {
         set { defaults.set(newValue, forKey: "other_keyboard_told_at") }
     }
 
+    /// The text box the keyboard was last in and the text in it, kept when the keyboard goes away so the
+    /// next one (iOS makes a new keyboard each time it comes back) can see what was typed without it.
+    func leaveBox(document: String?, text: String) {
+        defaults.set(document ?? "", forKey: "left_document")
+        defaults.set(text.count <= 4000 ? text : nil, forKey: "left_text")
+    }
+
+    /// The box the last keyboard left, once (it's forgotten as it's read).
+    func takeLeftBox() -> (document: String?, text: String)? {
+        guard let text = defaults.string(forKey: "left_text") else { return nil }
+        let document = defaults.string(forKey: "left_document")
+        defaults.removeObject(forKey: "left_text")
+        defaults.removeObject(forKey: "left_document")
+        return (document?.isEmpty == false ? document : nil, text)
+    }
+
     /// When the child was last reminded to switch back to ReThink Keyboard.
     var keyboardReminderAt: Date? {
         get { defaults.object(forKey: "keyboard_reminder_at") as? Date }

@@ -86,9 +86,10 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        // What the keyboard last saw, if iOS didn't say it was going away (a new keyboard has seen nothing).
-        noticeTypedElsewhere(leftWith ?? (lastDocument, lastText), now: currentText, document: documentID)
-        leftWith = nil
+        // iOS makes a new keyboard each time it comes back: what the last one saw is in the shared store.
+        if let left = store.takeLeftBox() {
+            noticeTypedElsewhere((left.document.flatMap(UUID.init(uuidString:)), left.text), now: currentText, document: documentID)
+        }
         mode = initialMode
         showingEmoji = false
         lastText = currentText
@@ -225,37 +226,17 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        leftWith = (lastDocument, lastText)
+        // The box and its text, for the next keyboard to see whether something was typed there without
+        // ReThink. (On the way out iOS may already have cut the keyboard off from the box: put away, the
+        // keyboard sees no text at all; switched to another keyboard or the app gone to the background,
+        // it still does. So what the keyboard last saw is kept, not what it can see now.)
+        store.leaveBox(document: lastDocument?.uuidString, text: lastText)
         keyboardView.cancelAllTouches()
         emojiPanel?.stopTimers()
-        lifecycleLog("disappearing", animated)
-    }
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        lifecycleLog("disappeared", animated)
-    }
-
-    /// Test builds: what the keyboard can see as it goes away, to find what tells switching to another
-    /// keyboard (iOS's globe) apart from the keyboard being put away (written to the simulator's log).
-    private func lifecycleLog(_ event: String, _ animated: Bool) {
-        #if DEBUG
-        let before = proxy.documentContextBeforeInput
-        NSLog("ReThink keyboard: %@, animated %ld, window %@, superview %ld, has text %ld, before %@, document %@, "
-              + "input mode %@, being dismissed %ld, moving from parent %ld, height %.1f",
-              event, animated ? 1 : 0, view.window.map { "\($0.bounds.size) key \($0.isKeyWindow ? 1 : 0)" } ?? "none",
-              view.superview == nil ? 0 : 1, proxy.hasText ? 1 : 0, before.map { "\($0.count) chars" } ?? "nil",
-              documentID?.uuidString.prefix(8).description ?? "none",
-              proxy.documentInputMode?.primaryLanguage ?? "none", isBeingDismissed ? 1 : 0,
-              isMovingFromParent ? 1 : 0, view.bounds.height)
-        #endif
+        debugLog("disappearing")
     }
 
     // MARK: - Another keyboard
-
-    /// The text box and its text when the keyboard went away, to see on its return whether something
-    /// was typed there without ReThink.
-    private var leftWith: (document: UUID?, text: String)?
 
     /// Back in the same text box, with words in it that ReThink didn't type: the child picked another
     /// keyboard from iOS's globe key and typed with it (or, perhaps, dictated). iOS doesn't let a keyboard
@@ -327,7 +308,6 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
-        if view.window == nil { lifecycleLog("text changed while away", false) }
         let text = currentText
         let document = documentID
         // The app emptied the same text box by itself: the message was sent. (An empty box after
@@ -771,6 +751,13 @@ final class KeyboardViewController: UIInputViewController {
         return true
     }
 
+    /// Whether the suggestion bar is up (or would be, but for a warning, so the keys don't move when one
+    /// comes and goes): then the rows sit closer together to give the words room above the keys.
+    private var barRows: Bool { showsSuggestionBar && !showingEmoji && suggestionsFit }
+
+    /// The keys' sizes and places: Apple's, or with the rows closer together under the suggestion bar.
+    private var keysMetrics: KeyboardMetrics { KeyboardMetrics(width: metrics.width, closeRows: barRows) }
+
     /// Height of the strip above the keys (or above the emoji grid).
     private var topHeight: CGFloat {
         if banner != nil { return topBar.bannerHeight(width: metrics.width) }
@@ -801,7 +788,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refresh() {
-        let showSuggestions = showsSuggestionBar && !showingEmoji && banner == nil && suggestionsFit
+        let showSuggestions = barRows && banner == nil
         suggestions = showSuggestions
             ? assist.suggest(before: proxy.documentContextBeforeInput ?? "", autocorrect: autocorrectEnabled)
             : .empty
@@ -818,7 +805,7 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.apply(.init(width: metrics.width, mode: mode, shift: shift,
                                  bottom: BottomRow(proxy.keyboardType ?? .default), showGlobe: needsInputModeSwitchKey,
                                  dark: isDark, returnTitle: r.title, returnSymbol: r.symbol, returnPrimary: r.primary,
-                                 returnEnabled: enabled))
+                                 returnEnabled: enabled, closeRows: barRows))
     }
 
     private func layoutViews() {
@@ -834,14 +821,16 @@ final class KeyboardViewController: UIInputViewController {
         // The keys always sit at the bottom, right above iOS's globe bar, whatever height iOS gives us.
         // The strip above them gets what's left; if iOS won't make room for a warning, the warning covers
         // the top of the keys instead of pushing keys off the bottom.
-        let lower = showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight - m.bottomOverhang
+        let k = keysMetrics
+        let lower = showingEmoji ? m.topBarHeight + m.keysHeight : k.keysHeight - k.bottomOverhang
         let keysY = view.bounds.height - lower
         var barHeight = banner != nil ? min(top, view.bounds.height) : min(top, max(0, keysY))
         var barY = max(0, keysY - barHeight)
         if banner == nil && !showingEmoji && keysY < top {
-            // Not quite room for the full bar (226pt on iOS 26+): a slightly shorter one over the gap
-            // above the first row, kept inside the view since iOS hides anything drawn above it.
-            barHeight = min(top, max(0, barRoom))
+            // Not room for the full bar (226pt on iOS 26+): a shorter one at the top of the view, since iOS
+            // hides anything drawn above it. With the rows closer together it's 24pt, Apple's highlight
+            // height, ending 6pt above the first row (the words 18pt above it; Apple's are 27).
+            barHeight = min(top, max(0, keysY + k.firstRowTop - (k.closeRows ? 6 : 2)))
             barY = 0
         }
         topBar.isHidden = top == 0
@@ -853,8 +842,8 @@ final class KeyboardViewController: UIInputViewController {
             root.bringSubviewToFront(keyboardView)
         }
         keyboardView.isHidden = showingEmoji
-        keyboardView.frame = CGRect(x: 0, y: view.bounds.height - m.keysHeight + m.bottomOverhang,
-                                    width: m.width, height: m.keysHeight)
+        keyboardView.frame = CGRect(x: 0, y: view.bounds.height - k.keysHeight + k.bottomOverhang,
+                                    width: m.width, height: k.keysHeight)
         if let panel = emojiPanel {
             // As tall as it asked for, or as much as there is when iOS gives less (216pt on iOS 26+).
             panel.isHidden = !showingEmoji

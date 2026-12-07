@@ -91,15 +91,20 @@ struct KeyboardMetrics {
     let width: CGFloat
     let landscape: Bool
     let modern: Bool
+    /// iOS 26+ with the suggestion bar up: the rows 8pt apart instead of Apple's 11 (keys the same size).
+    /// iOS gives a third-party keyboard 226pt at most, so this is the only way to leave the words about
+    /// as much room above the keys as on Apple's keyboard, which is 28pt taller.
+    let closeRows: Bool
 
-    init(width: CGFloat) {
+    init(width: CGFloat, closeRows: Bool = false) {
         self.width = width
         self.landscape = width > 500
         self.modern = isModernKeyboard && width <= 500
+        self.closeRows = closeRows && modern
     }
 
-    var rowHeight: CGFloat { landscape ? 40 : 54 }
-    var verticalGap: CGFloat { landscape ? 6 : (modern ? 11 : 12) }
+    var rowHeight: CGFloat { landscape ? 40 : (closeRows ? 51 : 54) }
+    var verticalGap: CGFloat { landscape ? 6 : (modern ? (closeRows ? 8 : 11) : 12) }
     var keyHeight: CGFloat { rowHeight - verticalGap }
     /// Top of the first row of keys inside the keys area.
     var firstRowTop: CGFloat { modern ? 8 : verticalGap / 2 }
