@@ -370,14 +370,12 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         let box = app.textFields["gallery.default"]
         XCTAssertTrue(box.waitForExistence(timeout: 10))
         box.tap()
-        report += "switch: \(app.switchToReThinkKeyboard())
-"
+        report += "switch: \(app.switchToReThinkKeyboard())\n"
         XCTAssertTrue(space.waitForExistence(timeout: 6), "ReThink keyboard not showing")
         let clock = DateFormatter()
         clock.dateFormat = "HH:mm:ss.SSS"
         func mark(_ step: String) {
-            report += "\(clock.string(from: Date())) \(step)
-"
+            report += "\(clock.string(from: Date())) \(step)\n"
             print("STEP \(step)")
         }
         func shot(_ name: String) {
@@ -395,8 +393,7 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         sleep(2)
         mark("1b. box tapped again")
         box.tap()
-        report += "  -> \(onReThink())
-"
+        report += "  -> \(onReThink())\n"
         sleep(1)
 
         mark("2. one tap on the globe")
@@ -408,11 +405,9 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         box.typeText(" there")
         sleep(1)
         mark("2c. back to ReThink")
-        report += "  \(app.switchToReThinkKeyboard())
-"
+        report += "  \(app.switchToReThinkKeyboard())\n"
         sleep(2)
-        report += "  box: '\(box.value as? String ?? "")'
-"
+        report += "  box: '\(box.value as? String ?? "")'\n"
         shot("2-back-on-rethink")
 
         mark("3. Emoji from the globe's list")
@@ -428,17 +423,13 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
             mark("3b. ABC on Apple's emoji keyboard")
             let abc = NSPredicate(format: "label ==[c] 'ABC' OR label ==[c] 'letters'")
             let key = app.keys.matching(abc).firstMatch.exists ? app.keys.matching(abc).firstMatch : app.buttons.matching(abc).firstMatch
-            if key.exists { key.tap() } else { report += "  !! no ABC key
-" }
-            report += "  -> \(onReThink())
-"
+            if key.exists { key.tap() } else { report += "  !! no ABC key\n" }
+            report += "  -> \(onReThink())\n"
         } else {
-            report += "  !! no Emoji in the list
-"
+            report += "  !! no Emoji in the list\n"
             globe.tap()
         }
-        if !space.exists { report += "  \(app.switchToReThinkKeyboard())
-" }
+        if !space.exists { report += "  \(app.switchToReThinkKeyboard())\n" }
         sleep(1)
 
         mark("4. the app to the background")
@@ -446,8 +437,7 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         sleep(2)
         mark("4b. the app again")
         app.activate()
-        report += "  -> \(onReThink())
-"
+        report += "  -> \(onReThink())\n"
         sleep(2)
         mark("end")
         save(Data(report.utf8), "switching.txt", folder: "switching")
