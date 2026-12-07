@@ -273,7 +273,15 @@ if [ "$FLOW" = true ]; then
   export TEST_RUNNER_RETHINK_SERVER=http://localhost:8787
   export TEST_RUNNER_RETHINK_PARENT_TOKEN="$PARENT_TOKEN"
   # The parent's screens first (their own account), then the child's iPhone.
+  # Filmed too: the parent's screens show iOS's own tab bar and page animations, to copy on Android.
+  xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone-parent.mp4" > /dev/null 2>&1 &
+  prec=$!
+  sleep 2
   run_tests parent 8 KindKeysUITests/ReThinkParentTests || true
+  kill -INT $prec 2>/dev/null
+  for i in $(seq 1 20); do kill -0 $prec 2>/dev/null || break; sleep 0.5; done
+  kill -0 $prec 2>/dev/null && kill -TERM $prec 2>/dev/null
+  wait $prec 2>/dev/null
   new_link
   export TEST_RUNNER_RETHINK_CODE="$LINK_CODE"
   export TEST_RUNNER_RETHINK_LINK_ID="$LINK_ID"
