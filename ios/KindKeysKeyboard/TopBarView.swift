@@ -275,6 +275,13 @@ final class TopBarView: UIView {
     private var bannerShownAt: CFTimeInterval = 0
     private var bannerSettled: Bool { CACurrentMediaTime() - bannerShownAt > 0.8 }
 
+    /// For that moment the whole card lets touches through to the key underneath, so a letter typed just
+    /// as the warning appears still goes in rather than being lost.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if banner != nil && !bannerSettled { return nil }
+        return super.hitTest(point, with: event)
+    }
+
     @objc private func hideTapped() { if bannerSettled { onHide?() } }
     @objc private func deleteTapped() { if bannerSettled { onDeleteMessage?() } }
 }
