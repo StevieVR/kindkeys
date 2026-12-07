@@ -122,12 +122,14 @@ class ParentActivity : IosActivity() {
     /** Shows a page pushed on top of the tabs. */
     private fun open(view: () -> Unit) {
         stopLinkPoll()
+        hint(IosActivity.Move.PUSH)
         pushed = view
         view()
     }
 
     private fun close() {
         stopLinkPoll()
+        hint(IosActivity.Move.POP)
         flushSave()
         render()
         refresh()
@@ -151,7 +153,7 @@ class ParentActivity : IosActivity() {
         } else p.section {
             for (i in 0 until kids.length()) {
                 val c = kids.getJSONObject(i)
-                val r = row(c.optString("name"), sub = childSummary(c), icon = avatar(c.optString("name"), c.optString("color"), 44), chevron = true, bold = true) {
+                val r = row(c.optString("name"), sub = childSummary(c), icon = avatar(c.optString("name"), 44), chevron = true, bold = true) {
                     open { childPage(c.getString("id")) }
                 }
                 r.contentDescription = c.optString("name")
@@ -159,7 +161,7 @@ class ParentActivity : IosActivity() {
                 if (n > 0) r.addView(badge(n), r.childCount - 1)
             }
         }
-        p.section { action("Add Child", icon = icon("plus", R.color.accent)) { addChild() } }
+        p.section { action("Add Child", icon = icon("plus")) { addChild() } }
     }
 
     private fun badge(n: Int) = TextView(this).apply {
@@ -236,8 +238,8 @@ class ParentActivity : IosActivity() {
         val p = page(Page(this, name, back = { close() }, large = false))
 
         // Header
-        p.add(avatar(name, c.optString("color"), 84), bottom = 8, width = dp(84), gravity = Gravity.CENTER_HORIZONTAL)
-        p.text(name, 24f, weight = 700, center = true, bottom = 2)
+        p.add(avatar(name, 84), bottom = 8, width = dp(84), gravity = Gravity.CENTER_HORIZONTAL)
+        p.titleAfter(p.text(name, 24f, weight = 700, center = true, bottom = 2))
         if (!c.isNull("birthYear")) p.text("Age ${LocalDate.now().year - c.optInt("birthYear")}", 15f, R.color.muted, center = true, bottom = 22) else p.space(18)
 
         // Screen time
@@ -255,7 +257,7 @@ class ParentActivity : IosActivity() {
             view(box)
             val apps = days.optJSONObject(days.length() - 1)?.optJSONArray("apps") ?: JSONArray()
             for (i in 0 until minOf(apps.length(), 3)) apps.getJSONObject(i).let { row(it.optString("name"), value = Rules.duration(it.optInt("minutes"))) }
-            picker("Extra Time Today", listOf("Choose…" to 0, "15 min" to 15, "30 min" to 30, "1 hr" to 60, "2 hr" to 120), 0, icon("plus", R.color.green)) { m ->
+            picker("Extra Time Today", listOf("Choose…" to 0, "15 min" to 15, "30 min" to 30, "1 hr" to 60, "2 hr" to 120), 0, icon("plus")) { m ->
                 if (m > 0) call({ a, t -> a.post("/v1/children/$id/bonus", t, JSONObject().put("minutes", m)) }) { childPage(id, keepScroll = true) }
             }
         }
@@ -266,9 +268,9 @@ class ParentActivity : IosActivity() {
                 val dev = devices.getJSONObject(i)
                 val off = dev.optJSONObject("status")?.optJSONObject("protections")?.let { pr -> pr.keys().asSequence().count { !pr.optBoolean(it, true) } } ?: 0
                 row(dev.optString("name"), sub = listOfNotNull("Seen ${ago(dev.optLong("lastSeen"))}", if (off > 0) "$off protection${if (off > 1) "s" else ""} off" else null).joinToString(" · "),
-                    icon = icon("iphone", if (off > 0) R.color.orange else R.color.gray), chevron = true) { open { deviceDetail(dev, c) } }
+                    icon = icon("iphone"), chevron = true) { open { deviceDetail(dev, c) } }
             }
-            action("Add Phone", icon = icon("plus", R.color.accent)) { open { linkPhone(c) } }
+            action("Add Phone", icon = icon("plus")) { open { linkPhone(c) } }
         }
 
         val mine = (0 until requests.length()).map { requests.getJSONObject(it) }.filter { it.optString("childId") == id }
@@ -277,7 +279,7 @@ class ParentActivity : IosActivity() {
         // Limits
         val st = policy.getJSONObject("screenTime")
         p.section("Daily Limits", "How long the phones can be used each day. Always-allowed apps don't count.") {
-            toggle("Daily Limits", st.optBoolean("enabled"), icon("hourglass", R.color.indigo)) { st.put("enabled", it); save(); redraw() }
+            toggle("Daily Limits", st.optBoolean("enabled"), icon("hourglass")) { st.put("enabled", it); save(); redraw() }
             if (st.optBoolean("enabled")) {
                 val limits = st.getJSONArray("dailyMinutes")
                 val options = listOf("No Limit" to -1) + (listOf(15, 30, 45) + (1..20).map { it * 30 }).map { Rules.duration(it) to it }
@@ -286,23 +288,23 @@ class ParentActivity : IosActivity() {
                 }
             }
         }
-        schedule(p, "Downtime", "moon", R.color.indigo, st.getJSONObject("downtime"), "At bedtime, only calls and always-allowed apps work.", save, redraw)
-        schedule(p, "School Time", "book", R.color.orange, st.getJSONObject("schoolTime"), "During lessons, only calls and always-allowed apps work.", save, redraw)
+        schedule(p, "Downtime", "moon", st.getJSONObject("downtime"), "At bedtime, only calls and always-allowed apps work.", save, redraw)
+        schedule(p, "School Time", "book", st.getJSONObject("schoolTime"), "During lessons, only calls and always-allowed apps work.", save, redraw)
 
         val apps = policy.getJSONObject("apps")
         p.section("Apps", if (hasIPhone) "Enforced on Android phones. On an iPhone, Apple only lets its own Screen Time limit apps." else "With approval on, new apps stay closed until you say yes.") {
-            toggle("Ask to Use New Apps", apps.optBoolean("approveNew"), icon("hand", R.color.green)) { apps.put("approveNew", it); save() }
+            toggle("Ask to Use New Apps", apps.optBoolean("approveNew"), icon("hand")) { apps.put("approveNew", it); save() }
             row("App Limits & Blocking", value = listOfNotNull(
                 apps.optJSONObject("limits")?.length()?.takeIf { it > 0 }?.let { "$it limited" },
                 apps.optJSONArray("blocked")?.length()?.takeIf { it > 0 }?.let { "$it blocked" },
-            ).joinToString(" · "), icon = icon("square.grid", R.color.blue), chevron = true) { open { appsPage(c, policy) } }
+            ).joinToString(" · "), icon = icon("square.grid"), chevron = true) { open { appsPage(c, policy) } }
         }
 
         val web = policy.getJSONObject("web")
         p.section("Websites", "On Android, ReThink checks the address in web browsers. SafeSearch keeps Google, Bing and DuckDuckGo results family-friendly.") {
-            toggle("Block Adult Websites", web.optBoolean("blockAdult"), icon("shield", R.color.danger)) { web.put("blockAdult", it); save() }
-            toggle("SafeSearch", web.optBoolean("safeSearch"), icon("globe", R.color.teal)) { web.put("safeSearch", it); save() }
-            toggle("Only Allowed Websites", web.optBoolean("allowListOnly"), icon("checkmark", R.color.green)) { web.put("allowListOnly", it); save(); redraw() }
+            toggle("Block Adult Websites", web.optBoolean("blockAdult"), icon("shield")) { web.put("blockAdult", it); save() }
+            toggle("SafeSearch", web.optBoolean("safeSearch"), icon("globe")) { web.put("safeSearch", it); save() }
+            toggle("Only Allowed Websites", web.optBoolean("allowListOnly"), icon("checkmark")) { web.put("allowListOnly", it); save(); redraw() }
             row(if (web.optBoolean("allowListOnly")) "Allowed Websites" else "Always Allow", value = web.optJSONArray("allowed")?.length()?.toString(), chevron = true) {
                 open { hostsPage(c, policy, "allowed") }
             }
@@ -311,14 +313,14 @@ class ParentActivity : IosActivity() {
 
         val kb = policy.getJSONObject("keyboard")
         p.section("Messages", "You're told when a message ReThink warned about is sent anyway, or a message suggests $name is struggling.") {
-            toggle("Hurtful Message Alerts", kb.optBoolean("alerts"), icon("exclamationmark.triangle", R.color.orange)) { kb.put("alerts", it); save() }
-            toggle("Include the Message", kb.optBoolean("shareText"), icon("bubble", R.color.teal)) { kb.put("shareText", it); save() }
-            toggle("Wellbeing Alerts", kb.optBoolean("wellbeing"), icon("heart", R.color.pink)) { kb.put("wellbeing", it); save() }
+            toggle("Hurtful Message Alerts", kb.optBoolean("alerts"), icon("exclamationmark.triangle")) { kb.put("alerts", it); save() }
+            toggle("Include the Message", kb.optBoolean("shareText"), icon("bubble")) { kb.put("shareText", it); save() }
+            toggle("Wellbeing Alerts", kb.optBoolean("wellbeing"), icon("heart")) { kb.put("wellbeing", it); save() }
         }
 
         val loc = policy.getJSONObject("location")
         p.section("Location", "$name is asked before their phone shares its location, and can see that it's on.") {
-            toggle("Share Location", loc.optBoolean("enabled"), icon("location", R.color.blue)) { loc.put("enabled", it); save(); redraw() }
+            toggle("Share Location", loc.optBoolean("enabled"), icon("location")) { loc.put("enabled", it); save(); redraw() }
             if (loc.optBoolean("enabled")) {
                 val l = d.optJSONObject("location")
                 if (l == null) row("No location yet", sub = "$name's phone will ask them to allow it.")
@@ -330,8 +332,8 @@ class ParentActivity : IosActivity() {
         }
 
         val count = (0 until alerts.length()).count { alerts.getJSONObject(it).let { a -> a.optString("childId") == id && a.optString("level") != "info" } }
-        p.section { row("Alerts", value = count.toString(), icon = icon("bell", R.color.danger), chevron = true) { open { alertsPage(id) } } }
-        if (hasIPhone) p.section { row("Limits on iPhone", sub = "Use Apple's Screen Time alongside ReThink", icon = icon("iphone", R.color.gray), chevron = true) { open { iphoneGuide(c) } } }
+        p.section { row("Alerts", value = count.toString(), icon = icon("bell"), chevron = true) { open { alertsPage(id) } } }
+        if (hasIPhone) p.section { row("Limits on iPhone", sub = "Use Apple's Screen Time alongside ReThink", icon = icon("iphone"), chevron = true) { open { iphoneGuide(c) } } }
         p.section {
             action("Remove $name", destructive = true) {
                 iosAlert("Remove $name?", "Their phones are unlinked, and their alerts, screen time and locations are deleted.", listOf(
@@ -342,9 +344,9 @@ class ParentActivity : IosActivity() {
         }
     }
 
-    private fun schedule(p: Page, title: String, symbol: String, color: Int, s: JSONObject, footer: String, save: () -> Unit, redraw: () -> Unit) {
+    private fun schedule(p: Page, title: String, symbol: String, s: JSONObject, footer: String, save: () -> Unit, redraw: () -> Unit) {
         p.section(title, footer) {
-            toggle(title, s.optBoolean("enabled"), icon(symbol, color)) { s.put("enabled", it); save(); redraw() }
+            toggle(title, s.optBoolean("enabled"), icon(symbol)) { s.put("enabled", it); save(); redraw() }
             if (s.optBoolean("enabled")) {
                 for ((label, key) in listOf("From" to "start", "To" to "end")) {
                     val r = row(label, value = s.optString(key))
@@ -361,7 +363,7 @@ class ParentActivity : IosActivity() {
                         text = day.take(1); gravity = Gravity.CENTER; textSize = 14f; typeface = Fonts.semibold
                         contentDescription = day
                         fun paint() {
-                            setTextColor(if (i in on) android.graphics.Color.WHITE else col(R.color.ink))
+                            setTextColor(col(if (i in on) R.color.accent_ink else R.color.ink))
                             background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(col(if (i in on) R.color.accent else R.color.fill)) }
                         }
                         paint()
@@ -482,10 +484,10 @@ class ParentActivity : IosActivity() {
         val p = page(Page(this, "Limits on iPhone", back = { open { childPage(child.getString("id")) } }))
         p.subtitle("Apple only lets its own Screen Time limit apps on an iPhone. ReThink still checks messages and tells you about alerts. Set these up on your iPhone, with ${child.optString("name")} in your Family Sharing group:")
         p.section {
-            row("Downtime", sub = "Settings › Screen Time › ${child.optString("name")} › Downtime", icon = icon("moon", R.color.indigo))
-            row("App Limits", sub = "Choose limits for apps and categories.", icon = icon("hourglass", R.color.orange))
-            row("Always Allowed", sub = "Phone, Messages and anything else they always need.", icon = icon("checkmark", R.color.green))
-            row("Content & Privacy", sub = "Limit adult websites, and choose Don't Allow for Keyboard Changes so ReThink stays on.", icon = icon("shield", R.color.danger))
+            row("Downtime", sub = "Settings › Screen Time › ${child.optString("name")} › Downtime", icon = icon("moon"))
+            row("App Limits", sub = "Choose limits for apps and categories.", icon = icon("hourglass"))
+            row("Always Allowed", sub = "Phone, Messages and anything else they always need.", icon = icon("checkmark"))
+            row("Content & Privacy", sub = "Limit adult websites, and choose Don't Allow for Keyboard Changes so ReThink stays on.", icon = icon("shield"))
         }
         p.button("Apple's Guide", prominent = false) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://support.apple.com/108806"))) } }
     }
@@ -511,19 +513,19 @@ class ParentActivity : IosActivity() {
             for (k in pr.keys()) {
                 val on = pr.optBoolean(k)
                 val r = row(PROTECTION_NAMES[k] ?: k, sub = if (on) null else "Turned off")
-                r.addView(glyphView(if (on) "checkmark" else "xmark", col(if (on) R.color.green else R.color.danger), 20, 2.4f))
+                r.addView(glyphView(if (on) "checkmark" else "xmark", col(if (on) R.color.ink else R.color.danger), 20, 2.4f))
             }
         }
         p.section(footer = if (android) "Locking pauses every app except calls and always-allowed apps until you unlock it." else null) {
-            if (android) toggle("Lock Phone", dev.optBoolean("locked"), icon("lock", R.color.danger)) { on ->
+            if (android) toggle("Lock Phone", dev.optBoolean("locked"), icon("lock")) { on ->
                 call({ a, t -> a.post("/v1/devices/$id/lock", t, JSONObject().put("locked", on)) }) { dev.put("locked", on) }
             }
-            action("Play Sound", icon = icon("speaker.wave", R.color.blue)) {
+            action("Play Sound", icon = icon("speaker.wave")) {
                 call({ a, t -> a.post("/v1/devices/$id/commands", t, JSONObject().put("kind", "ring")) }) {
                     iosAlert("Sound Requested", "${dev.optString("name")} will play a sound the next time it checks in, usually within a few minutes.", listOf(AlertButton("OK")))
                 }
             }
-            action("Update Location", icon = icon("location", R.color.blue)) {
+            action("Update Location", icon = icon("location")) {
                 call({ a, t -> a.post("/v1/devices/$id/commands", t, JSONObject().put("kind", "locate")) }) {
                     iosAlert("Location Requested", "The phone will send its location the next time it checks in.", listOf(AlertButton("OK")))
                 }
@@ -567,7 +569,7 @@ class ParentActivity : IosActivity() {
             when (state) {
                 "approved" -> {
                     stopLinkPoll()
-                    p.hero("checkmark", "Phone Linked", "${link?.optJSONObject("device")?.optString("name") ?: "The phone"} now belongs to $name. Next, $name finishes setting up ReThink on it.", tint = R.color.green)
+                    p.hero("checkmark", "Phone Linked", "${link?.optJSONObject("device")?.optString("name") ?: "The phone"} now belongs to $name. Next, $name finishes setting up ReThink on it.", tint = R.color.ink)
                     p.button("Done") { back() }
                 }
                 "claimed" -> {
@@ -638,7 +640,7 @@ class ParentActivity : IosActivity() {
         val list = (0 until alerts.length()).map { alerts.getJSONObject(it) }.filter { childId == null || it.optString("childId") == childId }
             .sortedByDescending { whenOf(it) }
         if (list.isEmpty()) {
-            p.hero("bell", "No Alerts", "You'll see a message here if a hurtful one is sent after a warning, or one suggests your child is struggling.", tint = R.color.gray)
+            p.hero("bell", "No Alerts", "You'll see a message here if a hurtful one is sent after a warning, or one suggests your child is struggling.", tint = R.color.muted)
             return
         }
         val zone = ZoneId.systemDefault()
@@ -649,9 +651,9 @@ class ParentActivity : IosActivity() {
             p.section(header) {
                 for (a in items) {
                     val level = a.optString("level")
-                    val (symbol, color) = when (level) { "wellbeing" -> "heart" to R.color.pink; "info" -> "shield" to R.color.gray; else -> "exclamationmark.triangle" to R.color.orange }
+                    val symbol = when (level) { "wellbeing" -> "heart"; "info" -> "shield"; else -> "exclamationmark.triangle" }
                     val title = "${a.optString("childName").ifEmpty { "ReThink" }} · ${Instant.ofEpochMilli(whenOf(a)).atZone(zone).toLocalTime().format(time)}"
-                    row(title, sub = a.optString("message").take(160), icon = icon(symbol, color), chevron = true) { open { alertDetail(a, childId) } }
+                    row(title, sub = a.optString("message").take(160), icon = icon(symbol), chevron = true) { open { alertDetail(a, childId) } }
                 }
             }
         }
@@ -695,7 +697,7 @@ class ParentActivity : IosActivity() {
         val me = f?.optJSONObject("me")
         val p = page(Page(this, "Settings", tabs = tabs()))
         if (me != null) p.section {
-            row(me.optString("name"), sub = me.optString("email"), icon = avatar(me.optString("name"), "indigo", 56), bold = true)
+            row(me.optString("name"), sub = me.optString("email"), icon = avatar(me.optString("name"), 56), bold = true)
             action("Change Password") { changePassword() }
         }
         val parents = f?.optJSONArray("parents") ?: JSONArray()
@@ -711,14 +713,14 @@ class ParentActivity : IosActivity() {
                         }
                     }) else null)
             }
-            action("Invite a Parent", icon = icon("plus", R.color.accent)) { invite() }
-            action("Join a Family", icon = icon("person.2", R.color.blue)) { join() }
+            action("Invite a Parent", icon = icon("plus")) { invite() }
+            action("Join a Family", icon = icon("person.2")) { join() }
         }
         p.section("Notifications", "Your phone checks for alerts, requests and phones waiting for approval about every 15 minutes.") {
-            toggle("Alerts and Requests", prefs.parentNotifications, icon("bell", R.color.danger)) { setNotifications(it) }
+            toggle("Alerts and Requests", prefs.parentNotifications, icon("bell")) { setNotifications(it) }
         }
         p.section("Server", "The parent website has everything here too, on a computer.") {
-            row("Address", value = Uri.parse(prefs.serverUrl).host ?: prefs.serverUrl, icon = icon("server", R.color.gray))
+            row("Address", value = Uri.parse(prefs.serverUrl).host ?: prefs.serverUrl, icon = icon("server"))
             action("Open Parent Website") { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(prefs.serverUrl))) } }
         }
         p.section {

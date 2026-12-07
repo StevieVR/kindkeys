@@ -106,21 +106,21 @@ class MainActivity : IosActivity() {
         }.also { it.layoutParams = LinearLayout.LayoutParams(dp(96), dp(96)) }, bottom = 14, width = dp(96), gravity = Gravity.CENTER_HORIZONTAL)
         p.text("ReThink", 34f, weight = 700, center = true, bottom = 4)
         p.subtitle("Kinder messages, and a family that's looking out for each other.", center = true)
-        feature(p, "exclamationmark.triangle", R.color.orange, "Think Before Sending", "A gentle warning when a message might hurt someone.")
-        feature(p, "hourglass", R.color.indigo, "Healthy Screen Time", "Daily limits, downtime and app limits your family agrees on.")
-        feature(p, "person.2", R.color.accent, "Parents Stay in the Loop", "Alerts, requests and location, all in one place.")
+        feature(p, "exclamationmark.triangle", "Think Before Sending", "A gentle warning when a message might hurt someone.")
+        feature(p, "hourglass", "Healthy Screen Time", "Daily limits, downtime and app limits your family agrees on.")
+        feature(p, "person.2", "Parents Stay in the Loop", "Alerts, requests and location, all in one place.")
         p.space(20)
         p.button("I'm a Parent") { parentStart() }.contentDescription = "I'm a Parent"
         p.button("Set Up My Child's Phone", prominent = false) { childIntro() }
         p.add(TextView(this).apply {
             text = "Server Settings"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(10)); setOnClickListener { serverSettings { welcome() } }
+            setPadding(0, dp(10), 0, dp(10)); setOnClickListener { hint(IosActivity.Move.PUSH); serverSettings { welcome() } }
         })
     }
 
-    private fun feature(p: Page, symbol: String, color: Int, title: String, body: String) {
+    private fun feature(p: Page, symbol: String, title: String, body: String) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), 0, dp(8), 0) }
-        row.addView(glyphView(symbol, col(color), 34, 1.6f).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(16) })
+        row.addView(glyphView(symbol, col(R.color.ink), 34, 1.6f).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(16) })
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(TextView(this).apply { text = title; textSize = 16f; typeface = Fonts.semibold; setTextColor(col(R.color.ink)) })
         texts.addView(TextView(this).apply { text = body; textSize = 15f; setTextColor(col(R.color.muted)) })
@@ -140,7 +140,7 @@ class MainActivity : IosActivity() {
         val p = Page(this, "Server", back = back, action = "Save" to save)
         p.subtitle("ReThink uses your family's own server. Every phone and the website must use the same one.")
         p.section("Address", "For a server on your computer, use the address it prints, like http://192.168.1.20:8787.") {
-            field = field("https://rethink.example.workers.dev", prefs.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, icon("server", R.color.gray))
+            field = field("https://rethink.example.workers.dev", prefs.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, icon("server"))
         }
         result = p.text("", 15f, R.color.muted, bottom = 16).apply { setPadding(dp(16), 0, dp(16), 0) }
         p.button("Test Connection", prominent = false) { b ->
@@ -150,7 +150,7 @@ class MainActivity : IosActivity() {
                 b.enabled(true)
                 r.onSuccess { j ->
                     result.text = "Connected to ReThink ${j.optString("version")}."
-                    result.setTextColor(col(R.color.green))
+                    result.setTextColor(col(R.color.ink))
                 }.onFailure {
                     result.text = friendly(it)
                     result.setTextColor(col(R.color.danger))
@@ -196,11 +196,11 @@ class MainActivity : IosActivity() {
         }
         if (!signUp) p.add(TextView(this).apply {
             text = "Forgot Password?"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(8)); setOnClickListener { recover() }
+            setPadding(0, dp(8), 0, dp(8)); setOnClickListener { hint(IosActivity.Move.PUSH); recover() }
         })
         if (prefs.serverUrl.isEmpty()) p.add(TextView(this).apply {
             text = "Choose your family's server first: Server Settings"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
-            setOnClickListener { serverSettings { accountForm(signUp) } }
+            setOnClickListener { hint(IosActivity.Move.PUSH); serverSettings { accountForm(signUp) } }
         })
         (name ?: email).requestFocus()
     }
@@ -266,11 +266,11 @@ class MainActivity : IosActivity() {
         val p = Page(this, null, back = { pendingLink = null; welcome() }, large = false)
         p.hero("shield", "Set Up Your Child's Phone", "Do this on your child's phone, together with them.")
         p.section("What ReThink does on this phone") {
-            row("Warns before hurtful messages are sent", sub = "Messages are checked on this phone, with its normal keyboard.", icon = icon("exclamationmark.triangle", R.color.orange))
-            row("Tells your parent about those messages", sub = "Only if one ReThink warned about is sent anyway, or a message suggests you're struggling.", icon = icon("person", R.color.accent))
-            row("Applies your family's screen time rules", sub = "Like downtime and app limits, if your parent sets them.", icon = icon("hourglass", R.color.indigo))
-            row("Shares location if your parent turns it on", sub = "You'll be asked first, and can always see that it's on.", icon = icon("location", R.color.blue))
-            row("Always shows when it's on", sub = "A notification stays while ReThink is on. It never reads passwords.", icon = icon("bell", R.color.pink))
+            row("Warns before hurtful messages are sent", sub = "Messages are checked on this phone, with its normal keyboard.", icon = icon("exclamationmark.triangle"))
+            row("Tells your parent about those messages", sub = "Only if one ReThink warned about is sent anyway, or a message suggests you're struggling.", icon = icon("person"))
+            row("Applies your family's screen time rules", sub = "Like downtime and app limits, if your parent sets them.", icon = icon("hourglass"))
+            row("Shares location if your parent turns it on", sub = "You'll be asked first, and can always see that it's on.", icon = icon("location"))
+            row("Always shows when it's on", sub = "A notification stays while ReThink is on. It never reads passwords.", icon = icon("bell"))
         }
         p.button("Agree and Continue") {
             val link = pendingLink
@@ -293,7 +293,7 @@ class MainActivity : IosActivity() {
         }
         if (prefs.serverUrl.isEmpty()) p.add(TextView(this).apply {
             text = "Choose your family's server first: Server Settings"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0); setOnClickListener { serverSettings { linkChoice() } }
+            setPadding(0, dp(8), 0, 0); setOnClickListener { hint(IosActivity.Move.PUSH); serverSettings { linkChoice() } }
         })
     }
 
@@ -310,7 +310,7 @@ class MainActivity : IosActivity() {
         p.add(boxes, bottom = 20)
         p.add(TextView(this).apply {
             text = "Server Settings"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
-            setOnClickListener { serverSettings { codeEntry() } }
+            setOnClickListener { hint(IosActivity.Move.PUSH); serverSettings { codeEntry() } }
         })
         boxes.post { boxes.focus() }
     }
@@ -412,22 +412,22 @@ class MainActivity : IosActivity() {
         page = p
         p.subtitle("Turn these on so ReThink can protect this phone and apply your family's rules. Your parent can see which are on.")
         p.section("Needed") {
-            step(this, guard, "ReThink Protection", "Checks messages and applies your family's rules. Android calls this an accessibility service.", "shield", R.color.accent) { disclosure() }
-            step(this, usage, "Screen Time", "Counts how long apps are used, for limits and your parent's screen time view.", "hourglass", R.color.indigo) {
+            step(this, guard, "ReThink Protection", "Checks messages and applies your family's rules. Android calls this an accessibility service.", "shield") { disclosure() }
+            step(this, usage, "Screen Time", "Counts how long apps are used, for limits and your parent's screen time view.", "hourglass") {
                 val i = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
                 if (Build.VERSION.SDK_INT >= 29) i.data = Uri.parse("package:$packageName")
                 runCatching { startActivity(i) }.onFailure { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
             }
-            step(this, admin, "Uninstall Protection", "ReThink can't be removed without your parent being told.", "lock", R.color.gray) {
+            step(this, admin, "Uninstall Protection", "ReThink can't be removed without your parent being told.", "lock") {
                 startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                     .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(this@MainActivity, AdminReceiver::class.java))
                     .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, getString(R.string.admin_description)))
             }
-            if (Build.VERSION.SDK_INT >= 33) step(this, notif, "Notifications", "Shows that ReThink is on, and answers to your requests.", "bell", R.color.pink) {
+            if (Build.VERSION.SDK_INT >= 33) step(this, notif, "Notifications", "Shows that ReThink is on, and answers to your requests.", "bell") {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
             }
             if (rules.locationOn) step(this, location && Protections.backgroundLocation(this@MainActivity), "Location",
-                "Your parent turned on location sharing. Choose “Allow all the time” so it works in the background.", "location", R.color.blue) {
+                "Your parent turned on location sharing. Choose “Allow all the time” so it works in the background.", "location") {
                 if (!location) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2)
                 else if (Build.VERSION.SDK_INT >= 29) requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 3)
             }
@@ -438,8 +438,8 @@ class MainActivity : IosActivity() {
             }
         }
         if (rules.blockAdult) p.section("Recommended", "Settings › Network & internet › Private DNS › Private DNS provider hostname: family.cloudflare-dns.com. This blocks adult websites in every app, not only browsers.") {
-            row("Adult Website Filter", sub = if (privateDnsOn()) "On for every app" else "Blocks adult websites in every app", icon = icon("globe", R.color.teal))
-                .addView(if (privateDnsOn()) glyphView("checkmark", col(R.color.green), 22, 2.4f) else capsule("Copy", prominent = false, small = true) {
+            row("Adult Website Filter", sub = if (privateDnsOn()) "On for every app" else "Blocks adult websites in every app", icon = icon("globe"))
+                .addView(if (privateDnsOn()) glyphView("checkmark", col(R.color.ink), 22, 2.4f) else capsule("Copy", prominent = false, small = true) {
                     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Private DNS", "family.cloudflare-dns.com"))
                     runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
                 })
@@ -461,9 +461,9 @@ class MainActivity : IosActivity() {
         return mode == "hostname" && host.contains("family")
     }
 
-    private fun step(s: Section, done: Boolean, title: String, body: String, symbol: String, color: Int, turnOn: () -> Unit) {
-        val r = s.row(title, sub = body, icon = s.icon(symbol, color))
-        r.addView(if (done) glyphView("checkmark", col(R.color.green), 22, 2.4f).apply { contentDescription = "$title is on" }
+    private fun step(s: Section, done: Boolean, title: String, body: String, symbol: String, turnOn: () -> Unit) {
+        val r = s.row(title, sub = body, icon = s.icon(symbol))
+        r.addView(if (done) glyphView("checkmark", col(R.color.ink), 22, 2.4f).apply { contentDescription = "$title is on" }
         else capsule("Turn On", small = true) { turnOn() }.apply { contentDescription = "Turn on $title" })
     }
 
@@ -509,46 +509,46 @@ class MainActivity : IosActivity() {
         page = p
         if (y > 0) p.scrollTo(y)
         p.section {
-            if (ready) row("ReThink Is On", sub = "Linked to ${prefs.familyName?.takeIf { it.isNotEmpty() } ?: "your family"} as ${prefs.deviceName}", icon = icon("checkmark", R.color.green))
-            else row("Finish Setting Up", sub = "Some protections are off. Your parent can see this.", icon = icon("exclamationmark.triangle", R.color.orange), chevron = true) { setup() }
-            if (prefs.locked) row("This Phone Is Locked", sub = "Your parent locked it for now. Calls still work.", icon = icon("lock", R.color.danger))
+            if (ready) row("ReThink Is On", sub = "Linked to ${prefs.familyName?.takeIf { it.isNotEmpty() } ?: "your family"} as ${prefs.deviceName}", icon = icon("checkmark"))
+            else row("Finish Setting Up", sub = "Some protections are off. Your parent can see this.", icon = icon("exclamationmark.triangle"), chevron = true) { setup() }
+            if (prefs.locked) row("This Phone Is Locked", sub = "Your parent locked it for now. Calls still work.", icon = icon("lock"))
         }
 
         val limit = rules.dailyLimit(day)
         val time = LocalTime.now()
         val minute = time.hour * 60 + time.minute
         p.section("Today") {
-            row("Screen Time", value = Rules.duration(counted) + (limit?.let { " of ${Rules.duration(it + bonus)}" } ?: ""), icon = icon("hourglass", R.color.indigo))
-            if (bonus > 0) row("Extra Time", value = Rules.duration(bonus), icon = icon("plus", R.color.green))
+            row("Screen Time", value = Rules.duration(counted) + (limit?.let { " of ${Rules.duration(it + bonus)}" } ?: ""), icon = icon("hourglass"))
+            if (bonus > 0) row("Extra Time", value = Rules.duration(bonus), icon = icon("plus"))
             if (rules.screenTimeOn && rules.downtime.enabled) {
                 val now = rules.downtime.activeAt(day, minute)
-                row("Downtime", value = if (now) "Until ${rules.downtime.endText}" else "${Schedule.clock(rules.downtime.start)}–${rules.downtime.endText}", icon = icon("moon", R.color.indigo))
+                row("Downtime", value = if (now) "Until ${rules.downtime.endText}" else "${Schedule.clock(rules.downtime.start)}–${rules.downtime.endText}", icon = icon("moon"))
             }
             if (rules.screenTimeOn && rules.schoolTime.enabled && rules.schoolTime.days.contains(day)) {
-                row("School Time", value = "${Schedule.clock(rules.schoolTime.start)}–${rules.schoolTime.endText}", icon = icon("book", R.color.orange))
+                row("School Time", value = "${Schedule.clock(rules.schoolTime.start)}–${rules.schoolTime.endText}", icon = icon("book"))
             }
         }
 
         p.section("Your Family's Rules", "Your parent chooses these. Ask them if something doesn't seem right.") {
-            row("Daily Limit", value = limit?.let { Rules.duration(it) } ?: "None", icon = icon("clock", R.color.indigo))
+            row("Daily Limit", value = limit?.let { Rules.duration(it) } ?: "None", icon = icon("clock"))
             if (rules.appLimits.isNotEmpty() || rules.blockedApps.isNotEmpty()) {
                 row("Apps", value = listOfNotNull(
                     rules.appLimits.size.takeIf { it > 0 }?.let { "$it with limits" },
                     rules.blockedApps.size.takeIf { it > 0 }?.let { "$it off" },
-                ).joinToString(" · "), icon = icon("square.grid", R.color.blue))
+                ).joinToString(" · "), icon = icon("square.grid"))
             }
-            if (rules.approveNew) row("New Apps", value = "Need a parent's OK", icon = icon("hand", R.color.green))
-            row("Websites", value = when { rules.allowListOnly -> "Only chosen sites"; rules.blockAdult -> "Adult sites blocked"; else -> "No filter" }, icon = icon("globe", R.color.teal))
-            row("Location", value = if (rules.locationOn) "Shared with your parent" else "Not shared", icon = icon("location", R.color.blue))
-            row("Messages", value = if (rules.keyboardAlerts) "Parent told after a warning" else "Warnings only", icon = icon("bubble", R.color.orange))
+            if (rules.approveNew) row("New Apps", value = "Need a parent's OK", icon = icon("hand"))
+            row("Websites", value = when { rules.allowListOnly -> "Only chosen sites"; rules.blockAdult -> "Adult sites blocked"; else -> "No filter" }, icon = icon("globe"))
+            row("Location", value = if (rules.locationOn) "Shared with your parent" else "Not shared", icon = icon("location"))
+            row("Messages", value = if (rules.keyboardAlerts) "Parent told after a warning" else "Warnings only", icon = icon("bubble"))
         }
 
         val requests = p.section("Ask Your Parent") {
-            action("Ask for More Time", icon = icon("hourglass", R.color.indigo)) {
+            action("Ask for More Time", icon = icon("hourglass")) {
                 val options = listOf(15, 30, 60)
                 iosMenu("How much more time?", options.map { Rules.duration(it) }) { i -> ask(JSONObject().put("kind", "time").put("detail", JSONObject().put("minutes", options[i]))) }
             }
-            action("Ask to Visit a Website", icon = icon("globe", R.color.teal)) {
+            action("Ask to Visit a Website", icon = icon("globe")) {
                 val host = EditText(this@MainActivity).apply { hint = "example.com"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
                 iosAlert("Ask to Visit a Website", "Your parent will be asked to allow it.", listOf(
                     AlertButton("Cancel", AlertButton.CANCEL),

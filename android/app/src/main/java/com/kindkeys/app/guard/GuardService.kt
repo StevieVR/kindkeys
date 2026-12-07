@@ -72,6 +72,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
 
     override fun onServiceConnected() {
         instance = this
+        com.kindkeys.app.ui.Fonts.load(this)
         classifier = ToxicityClassifier.get(this)
         overlay = WarningOverlay(this, this)
         blocker = BlockOverlay(this)

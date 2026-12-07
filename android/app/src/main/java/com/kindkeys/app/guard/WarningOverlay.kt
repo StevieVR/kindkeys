@@ -34,7 +34,8 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         fun onDismiss()
     }
 
-    private val ctx: Context = service
+    // ReThink's theme, for its typeface (Inter) and colours; windows still go through the service.
+    private val ctx: Context = android.view.ContextThemeWrapper(service, com.kindkeys.app.R.style.Theme_KindKeys)
     private val wm = service.getSystemService(WindowManager::class.java)
     private var card: FrameLayout? = null
     private var shield: View? = null
@@ -89,7 +90,7 @@ class WarningOverlay(private val service: AccessibilityService, private val list
 
         val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val symbol = if (wellbeing) "heart" else "exclamationmark.triangle"
-        val symbolColor = ctx.col(if (wellbeing) R.color.blue else R.color.orange)
+        val symbolColor = ctx.col(R.color.ink)
         top.addView(android.widget.ImageView(ctx).apply { setImageDrawable(Glyph(symbol, symbolColor, 1.8f)) },
             LinearLayout.LayoutParams(ctx.dp(24), ctx.dp(24)).apply { marginEnd = ctx.dp(10); topMargin = ctx.dp(1) })
         val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
@@ -175,8 +176,8 @@ class WarningOverlay(private val service: AccessibilityService, private val list
             val view = View(ctx).apply {
                 background = GradientDrawable().apply {
                     cornerRadius = ctx.dpf(999f)
-                    setStroke(ctx.dp(2), ctx.col(R.color.orange))
-                    setColor(0x22FF9500)
+                    setStroke(ctx.dp(2), ctx.col(R.color.danger))
+                    setColor(0x22FF3B30)
                 }
                 contentDescription = "Send (ReThink will ask if you're sure)"
                 setOnClickListener {

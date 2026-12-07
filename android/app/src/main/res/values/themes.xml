@@ -8,5 +8,9 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <!-- Inter for every text view, a little tighter, as SF Pro is set on iOS. -->
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:letterSpacing">-0.01</item>
+        <item name="android:textCursorDrawable">@null</item>
     </style>
 </resources>

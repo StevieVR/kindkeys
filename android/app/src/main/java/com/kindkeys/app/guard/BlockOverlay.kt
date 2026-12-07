@@ -30,7 +30,8 @@ import java.util.concurrent.Executors
  * screen: what's paused and why, OK, and a way to ask a parent.
  */
 class BlockOverlay(private val service: AccessibilityService) {
-    private val ctx: Context = service
+    // ReThink's theme, for its typeface (Inter) and colours; windows still go through the service.
+    private val ctx: Context = android.view.ContextThemeWrapper(service, com.kindkeys.app.R.style.Theme_KindKeys)
     private val wm = service.getSystemService(WindowManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private var view: FrameLayout? = null
@@ -62,7 +63,7 @@ class BlockOverlay(private val service: AccessibilityService) {
             BlockKind.BLOCKED_APP, BlockKind.NEW_APP -> "hand"
             else -> "hourglass"
         }
-        page.addView(ImageView(ctx).apply { setImageDrawable(Glyph(symbol, ctx.col(R.color.indigo), 1.5f)) },
+        page.addView(ImageView(ctx).apply { setImageDrawable(Glyph(symbol, ctx.col(R.color.ink), 1.5f)) },
             LinearLayout.LayoutParams(ctx.dp(72), ctx.dp(72)).apply { bottomMargin = ctx.dp(18) })
         page.addView(TextView(ctx).apply {
             text = block.title; textSize = 28f; typeface = Fonts.bold; gravity = Gravity.CENTER; setTextColor(ctx.col(R.color.ink))
