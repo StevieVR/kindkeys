@@ -85,21 +85,40 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .picker:active { transform: scale(.97); }
 .picker .glyph { color: var(--label3); }
 .picker.placeholder { color: var(--label2); }
-.menu { position: fixed; z-index: 40; margin: 0; padding: 5px; overflow-y: auto; overscroll-behavior: contain; outline: none;
-  background: var(--sheet); border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--lift);
-  transform-origin: top right; animation: menu-in .2s var(--ease); scrollbar-width: thin; }
-.menu.up { transform-origin: bottom right; }
-.menu.closing { animation: menu-out .13s ease-in forwards; pointer-events: none; }
+/* The card a pill opens: a menu or a ruler, rising out of the pill. */
+.pop { position: fixed; z-index: 40; margin: 0; background: var(--sheet); border: 1px solid var(--edge); border-radius: 14px;
+  box-shadow: var(--lift); transform-origin: top right; animation: menu-in .2s var(--ease); }
+.pop.up { transform-origin: bottom right; }
+.pop.closing { animation: menu-out .13s ease-in forwards; pointer-events: none; }
+:root[data-theme="dark"] .pop { background: var(--cell2); }
 @keyframes menu-in { from { opacity: 0; transform: scale(.94); } }
 @keyframes menu-out { to { opacity: 0; transform: scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .pop, .pop.closing { animation: none; } }
+.menu { padding: 5px; overflow-y: auto; overscroll-behavior: contain; outline: none; scrollbar-width: thin; }
 .menu [role=option] { display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 8px; border-radius: 9px; font-size: 15px;
   white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; }
 .menu [role=option] .glyph { visibility: hidden; color: var(--label); }
 .menu [role=option][aria-selected=true] { font-weight: 600; }
 .menu [role=option][aria-selected=true] .glyph { visibility: visible; }
 .menu [role=option].active { background: var(--fill); }
-:root[data-theme="dark"] .menu { background: var(--cell2); }
-@media (prefers-reduced-motion: reduce) { .menu, .menu.closing { animation: none; } }
+/* A ruler for times (app.js ruler()), after the timer in iOS's Control Centre: drag it along under the pointer;
+   the ticks up to the pointer are lit, the ends fade away, and the time chosen sits large by the button. */
+.ruler { width: min(360px, calc(100vw - 16px)); padding: 16px 0 16px; overflow: hidden; }
+.ruler .scale { position: relative; height: 66px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; outline: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 24%, #000 76%, transparent); mask-image: linear-gradient(90deg, transparent, #000 24%, #000 76%, transparent); }
+.ruler .scale:active { cursor: grabbing; }
+.ruler .track { position: absolute; left: 0; top: 0; bottom: 0; will-change: transform; }
+.ruler .track i { position: absolute; top: 24px; width: 3px; height: 28px; margin-left: -1.5px; border-radius: 1.5px; background: var(--label3); opacity: .45;
+  transition: opacity .15s, background .15s; }
+.ruler .track i.on { background: var(--label); opacity: 1; }
+.ruler .track b { position: absolute; top: 0; transform: translateX(-50%); font-size: 13px; font-weight: 600; color: var(--label2);
+  white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ruler .pointer { position: absolute; left: 50%; bottom: 0; margin-left: -6px; border: 6px solid transparent; border-top: 0; border-bottom: 8px solid var(--label); }
+.ruler .foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 0; }
+.ruler .foot .buttons { gap: 8px; flex: none; }
+.ruler .foot .btn + .btn { margin-top: 0; }
+.ruler .shown { font-size: 26px; font-weight: 650; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; min-width: 0; }
+@media (max-width: 420px) { .ruler .shown { font-size: 21px; } }
 /* Icon tiles: a dark symbol on one soft grey, the same for every row. */
 .icon-box { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--tile-ink); flex: none; background: var(--tile); }
 .row.button .icon-box { color: var(--tint); }

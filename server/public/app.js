@@ -173,101 +173,260 @@ const toggle = (checked, onchange) => h("input", { type: "checkbox", role: "swit
 } });
 let uid = 0;
 const newId = () => `id${++uid}`;
+
+/** A soft pill showing what's chosen, with up-and-down arrows, that opens a menu or a ruler (below). */
+function pill(words, opens) {
+  const btn = h("button", { type: "button", class: "picker", "aria-haspopup": opens, "aria-expanded": "false" },
+    h("span", { id: newId() }, words), glyph("chevrons-up-down", 15, 2.2));
+  btn.say = (text) => { btn.firstChild.textContent = text; };
+  return btn;
+}
+
 /**
- * A choice in a row: a soft pill showing what's chosen, with up-and-down arrows, that opens a menu of the choices
- * under it (as the apps' pull-down menus do), a tick by the chosen one. options are [value, words] pairs; onPick(value)
- * runs when one is picked. With a placeholder and no value it's an action (giving extra time): the pill keeps saying
- * the placeholder. Works from the keyboard too: arrows, Home, End, Enter, Escape.
+ * Opens a card by a pill (a menu or a ruler): under it, or above it when there's more room there, lined up with
+ * its right edge. It goes with a click elsewhere, Escape, the page scrolling or resizing, or focus leaving it.
+ * done(how) runs once as it closes, with how it was closed: "away", "escape" or the card's own word. Returns
+ * the function that closes it.
  */
-function picker(options, value, onPick, { placeholder } = {}) {
-  let current = value, menu = null;
+function popover(btn, card, done) {
+  card.classList.add("pop");
+  (btn.closest("dialog") || document.body).append(card); // over a form, it has to be in the form's dialog to be on top
+  const r = btn.getBoundingClientRect(), below = innerHeight - r.bottom - 12, above = r.top - 12;
+  const up = below < Math.min(card.scrollHeight, 340) && above > below;
+  card.style.maxHeight = `${Math.min(340, up ? above : below)}px`;
+  card.classList.toggle("up", up);
+  card.style.top = `${up ? r.top - 6 - card.offsetHeight : r.bottom + 6}px`;
+  card.style.left = `${Math.max(8, Math.min(innerWidth - card.offsetWidth - 8, r.right - card.offsetWidth))}px`;
+  btn.setAttribute("aria-expanded", "true");
+  let open = true;
+  const close = (how) => {
+    if (!open) return;
+    open = false;
+    btn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outside, true);
+    removeEventListener("scroll", scrolled, true);
+    removeEventListener("resize", away);
+    removeEventListener("blur", away);
+    if (how !== "away" && btn.isConnected) btn.focus({ preventScroll: true });
+    done(how);
+    if (reduceMotion.matches) return card.remove();
+    card.classList.add("closing");
+    setTimeout(() => card.remove(), 130);
+  };
+  const outside = (e) => { if (!card.contains(e.target) && !btn.contains(e.target)) close("away"); };
+  const scrolled = (e) => { if (!card.contains(e.target)) close("away"); };
+  const away = () => close("away");
+  document.addEventListener("pointerdown", outside, true);
+  addEventListener("scroll", scrolled, true);
+  addEventListener("resize", away);
+  addEventListener("blur", away);
+  card.addEventListener("focusout", (e) => { if (e.relatedTarget && !card.contains(e.relatedTarget) && e.relatedTarget !== btn) close("away"); });
+  // Escape closes the card, not the form it's over.
+  card.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close("escape"); } });
+  return close;
+}
+
+/**
+ * A choice from a list (year of birth, an app's rule, the theme): a pill that opens a menu of the choices with a
+ * tick by the chosen one, as the apps' pull-down menus do. options are [value, words] pairs; onPick(value) runs
+ * when a different one is picked. Arrows, Home, End and Enter work too.
+ */
+function picker(options, value, onPick) {
+  let current = value, shut = null;
   const wordsFor = (v) => options.find(([x]) => x === v)?.[1];
-  const words = h("span", { id: newId() }, wordsFor(current) ?? placeholder ?? "");
-  const btn = h("button", { type: "button", class: "picker" + (wordsFor(current) == null ? " placeholder" : ""), "aria-haspopup": "listbox", "aria-expanded": "false",
-    onclick: () => (menu ? close() : open()),
-    onkeydown: (e) => { if (!menu && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); open(); } },
-  }, words, glyph("chevrons-up-down", 15, 2.2));
+  const btn = pill(wordsFor(current) ?? "", "listbox");
+  btn.addEventListener("click", () => (shut ? shut("away") : open()));
+  btn.addEventListener("keydown", (e) => { if (!shut && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); open(); } });
 
   function open() {
+    let active = Math.max(0, options.findIndex(([x]) => x === current));
     const items = options.map(([v, text], k) => h("div", { role: "option", id: newId(), "aria-selected": String(v === current),
       onclick: () => pick(v), onpointermove: () => activate(k) }, glyph("check", 16, 2.6), h("span", {}, text)));
-    let active = Math.max(0, options.findIndex(([x]) => x === current));
-    const activate = (i) => {
-      active = Math.max(0, Math.min(items.length - 1, i));
-      items.forEach((el, k) => el.classList.toggle("active", k === active));
-      menu.setAttribute("aria-activedescendant", items[active].id);
-    };
-    menu = h("div", { class: "menu", role: "listbox", tabindex: -1, "aria-labelledby": btn.getAttribute("aria-labelledby") || words.id,
+    const menu = h("div", { class: "menu", role: "listbox", tabindex: -1, "aria-labelledby": btn.getAttribute("aria-labelledby") || btn.firstChild.id,
       onkeydown: (e) => {
         const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
         if (step) activate(active + step);
         else if (e.key === "Home") activate(0);
         else if (e.key === "End") activate(items.length - 1);
-        else if (e.key === "Enter" || e.key === " ") pick(options[active][0]);
-        else if (e.key === "Escape") close(true);
-        else if (e.key === "Tab") close(false);
+        else if (e.key === "Enter" || e.key === " ") return e.preventDefault(), pick(options[active][0]);
         else return;
-        e.preventDefault(); e.stopPropagation(); // Escape closes the menu, not the form it's in
-        if (step || e.key === "Home" || e.key === "End") items[active].scrollIntoView({ block: "nearest" });
+        e.preventDefault();
+        items[active].scrollIntoView({ block: "nearest" });
       } }, items);
-    // Over a form, the menu has to be in the form's dialog to be on top of it.
-    (btn.closest("dialog") || document.body).append(menu);
+    function activate(i) {
+      active = Math.max(0, Math.min(items.length - 1, i));
+      items.forEach((el, k) => el.classList.toggle("active", k === active));
+      menu.setAttribute("aria-activedescendant", items[active].id);
+    }
+    menu.style.minWidth = `${Math.max(btn.offsetWidth, 168)}px`;
+    shut = popover(btn, menu, () => { shut = null; });
     activate(active);
-    place();
     items[active].scrollIntoView({ block: "center" });
-    btn.setAttribute("aria-expanded", "true");
     menu.focus({ preventScroll: true });
-    document.addEventListener("pointerdown", outside, true);
-    addEventListener("scroll", scrolled, true);
-    addEventListener("resize", lost);
-    addEventListener("blur", lost);
-  }
-  // Under the pill, lined up with its right edge, or above it when there's more room there.
-  function place() {
-    const r = btn.getBoundingClientRect(), below = innerHeight - r.bottom - 12, above = r.top - 12;
-    const up = below < Math.min(menu.scrollHeight, 340) && above > below;
-    menu.style.maxHeight = `${Math.min(340, up ? above : below)}px`;
-    menu.style.minWidth = `${Math.max(r.width, 168)}px`;
-    menu.classList.toggle("up", up);
-    menu.style.top = `${up ? r.top - 6 - menu.offsetHeight : r.bottom + 6}px`;
-    menu.style.left = `${Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth))}px`;
   }
   function pick(v) {
-    close(true);
+    shut("pick");
     if (v === current) return;
-    if (placeholder == null || value != null) {
-      current = v;
-      words.textContent = wordsFor(v);
-      btn.classList.remove("placeholder");
-    }
+    current = v;
+    btn.say(wordsFor(v));
     onPick(v);
   }
-  function close(refocus) {
-    if (!menu) return;
-    const m = menu;
-    menu = null;
-    btn.setAttribute("aria-expanded", "false");
-    document.removeEventListener("pointerdown", outside, true);
-    removeEventListener("scroll", scrolled, true);
-    removeEventListener("resize", lost);
-    removeEventListener("blur", lost);
-    if (refocus && btn.isConnected) btn.focus({ preventScroll: true });
-    if (reduceMotion.matches) return m.remove();
-    m.classList.add("closing");
-    setTimeout(() => m.remove(), 130);
-  }
-  const outside = (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) close(false); };
-  const scrolled = (e) => { if (e.target !== menu) close(false); };
-  const lost = () => close(false);
   return btn;
 }
+
+/**
+ * A choice of time: a pill that opens a ruler you drag, flick, scroll or tap along, like the timer in iOS's Control
+ * Centre. A tick for each step, numbers over some of them, the ticks up to the pointer lit, and the time chosen
+ * shown large beside the button. values are the steps in order (minutes, or times like "21:00"); say(v) puts one
+ * in words; mark(v) is the number over its tick, or null.
+ *   Done (or Enter) sets it, and so does clicking elsewhere after moving it; Escape leaves it as it was.
+ *   With `none` (words such as "No limit") there's a button for having no value, which the pill then says.
+ *   With `action` (such as "Give Time") it's something to do rather than a setting: only that button does it,
+ *   and the pill keeps saying "Choose…".
+ */
+function ruler(values, value, onPick, { say, mark, none, action, start, gap = 10 }) {
+  let current = value, shut = null;
+  const btn = pill(value == null ? none ?? "Choose…" : say(value), "dialog");
+  if (value == null && !none) btn.classList.add("placeholder");
+  btn.addEventListener("click", () => (shut ? shut("away") : open()));
+  btn.addEventListener("keydown", (e) => { if (!shut && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); open(); } });
+
+  function open() {
+    const last = values.length - 1;
+    const from = Math.max(0, values.indexOf(current ?? start));
+    const marked = values.map((v, i) => (mark(v) == null ? -1 : i)).filter((i) => i >= 0);
+    const every = marked.length > 1 ? marked[1] - marked[0] : 4; // Page Up and Page Down jump a number at a time
+    let pos = from, target = from, lit = -1, raf = 0, drag = null, wheelEnd = 0;
+
+    const ticks = values.map((_, i) => h("i", { style: `left:${i * gap}px` }));
+    const track = h("div", { class: "track" }, values.map((v, i) => (mark(v) == null ? null : h("b", { style: `left:${i * gap}px` }, mark(v)))), ticks);
+    const scale = h("div", { class: "scale", role: "slider", tabindex: 0, "aria-valuemin": 0, "aria-valuemax": last,
+      "aria-labelledby": btn.getAttribute("aria-labelledby") || btn.firstChild.id }, track, h("div", { class: "pointer" }));
+    const shown = h("div", { class: "shown", "aria-hidden": "true" });
+    const set = h("button", { type: "button", class: "btn small", onclick: () => shut("set") }, action || "Done");
+    const card = h("div", { class: "ruler", role: "dialog", "aria-labelledby": scale.getAttribute("aria-labelledby") },
+      scale, h("div", { class: "foot" }, h("div", { class: "buttons" }, set,
+        none ? h("button", { type: "button", class: "btn small secondary", onclick: () => shut("none") }, none) : null), shown));
+
+    const clamp = (i) => Math.max(0, Math.min(last, i));
+    let width = 0;
+    function draw() {
+      track.style.transform = `translateX(${width / 2 - pos * gap}px)`;
+      const i = clamp(Math.round(pos));
+      if (i === lit) return;
+      // Light the ticks up to the pointer: only the ones between the old place and the new one change.
+      const [lo, hi] = lit < 0 ? [0, last] : [Math.min(i, lit), Math.max(i, lit)];
+      for (let k = lo; k <= hi; k++) ticks[k].classList.toggle("on", k <= i);
+      lit = i;
+      shown.textContent = say(values[i]);
+      scale.setAttribute("aria-valuenow", i);
+      scale.setAttribute("aria-valuetext", say(values[i]));
+    }
+    // Glides to a tick, slowing as it arrives (a flick travels further, the same way).
+    function go(i) {
+      target = clamp(Math.round(i));
+      cancelAnimationFrame(raf);
+      if (reduceMotion.matches) { pos = target; return draw(); }
+      let then = performance.now();
+      const step = (now) => {
+        const dt = Math.min(50, now - then);
+        then = now;
+        pos = target + (pos - target) * Math.exp(-dt / 80);
+        if (Math.abs(pos - target) < 0.003) pos = target;
+        draw();
+        if (pos !== target) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    }
+
+    scale.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      cancelAnimationFrame(raf);
+      try { scale.setPointerCapture(e.pointerId); } catch {} // keeps the drag going outside the card
+      drag = { x: e.clientX, pos, travel: 0, moves: [[e.timeStamp, e.clientX]] };
+      scale.focus({ preventScroll: true });
+    });
+    scale.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x;
+      drag.travel = Math.max(drag.travel, Math.abs(dx));
+      const p = drag.pos - dx / gap;
+      pos = p < 0 ? p * 0.35 : p > last ? last + (p - last) * 0.35 : p; // it gives a little past either end
+      drag.moves.push([e.timeStamp, e.clientX]);
+      if (drag.moves.length > 5) drag.moves.shift();
+      draw();
+    });
+    const release = (e) => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      if (e.type === "pointercancel") return go(pos);
+      if (d.travel < 4) { // a tap: to the tick tapped
+        const r = scale.getBoundingClientRect();
+        return go(pos + (e.clientX - r.left - r.width / 2) / gap);
+      }
+      const [t0, x0] = d.moves[0], [t1, x1] = d.moves.at(-1);
+      const speed = t1 > t0 && e.timeStamp - t1 < 90 ? -(x1 - x0) / (t1 - t0) / gap : 0; // ticks a millisecond
+      go(pos + speed * 240);
+    };
+    scale.addEventListener("pointerup", release);
+    scale.addEventListener("pointercancel", release);
+    scale.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (e.deltaMode || (Math.abs(d) >= 50 && Number.isInteger(d))) return go(target + Math.sign(d)); // a mouse wheel: a tick a notch
+      cancelAnimationFrame(raf); // a trackpad: follows the fingers, then settles on a tick
+      pos = clamp(pos + d / gap);
+      draw();
+      clearTimeout(wheelEnd);
+      wheelEnd = setTimeout(() => go(pos), 90);
+    }, { passive: false });
+    scale.addEventListener("keydown", (e) => {
+      const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: every, PageDown: -every }[e.key];
+      if (by) go(target + by);
+      else if (e.key === "Home") go(0);
+      else if (e.key === "End") go(last);
+      else if (e.key === "Enter") shut("set");
+      else return;
+      e.preventDefault();
+    });
+
+    shut = popover(btn, card, (how) => {
+      shut = null;
+      cancelAnimationFrame(raf);
+      clearTimeout(wheelEnd);
+      const v = values[clamp(Math.round(drag ? pos : target))];
+      if (how === "none") {
+        if (current != null) { current = null; btn.say(none); onPick(null); }
+      } else if (how === "set" || (how === "away" && !action && clamp(Math.round(target)) !== from)) {
+        if (action) return onPick(v);
+        if (v === current) return;
+        current = v;
+        btn.say(say(v));
+        btn.classList.remove("placeholder");
+        onPick(v);
+      }
+    });
+    width = scale.clientWidth;
+    draw();
+    scale.focus({ preventScroll: true });
+  }
+  return btn;
+}
+
+/** Minutes for a ruler's numbers: 30m, 1h, 1h30. */
+const short = (m) => (m < 60 ? `${m}m` : m % 60 ? `${Math.floor(m / 60)}h${m % 60}` : `${m / 60}h`);
+/** Steps of minutes from `from` to `to`, with the one already chosen kept if it falls between. */
+const steps = (from, to, by, keep) => [...new Set([...Array.from({ length: (to - from) / by + 1 }, (_, k) => from + k * by), ...(keep == null ? [] : [keep])])].sort((x, y) => x - y);
 /** A time of day ("21:00") as the device shows times: 9:00 PM, or 21:00. */
 const clock = (hm) => { const [hh, mm] = hm.split(":").map(Number); return new Date(2000, 0, 1, hh, mm).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); };
+/** A time on the hour as a ruler's number: 9 PM, or 21. */
+const hour = (hm) => (hm.endsWith(":00") ? new Date(2000, 0, 1, Number(hm.slice(0, 2))).toLocaleTimeString(undefined, { hour: "numeric" }) : null);
 /** Times every 15 minutes through the day, with the one already chosen kept if it falls between. */
 function times(keep) {
   const list = Array.from({ length: 96 }, (_, k) => `${String(Math.floor(k / 4)).padStart(2, "0")}:${String((k % 4) * 15).padStart(2, "0")}`);
   if (keep && !list.includes(keep)) list.push(keep), list.sort();
-  return list.map((t) => [t, clock(t)]);
+  return list;
 }
 const errorBox = () => h("div", { class: "error", hidden: true });
 function showError(box, e) { box.textContent = e.message || String(e); box.hidden = false; }
@@ -607,11 +766,11 @@ async function childPage(id) {
             h("span", { class: "bar" + (x.day === d.today.day ? " today" : ""), style: `height:${(x.minutes / max) * 90}%`, title: minutes(x.minutes) }),
             h("small", {}, DAYS[new Date(x.day + "T12:00:00").getDay()].slice(0, 1))))) : null),
         ...(week.days.at(-1)?.apps || []).slice(0, 3).map((a) => row(h("div", { class: "grow" }, a.name), h("div", { class: "value" }, minutes(a.minutes)))),
-        row(h("div", { class: "grow" }, "Give Extra Time Today"), picker([15, 30, 60, 120].map((m) => [m, minutes(m)]), null,
+        row(h("div", { class: "grow" }, "Give Extra Time Today"), ruler(steps(5, 240, 5), null,
           attempt("Couldn't Give Extra Time", async (m) => {
             await api("POST", `/v1/children/${id}/bonus`, { minutes: m });
             childPage(id);
-          }), { placeholder: "Choose…" })),
+          }), { say: minutes, mark: (m) => (m % 30 ? null : short(m)), action: "Give Time", start: 30 })),
       ], hasIPhone ? `Screen time is counted on Android phones. For iPhones, see Apple's Screen Time on your own iPhone (Settings › Screen Time › ${c.name}).` : null),
       section("Phones", [
         ...(c.devices || []).map((dev) => row(
@@ -630,8 +789,8 @@ async function childPage(id) {
       section("Daily Limits", [
         row(icon("hourglass"), h("div", { class: "grow" }, "Daily Limits"), toggle(st.enabled, set((v) => { st.enabled = v; draw(); }))),
         ...(st.enabled ? DAYS.map((day, i) => row(h("div", { class: "grow" }, day),
-          picker([[null, "No limit"], ...Array.from({ length: 40 }, (_, k) => (k + 1) * 15).map((m) => [m, minutes(m)])], st.dailyMinutes[i] ?? null,
-            (m) => { st.dailyMinutes[i] = m; save(); }))) : []),
+          ruler(steps(15, 600, 15, st.dailyMinutes[i]), st.dailyMinutes[i] ?? null, (m) => { st.dailyMinutes[i] = m; save(); },
+            { say: minutes, mark: (m) => (m % 60 ? null : short(m)), none: "No limit", start: 120, gap: 12 }))) : []),
       ], "How long the phones can be used each day. Always-allowed apps don't count."),
       scheduleSection("Downtime", "moon", st.downtime, save, draw, "At bedtime, only always-allowed apps and calls work."),
       scheduleSection("School Time", "book-open", st.schoolTime, save, draw, "During lessons, only always-allowed apps work."),
@@ -674,7 +833,7 @@ async function childPage(id) {
 }
 
 function scheduleSection(title, symbol, s, save, draw, footer) {
-  const time = (key) => picker(times(s[key]), s[key], (t) => { s[key] = t; save(); });
+  const time = (key) => ruler(times(s[key]), s[key], (t) => { s[key] = t; save(); }, { say: clock, mark: hour, gap: 12 });
   return section(title, [
     row(icon(symbol), h("div", { class: "grow" }, title), toggle(s.enabled, (v) => { s.enabled = v; save(); draw(); })),
     ...(s.enabled ? [
@@ -716,9 +875,8 @@ function appsPage(child, p, apps, save) {
   const draw = () => show(nav("", back), h("h1", { class: "large" }, "Apps"),
     apps.length ? section(null, apps.map((a) => row(
       h("div", { class: "grow" }, h("div", {}, a.name), h("div", { class: "sub" }, a.waitingForApproval ? `${child.name} is asking to use it` : a.todayMinutes ? `${minutes(a.todayMinutes)} today` : "Not used today")),
-      ruleOf(a.package) === "limit" ? picker([...new Set([...Array.from({ length: 60 }, (_, k) => (k + 1) * 5), p.apps.limits[a.package]])].sort((x, y) => x - y)
-        .map((m) => [m, minutes(m)]), p.apps.limits[a.package],
-        (m) => setRule(a.package, "limit", m)) : null,
+      ruleOf(a.package) === "limit" ? ruler(steps(5, 300, 5, p.apps.limits[a.package]), p.apps.limits[a.package],
+        (m) => setRule(a.package, "limit", m), { say: minutes, mark: (m) => (m % 30 ? null : short(m)) }) : null,
       picker([["normal", "Allowed"], ["limit", "Time limit"], ["blocked", "Blocked"], ["always", "Always allowed"]], ruleOf(a.package),
         (v) => setRule(a.package, v)))),
     "Always-allowed apps keep working during downtime and after the daily limit.")
