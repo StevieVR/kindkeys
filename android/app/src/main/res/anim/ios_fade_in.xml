@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One screen of the app giving way to another (setup finished, signed out): a short crossfade, as iOS
+     does when an app swaps its whole view, instead of Android's sliding window animation. -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromAlpha="0" android:toAlpha="1" android:duration="250"
+    android:interpolator="@android:interpolator/decelerate_cubic" />

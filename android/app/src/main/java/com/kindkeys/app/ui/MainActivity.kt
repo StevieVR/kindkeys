@@ -84,8 +84,7 @@ class MainActivity : IosActivity() {
     private fun route() {
         when {
             prefs.role == Prefs.ROLE_PARENT && prefs.parentToken != null -> {
-                startActivity(Intent(this, ParentActivity::class.java))
-                finish()
+                replaceWith(Intent(this, ParentActivity::class.java), animate = false)
             }
             prefs.isLinkedChild -> if (prefs.setupDone) childHome() else setup()
             pendingLink != null -> childIntro()
@@ -254,8 +253,7 @@ class MainActivity : IosActivity() {
     private fun becomeParent(token: String) {
         prefs.parentToken = token
         prefs.role = Prefs.ROLE_PARENT
-        startActivity(Intent(this, ParentActivity::class.java).putExtra("welcome", true))
-        finish()
+        replaceWith(Intent(this, ParentActivity::class.java).putExtra("welcome", true))
     }
 
     // ---- linking a child's phone ------------------------------------------------------------------------

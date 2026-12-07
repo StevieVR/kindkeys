@@ -143,13 +143,13 @@ class ParentActivity : IosActivity() {
         val f = family
         val p = page(Page(this, f?.optJSONObject("family")?.optString("name") ?: "Family", tabs = tabs()))
         if (f == null) {
-            p.subtitle(loadError ?: "Loading…")
+            loadError?.let { p.subtitle(it) } ?: p.loading()
             return
         }
         if (requests.length() > 0) p.section("Requests") { for (i in 0 until requests.length()) requestRow(this, requests.getJSONObject(i)) }
         val kids = f.optJSONArray("children") ?: JSONArray()
         if (kids.length() == 0) {
-            p.hero("person.2", "Add Your First Child", "Then link their phone, choose their limits, and get alerts if a hurtful message is sent.")
+            p.hero("person.2", "Add Your First Child", "Then link their phone, choose their limits, and get alerts if a hurtful message is sent.", still = true)
         } else p.section {
             for (i in 0 until kids.length()) {
                 val c = kids.getJSONObject(i)
@@ -219,7 +219,7 @@ class ParentActivity : IosActivity() {
     private fun childPage(id: String, keepScroll: Boolean = false) {
         val t = token ?: return
         val y = if (keepScroll) page?.scrollY ?: 0 else 0
-        if (!keepScroll) page(Page(this, null, back = { close() }, large = false)).subtitle("Loading…")
+        if (!keepScroll) page(Page(this, null, back = { close() }, large = false)).loading()
         bg({ api.get("/v1/children/$id", t) to api.get("/v1/children/$id/usage?days=7", t) }) { r ->
             r.onSuccess { (d, week) -> if (pushed != null) { renderChild(d, week); if (y > 0) page?.scrollTo(y) } }
                 .onFailure { if (it is ApiException && it.code == 404) close() else page?.subtitle(friendly(it)) }
@@ -400,7 +400,7 @@ class ParentActivity : IosActivity() {
     private fun appsPage(child: JSONObject, policy: JSONObject) {
         val id = child.getString("id")
         val p = page(Page(this, "Apps", back = { flushSave(); open { childPage(id) } }))
-        p.subtitle("Loading…")
+        p.loading()
         call({ a, t -> a.get("/v1/children/$id/apps", t) }) { j -> if (pushed != null) renderApps(child, policy, j.optJSONArray("apps") ?: JSONArray()) }
     }
 
@@ -642,7 +642,7 @@ class ParentActivity : IosActivity() {
         val list = (0 until alerts.length()).map { alerts.getJSONObject(it) }.filter { childId == null || it.optString("childId") == childId }
             .sortedByDescending { whenOf(it) }
         if (list.isEmpty()) {
-            p.hero("bell", "No Alerts", "You'll see a message here if a hurtful one is sent after a warning, or one suggests your child is struggling.", tint = R.color.muted)
+            p.hero("bell", "No Alerts", "You'll see a message here if a hurtful one is sent after a warning, or one suggests your child is struggling.", tint = R.color.muted, still = true)
             return
         }
         val zone = ZoneId.systemDefault()
@@ -802,8 +802,7 @@ class ParentActivity : IosActivity() {
         if (remote && t != null) bg({ runCatching { a.post("/v1/auth/signout", t) } }) {}
         ParentFeedWorker.setEnabled(this, false)
         prefs.clear()
-        startActivity(Intent(this, MainActivity::class.java))
-        finish()
+        replaceWith(Intent(this, MainActivity::class.java))
     }
 
     private fun ago(ms: Long): String = if (ms <= 0) "never" else DateUtils.getRelativeTimeSpanString(ms, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()

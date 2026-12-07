@@ -210,6 +210,10 @@ class IosSwitch(context: Context) : View(context) {
         private set
     var onChange: ((Boolean) -> Unit)? = null
     private var pos = 0f
+    /** How far the knob has stretched under a finger, 0 to 1 (iOS widens it while it's held). */
+    private var stretch = 0f
+    private var stretching: ValueAnimator? = null
+    private var moving: ValueAnimator? = null
     private val track = Paint(Paint.ANTI_ALIAS_FLAG)
     private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; setShadowLayer(context.dpf(2.5f), 0f, context.dpf(1.5f), 0x33000000) }
     private val on = context.col(R.color.switch_on)
@@ -227,8 +231,10 @@ class IosSwitch(context: Context) : View(context) {
         checked = value
         isActivated = value
         stateDescription(value)
-        if (animate) ValueAnimator.ofFloat(pos, if (value) 1f else 0f).apply {
-            duration = 220
+        moving?.cancel()
+        if (animate && !Motion.reduced(context)) moving = ValueAnimator.ofFloat(pos, if (value) 1f else 0f).apply {
+            duration = Motion.toggle.ms
+            interpolator = Motion.toggle
             addUpdateListener { pos = it.animatedValue as Float; invalidate() }
             start()
         } else { pos = if (value) 1f else 0f; invalidate() }
@@ -236,6 +242,26 @@ class IosSwitch(context: Context) : View(context) {
     }
 
     private fun stateDescription(v: Boolean) { if (Build.VERSION.SDK_INT >= 30) stateDescription = if (v) "On" else "Off" }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> stretchTo(1f)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> stretchTo(0f)
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun stretchTo(target: Float) {
+        stretching?.cancel()
+        if (Motion.reduced(context)) { stretch = target; invalidate(); return }
+        stretching = ValueAnimator.ofFloat(stretch, target).apply {
+            duration = 160
+            interpolator = Motion.easeOut
+            addUpdateListener { stretch = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(context.dp(51), context.dp(31))
 
@@ -252,8 +278,9 @@ class IosSwitch(context: Context) : View(context) {
         canvas.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, track)
         val pad = context.dpf(2f)
         val r = h / 2 - pad
-        val x = pad + r + (w - 2 * pad - 2 * r) * pos
-        canvas.drawCircle(x, h / 2, r, knob)
+        val knobW = 2 * r + context.dpf(7f) * stretch
+        val left = pad + (w - 2 * pad - knobW) * pos
+        canvas.drawRoundRect(left, pad, left + knobW, h - pad, r, r, knob)
     }
 
     private fun blend(a: Int, b: Int, t: Float): Int {
@@ -267,6 +294,8 @@ class IosSwitch(context: Context) : View(context) {
 private fun Context.pressable(color: Int, pressed: Int, radius: Float) = StateListDrawable().apply {
     addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply { cornerRadius = radius; setColor(pressed) })
     addState(intArrayOf(), GradientDrawable().apply { cornerRadius = radius; setColor(color) })
+    // The grey comes at once and fades after the finger lifts, like a table cell's highlight.
+    setExitFadeDuration(250)
 }
 
 /** iOS 26's capsule buttons: [prominent] is filled with the tint, otherwise a grey glass capsule. */
@@ -301,16 +330,43 @@ fun Context.glassPill(): Drawable = GradientDrawable().apply {
 
 fun View.enabled(on: Boolean) { isEnabled = on; alpha = if (on) 1f else 0.4f }
 
-/** iOS's touch on a button: it shrinks a little and dims while held, and springs back when let go. */
-fun View.pressEffect(scale: Float = 0.96f) {
+/**
+ * iOS 26's touch on a Liquid Glass button: it swells a little under the finger (a few points whatever its
+ * size) and springs back when let go, rather than shrinking and dimming.
+ */
+fun View.pressEffect() {
     setOnTouchListener { v, e ->
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> v.animate().scaleX(scale).scaleY(scale).alpha(if (v.isEnabled) 0.75f else v.alpha)
-                .setDuration(110).setInterpolator(Motion.easeOut).start()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).alpha(if (v.isEnabled) 1f else 0.4f)
-                .setDuration(320).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
+            MotionEvent.ACTION_DOWN -> if (v.isEnabled && !Motion.reduced(v.context)) {
+                val grow = if (v.width > 0) (1f + v.context.dpf(8f) / v.width).coerceIn(1.02f, 1.12f) else 1.04f
+                v.animate().scaleX(grow).scaleY(grow).setDuration(Motion.press.ms).setInterpolator(Motion.press).start()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                v.animate().scaleX(1f).scaleY(1f).setDuration(Motion.release.ms).setInterpolator(Motion.release).start()
         }
         false
+    }
+}
+
+/**
+ * SwiftUI's spring(response:dampingFraction:) as an interpolator: [response] is roughly how long one swing
+ * takes, in seconds; [damping] 1 settles without overshooting, lower values bounce. Run it for [ms].
+ */
+class Spring(response: Float, private val damping: Float = 1f) : android.animation.TimeInterpolator {
+    private val w0 = 2f * Math.PI.toFloat() / response
+    /** Long enough for the swing to die away to well under a pixel. */
+    val ms: Long = (1000f * (8f / (damping.coerceAtLeast(0.1f) * w0)).coerceAtMost(1.5f)).toLong()
+    private val seconds = ms / 1000f
+
+    override fun getInterpolation(x: Float): Float {
+        if (x >= 1f) return 1f
+        val t = x * seconds
+        return if (damping >= 1f) {
+            1f - kotlin.math.exp(-w0 * t) * (1f + w0 * t)
+        } else {
+            val wd = w0 * kotlin.math.sqrt(1f - damping * damping)
+            1f - kotlin.math.exp(-damping * w0 * t) * (kotlin.math.cos(wd * t) + damping * w0 / wd * kotlin.math.sin(wd * t))
+        }
     }
 }
 
@@ -319,7 +375,26 @@ object Motion {
     /** UIKit's navigation push and sheet curve. */
     val push = android.view.animation.PathInterpolator(0.32f, 0.72f, 0f, 1f)
     val easeOut = android.view.animation.PathInterpolator(0.25f, 0.1f, 0.25f, 1f)
+    val easeInOut = android.view.animation.PathInterpolator(0.42f, 0f, 0.58f, 1f)
     const val PUSH_MS = 440L
+    /** SwiftUI's .smooth (no bounce), .snappy (a little) and the glass press and release. */
+    val smooth = Spring(0.5f, 1f)
+    val snappy = Spring(0.45f, 0.85f)
+    val press = Spring(0.25f, 0.9f)
+    val release = Spring(0.4f, 0.62f)
+    /** The tab bar's selection, gliding to the tab that was tapped. */
+    val lens = Spring(0.55f, 0.75f)
+    /** An action sheet coming up, and an alert settling to its size. */
+    val sheet = Spring(0.42f, 0.95f)
+    val alert = Spring(0.38f, 1f)
+    /** A switch flipping. */
+    val toggle = Spring(0.35f, 0.85f)
+    /** A pull-down menu springing out of its row. */
+    val menu = Spring(0.4f, 0.8f)
+
+    /** Reduce Motion: Android's "Remove animations" (animator duration scale 0). */
+    fun reduced(ctx: Context) =
+        android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 }
 
 // ---- pages -----------------------------------------------------------------------------------------
@@ -375,7 +450,7 @@ class Page(
                 addView(ctx.glyphView("chevron.left", ctx.col(R.color.ink), 22, 2.2f), FrameLayout.LayoutParams(ctx.dp(22), ctx.dp(22), Gravity.CENTER))
                 isClickable = true; contentDescription = "Back"
                 elevation = ctx.dpf(2f)
-                pressEffect(0.92f)
+                pressEffect()
                 setOnClickListener { (activity as? IosActivity)?.hint(IosActivity.Move.POP); back() }
             }
             bar.addView(b, FrameLayout.LayoutParams(ctx.dp(44), ctx.dp(44), Gravity.TOP or Gravity.START).apply { marginStart = ctx.dp(16); topMargin = ctx.dp(2) })
@@ -386,7 +461,7 @@ class Page(
                 gravity = Gravity.CENTER; setPadding(ctx.dp(16), 0, ctx.dp(16), 0); isClickable = true
                 background = ctx.glassPill()
                 elevation = ctx.dpf(2f)
-                pressEffect(0.94f)
+                pressEffect()
                 setOnClickListener { action.second() }
             }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ctx.dp(44), Gravity.TOP or Gravity.END).apply { marginEnd = ctx.dp(16); topMargin = ctx.dp(2) })
         }
@@ -470,19 +545,47 @@ class Page(
     fun button(label: String, prominent: Boolean = true, destructive: Boolean = false, onClick: (TextView) -> Unit) =
         ctx.capsule(label, prominent, destructive, onClick = onClick).also { add(it) }
 
-    /** A big centred symbol, title and text, like the top of an iOS setup screen. */
-    fun hero(symbol: String?, title: String, body: String?, tint: Int = R.color.accent) {
+    /**
+     * A big centred symbol, title and text, like the top of an iOS setup screen (the iPhone app's PageHeader):
+     * it settles in with a short fade and rise while the symbol bounces once, as SF Symbols' bounce does.
+     * [still] is for an empty list ("No Alerts"), which iOS shows without any movement.
+     */
+    fun hero(symbol: String?, title: String, body: String?, tint: Int = R.color.accent, still: Boolean = false) {
+        val parts = ArrayList<View>()
+        var glyph: View? = null
         if (symbol != null) {
-            val glyph = ctx.glyphView(symbol, ctx.col(tint), 64, 1.4f)
-            val box = FrameLayout(ctx).apply { addView(glyph, FrameLayout.LayoutParams(ctx.dp(64), ctx.dp(64), Gravity.CENTER)) }
-            // The symbol bounces once as the page appears, like SF Symbols' bounce effect.
-            glyph.scaleX = 0.6f; glyph.scaleY = 0.6f
-            glyph.animate().scaleX(1f).scaleY(1f).setStartDelay(120).setDuration(520)
-                .setInterpolator(android.view.animation.OvershootInterpolator(2.4f)).start()
+            val g = ctx.glyphView(symbol, ctx.col(tint), 64, 1.4f)
+            val box = FrameLayout(ctx).apply { addView(g, FrameLayout.LayoutParams(ctx.dp(64), ctx.dp(64), Gravity.CENTER)) }
             content.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.dp(96)).apply { topMargin = ctx.dp(8) })
+            parts += box
+            glyph = g
         }
-        text(title, 28f, weight = 700, center = true, bottom = 8)
-        if (body != null) text(body, 17f, R.color.muted, center = true, bottom = 24).apply { setPadding(ctx.dp(8), 0, ctx.dp(8), 0) }
+        parts += text(title, 28f, weight = 700, center = true, bottom = 8)
+        if (body != null) parts += text(body, 17f, R.color.muted, center = true, bottom = 24).apply { setPadding(ctx.dp(8), 0, ctx.dp(8), 0) }
+        if (still || Motion.reduced(ctx)) return
+        for (v in parts) {
+            v.alpha = 0f
+            v.translationY = ctx.dpf(12f)
+            v.animate().alpha(1f).translationY(0f).setDuration(Motion.smooth.ms).setInterpolator(Motion.smooth).start()
+        }
+        glyph?.let { g ->
+            g.animate().scaleX(1.18f).scaleY(1.18f).setStartDelay(60).setDuration(150).setInterpolator(Motion.easeOut)
+                .withEndAction {
+                    g.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(Motion.release.ms).setInterpolator(Motion.release).start()
+                }.start()
+        }
+    }
+
+    /** iOS's activity indicator in the middle of a page that is still loading; the content fades in over it. */
+    fun loading() {
+        root.tag = LOADING
+        add(Spinner(ctx), gravity = Gravity.CENTER_HORIZONTAL, width = LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { (layoutParams as LinearLayout.LayoutParams).topMargin = ctx.dp(80) }
+    }
+
+    companion object {
+        /** The tag on a page that only shows a spinner. */
+        const val LOADING = "loading"
     }
 
     fun section(header: String? = null, footer: CharSequence? = null, build: Section.() -> Unit = {}): Section {
@@ -618,29 +721,134 @@ class Section(private val ctx: Context, val list: LinearLayout) {
 
 // ---- tab bar -------------------------------------------------------------------------------------------
 
-/** iOS 26's floating glass tab bar. */
+/**
+ * iOS 26's floating glass tab bar. Tapping a tab swaps the page at once, as iOS does, while the selection
+ * glides over to the new tab, swelling into a clear glass lens on the way and settling back into the grey
+ * capsule. Each page builds its own bar, so the bar that replaces this one picks up where the
+ * selection came from.
+ */
 class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected: String, onSelect: (String) -> Unit) {
-    val view = LinearLayout(ctx).apply {
-        orientation = LinearLayout.HORIZONTAL
+    private companion object {
+        /** The tab bar (by its tabs) and tab the selection last left, and when: read by the next bar. */
+        var leftFrom: Pair<String, Int>? = null
+        var leftAt = 0L
+    }
+
+    private val key = tabs.joinToString(",") { it.first }
+    private val chosen = tabs.indexOfFirst { it.first == selected }
+    private val items = ArrayList<View>()
+    private val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+    private val bar = Bar(ctx).apply {
         setPadding(ctx.dp(5), ctx.dp(5), ctx.dp(5), ctx.dp(5))
         background = ctx.glassPill()
         elevation = ctx.dpf(10f)
-        for ((id, label, glyph) in tabs) {
-            val on = id == selected
+        addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+    val view: View get() = bar
+
+    init {
+        tabs.forEachIndexed { i, (id, label, glyph) ->
+            val on = i == chosen
             val tint = ctx.col(if (on) R.color.accent else R.color.ink)
-            addView(LinearLayout(ctx).apply {
+            val item = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setPadding(ctx.dp(22), ctx.dp(6), ctx.dp(22), ctx.dp(5))
-                if (on) background = GradientDrawable().apply { cornerRadius = ctx.dpf(999f); setColor(ctx.col(R.color.fill)) }
                 addView(ctx.glyphView(glyph, tint, 24, 1.8f))
                 // Its own width: a full-width label in a wrap-content column would be cut to the icon's width.
                 addView(TextView(ctx).apply { text = label; textSize = 10.5f; typeface = Fonts.semibold; setTextColor(tint); gravity = Gravity.CENTER; maxLines = 1 },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
                 isClickable = true
                 contentDescription = label
-                setOnClickListener { if (!on) { (ctx as? IosActivity)?.hint(IosActivity.Move.NONE); onSelect(id) } }
-            })
+                if (Build.VERSION.SDK_INT >= 30) stateDescription = if (on) "Selected" else null
+                setOnClickListener {
+                    if (on) return@setOnClickListener
+                    leftFrom = key to chosen
+                    leftAt = android.os.SystemClock.uptimeMillis()
+                    (ctx as? IosActivity)?.hint(IosActivity.Move.NONE)
+                    onSelect(id)
+                }
+            }
+            items += item
+            row.addView(item)
+        }
+        // Place the selection once the tabs have their sizes, before the bar is first drawn.
+        bar.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                bar.viewTreeObserver.removeOnPreDrawListener(this)
+                place(ctx)
+                return true
+            }
+        })
+    }
+
+    private fun place(ctx: Context) {
+        val to = items.getOrNull(chosen) ?: return
+        val from = leftFrom?.takeIf { it.first == key && android.os.SystemClock.uptimeMillis() - leftAt < 1500 }?.second
+            ?.let { items.getOrNull(it) }
+        leftFrom = null
+        if (from == null || from === to || Motion.reduced(ctx)) {
+            bar.lens(to.left.toFloat(), to.width.toFloat(), to.height.toFloat(), 0f)
+            return
+        }
+        val spring = Motion.lens
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = spring.ms
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                val time = it.animatedFraction * spring.ms
+                val p = spring.getInterpolation(it.animatedFraction)
+                // The lens swells as it lifts off and has settled back by the time it arrives.
+                val swell = kotlin.math.sin(Math.PI.toFloat() * (time / 420f).coerceIn(0f, 1f))
+                bar.lens(from.left + (to.left - from.left) * p, from.width + (to.width - from.width) * p, to.height.toFloat(), swell)
+            }
+            start()
+        }
+    }
+
+    /**
+     * The bar, which draws the selection under the tabs: a grey capsule that becomes a clear glass lens
+     * while it moves. (Drawn by the bar itself: a view of its own for it would have no size, and Android
+     * doesn't redraw a view without one.)
+     */
+    private class Bar(ctx: Context) : FrameLayout(ctx) {
+        private var left = 0f
+        private var w = 0f
+        private var h = 0f
+        private var swell = 0f
+        private val rest = ctx.col(R.color.fill)
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ctx.dpf(1f); color = ctx.col(R.color.line) }
+        private val edgeAlpha = Color.alpha(edge.color)
+
+        fun lens(left: Float, width: Float, height: Float, swell: Float) {
+            this.left = left; w = width; h = height; this.swell = swell
+            invalidate()
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            drawLens(canvas)
+            super.dispatchDraw(canvas)
+        }
+
+        private fun drawLens(canvas: Canvas) {
+            if (w <= 0f) return
+            canvas.save()
+            canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
+            // Up to 5dp wider and 4dp taller on each side at the height of the move, still inside the bar;
+            // the grey clears and a fine edge shows, like a glass lens, then it settles back.
+            val dx = context.dpf(5f) * swell
+            val dy = context.dpf(4f) * swell
+            val r = RectF(left - dx, -dy, left + w + dx, h + dy)
+            val radius = r.height() / 2
+            fill.color = rest
+            fill.alpha = (Color.alpha(rest) * (1f - 0.45f * swell)).toInt()
+            canvas.drawRoundRect(r, radius, radius, fill)
+            if (swell > 0.01f) {
+                edge.alpha = (edgeAlpha * swell).toInt()
+                canvas.drawRoundRect(r, radius, radius, edge)
+            }
+            canvas.restore()
         }
     }
 }
@@ -679,19 +887,80 @@ class AlertButton(val label: String, val style: Int = DEFAULT, val onClick: () -
     companion object { const val DEFAULT = 0; const val CANCEL = 1; const val DESTRUCTIVE = 2 }
 }
 
-private fun Activity.sheet(bottom: Boolean): Dialog = Dialog(this).apply {
-    requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-    window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-    window?.setDimAmount(0.3f)
-    // An alert fades in while its card settles (below); an action sheet slides up from the bottom.
-    window?.setWindowAnimations(if (bottom) android.R.style.Animation_InputMethod else android.R.style.Animation_Toast)
-    if (bottom) window?.setGravity(Gravity.BOTTOM)
-}
+/**
+ * A dialog over the whole screen that does its own dimming, so it arrives and leaves the way iOS's do
+ * rather than with Android's window animations: an alert fades in while settling from a little larger,
+ * and fades out; an action sheet slides up from the bottom edge, and back down. Every way of closing it
+ * (a button, Back, tapping the dimmed screen for a sheet) goes through [dismiss], which plays the exit.
+ */
+private class IosDialog(activity: Activity, private val bottom: Boolean) : Dialog(activity) {
+    private val screen = FrameLayout(activity)
+    private val dim = ColorDrawable(Color.BLACK).apply { alpha = 0 }
+    private var card: View? = null
+    private var leaving = false
 
-/** iOS's alert arrival: the card starts a little large and settles to its size as it fades in. */
-private fun View.popIn() {
-    alpha = 0f; scaleX = 1.12f; scaleY = 1.12f
-    animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(380).setInterpolator(Motion.push).start()
+    init {
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        screen.background = dim
+        screen.clipToPadding = false
+        if (bottom) screen.setOnClickListener { dismiss() }
+        setContentView(screen)
+        window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setWindowAnimations(0)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            if (Build.VERSION.SDK_INT >= 30) {
+                // Under the status and navigation bars too, so the whole screen dims as on iOS.
+                setDecorFitsSystemWindows(false)
+                screen.setOnApplyWindowInsetsListener { v, insets ->
+                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                    val ime = insets.getInsets(WindowInsets.Type.ime())
+                    v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+                    insets
+                }
+            }
+        }
+    }
+
+    fun present(content: View, width: Int) {
+        card = content
+        content.isClickable = true // taps on the card itself don't reach the dimmed screen behind it
+        screen.addView(content, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, if (bottom) Gravity.BOTTOM else Gravity.CENTER))
+        show()
+        if (Motion.reduced(context)) { dim.alpha = DIM; return }
+        val fade = ValueAnimator.ofInt(0, DIM).apply { duration = 250; addUpdateListener { dim.alpha = it.animatedValue as Int }; start() }
+        if (bottom) {
+            // Off the bottom edge until it has a height, then up with UIKit's sheet spring.
+            content.translationY = context.resources.displayMetrics.heightPixels.toFloat()
+            content.post {
+                content.translationY = (content.height + screen.paddingBottom).toFloat()
+                content.animate().translationY(0f).setDuration(Motion.sheet.ms).setInterpolator(Motion.sheet).start()
+            }
+        } else {
+            content.alpha = 0f; content.scaleX = 1.15f; content.scaleY = 1.15f
+            content.animate().alpha(1f).setDuration(200).setInterpolator(Motion.easeOut).start()
+            ValueAnimator.ofFloat(1.15f, 1f).apply {
+                duration = Motion.alert.ms; interpolator = Motion.alert
+                addUpdateListener { val s = it.animatedValue as Float; content.scaleX = s; content.scaleY = s }
+                start()
+            }
+        }
+    }
+
+    override fun dismiss() {
+        val c = card
+        if (leaving || c == null || !isShowing || Motion.reduced(context)) { leaving = true; gone(); return }
+        leaving = true
+        ValueAnimator.ofInt(dim.alpha, 0).apply { duration = 220; addUpdateListener { dim.alpha = it.animatedValue as Int }; start() }
+        val out = if (bottom) c.animate().translationY((c.height + screen.paddingBottom).toFloat()).setDuration(260).setInterpolator(Motion.easeInOut)
+        else c.animate().alpha(0f).setDuration(180).setInterpolator(Motion.easeOut)
+        out.withEndAction { gone() }.start()
+    }
+
+    private fun gone() { if (isShowing) runCatching { super.dismiss() } }
+
+    companion object { const val DIM = 0x4D } // black at 30%
 }
 
 /**
@@ -699,7 +968,7 @@ private fun View.popIn() {
  * buttons side by side (two) or stacked. The first ordinary button is the prominent one.
  */
 fun Activity.iosAlert(title: String, message: String? = null, buttons: List<AlertButton>, fields: List<EditText> = emptyList()): Dialog {
-    val d = sheet(bottom = false)
+    val d = IosDialog(this, bottom = false)
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = GradientDrawable().apply { cornerRadius = dpf(32f); setColor(col(R.color.card)) }
@@ -734,16 +1003,14 @@ fun Activity.iosAlert(title: String, message: String? = null, buttons: List<Aler
     }
     card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) })
     val width = minOf(dp(320), resources.displayMetrics.widthPixels - dp(56))
-    d.setContentView(card, ViewGroup.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT))
-    d.show()
-    card.popIn()
+    d.present(card, width)
     fields.firstOrNull()?.requestFocus()
     return d
 }
 
 /** An iOS action sheet: the choices in a rounded glass group, with Cancel underneath, sliding up. */
 fun Activity.iosMenu(title: String?, options: List<String>, selected: Int = -1, destructive: Set<Int> = emptySet(), onPick: (Int) -> Unit) {
-    val d = sheet(bottom = true)
+    val d = IosDialog(this, bottom = true)
     val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(10), dp(10)) }
     val group = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -778,14 +1045,10 @@ fun Activity.iosMenu(title: String?, options: List<String>, selected: Int = -1, 
         text = "Cancel"; textSize = 19f; typeface = Fonts.semibold; gravity = Gravity.CENTER; setTextColor(col(R.color.ink))
         background = GradientDrawable().apply { cornerRadius = dpf(26f); setColor(col(R.color.card)) }
         minHeight = dp(56); isClickable = true
-        pressEffect(0.98f)
+        pressEffect()
         setOnClickListener { d.dismiss() }
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply { topMargin = dp(8) })
-    val maxH = (resources.displayMetrics.heightPixels * 0.8).toInt()
-    d.setContentView(wrap)
-    d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-    wrap.post { if (wrap.height > maxH) d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, maxH) }
-    d.show()
+    d.present(wrap, ViewGroup.LayoutParams.MATCH_PARENT)
 }
 
 /**
@@ -808,7 +1071,22 @@ fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, onP
         isOutsideTouchable = true
         animationStyle = 0
     }
-    wrap.setOnClickListener { popup.dismiss() }
+    var closing = false
+    /** Shrinks back towards the row and fades, then goes; [then] runs straight away, as iOS updates the row. */
+    fun close(then: () -> Unit = {}) {
+        if (closing) return
+        closing = true
+        card.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(180).setInterpolator(Motion.easeOut)
+            .withEndAction { runCatching { popup.dismiss() } }.start()
+        then()
+    }
+    wrap.setOnClickListener { close() }
+    // A tap outside closes it with the same animation, rather than PopupWindow making it vanish.
+    // (Android reports it either as an "outside" touch or as a press beyond the menu's window.)
+    popup.setTouchInterceptor { v, e ->
+        val beyond = e.action == MotionEvent.ACTION_DOWN && (e.x < 0 || e.y < 0 || e.x >= v.width || e.y >= v.height)
+        if (e.action == MotionEvent.ACTION_OUTSIDE || beyond) { close(); true } else false
+    }
     options.forEachIndexed { i, label ->
         card.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -822,7 +1100,7 @@ fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, onP
             background = pressable(Color.TRANSPARENT, col(R.color.fill), 0f)
             isClickable = true
             contentDescription = label
-            setOnClickListener { popup.dismiss(); onPick(i) }
+            setOnClickListener { close { onPick(i) } }
         })
     }
     card.measure(View.MeasureSpec.makeMeasureSpec(dp(250), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
@@ -835,7 +1113,8 @@ fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, onP
     card.pivotX = dp(250) - dp(24).toFloat()
     card.pivotY = if (below) 0f else card.measuredHeight.toFloat()
     card.alpha = 0f; card.scaleX = 0.5f; card.scaleY = 0.5f
-    card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(340).setInterpolator(android.view.animation.OvershootInterpolator(0.9f)).start()
+    card.animate().scaleX(1f).scaleY(1f).setDuration(Motion.menu.ms).setInterpolator(Motion.menu).start()
+    android.animation.ObjectAnimator.ofFloat(card, View.ALPHA, 0f, 1f).setDuration(150).start()
 }
 
 /** Choosing a time, with wheels like iOS. */
@@ -846,7 +1125,7 @@ fun Activity.iosTimePicker(title: String, minute: Int, onPick: (Int) -> Unit) {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
         addView(hours); addView(TextView(this@iosTimePicker).apply { text = ":"; textSize = 22f; setPadding(dp(8), 0, dp(8), 0) }); addView(mins)
     }
-    val d = sheet(bottom = false)
+    val d = IosDialog(this, bottom = false)
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
         background = GradientDrawable().apply { cornerRadius = dpf(16f); setColor(col(R.color.card)) }
@@ -855,8 +1134,7 @@ fun Activity.iosTimePicker(title: String, minute: Int, onPick: (Int) -> Unit) {
         addView(wheels)
         addView(capsule("Done") { d.dismiss(); onPick(hours.value * 60 + mins.value * 5) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
     }
-    d.setContentView(card, ViewGroup.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT))
-    d.show()
+    d.present(card, dp(300))
 }
 
 // ---- a week of screen time ---------------------------------------------------------------------------------
@@ -951,6 +1229,8 @@ abstract class IosActivity : Activity() {
     private var hinted = Move.NONE
     private var hintedAt = 0L
     private val running = ArrayList<android.animation.Animator>()
+    /** The page sliding in on a push, while it moves. */
+    private var slidingIn: View? = null
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         Fonts.load(this)
@@ -961,18 +1241,34 @@ abstract class IosActivity : Activity() {
     fun hint(m: Move) { hinted = m; hintedAt = android.os.SystemClock.uptimeMillis() }
 
     fun show(root: View, title: String?) {
-        running.toList().forEach { it.end() }
         val h = host ?: FrameLayout(this).also { host = it; setContentView(it) }
         val old = current
+        // A loading page still sliding in whose content has arrived: the content takes its place in the
+        // slide, which carries on, rather than the slide being cut short.
+        val sliding = slidingIn
+        if (old != null && old === sliding && old.tag == Page.LOADING) {
+            root.translationX = old.translationX
+            root.elevation = old.elevation
+            h.addView(root, h.indexOfChild(old), match())
+            h.removeView(old)
+            slidingIn = root
+            current = root; currentTitle = title
+            hinted = Move.NONE
+            return
+        }
+        running.toList().forEach { it.end() }
         val fresh = android.os.SystemClock.uptimeMillis() - hintedAt < 2500
         val hint = if (fresh) hinted else null
         hinted = Move.NONE
         // A page redrawn in place keeps its title; untitled pages (setup screens) are always new ones.
         val sameTitle = title != null && title == currentTitle
         current = root; currentTitle = title
-        val reduce = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        val reduce = Motion.reduced(this)
         when {
-            old == null -> { h.addView(root, match()); if (!reduce) settle(root) }
+            // The first page: Android's own window animation brings the screen in, so nothing more here.
+            old == null -> h.addView(root, match())
+            // What a loading page was waiting for: it fades in over the spinner.
+            !reduce && old.tag == Page.LOADING && hint != Move.PUSH && hint != Move.POP -> fade(h, old, root)
             reduce || hint == Move.NONE || (sameTitle && hint != Move.POP) -> { h.removeView(old); h.addView(root, match()) }
             hint == Move.PUSH -> slide(h, old, root, push = true)
             hint == Move.POP -> slide(h, old, root, push = false)
@@ -981,13 +1277,6 @@ abstract class IosActivity : Activity() {
     }
 
     private fun match() = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-
-    /** The first page of a screen: its content rises a little into place as it fades in. */
-    private fun settle(root: View) {
-        root.alpha = 0f
-        root.translationY = dpf(14f)
-        root.animate().alpha(1f).translationY(0f).setDuration(420).setInterpolator(Motion.push).start()
-    }
 
     private fun slide(h: FrameLayout, old: View, new: View, push: Boolean) {
         val w = h.width.toFloat().takeIf { it > 0 } ?: resources.displayMetrics.widthPixels.toFloat()
@@ -999,13 +1288,16 @@ abstract class IosActivity : Activity() {
         }
         val top = if (push) new else old
         top.elevation = dpf(12f)
+        if (push) slidingIn = new
         val anim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = Motion.PUSH_MS
             interpolator = Motion.push
             addUpdateListener {
                 val t = it.animatedValue as Float
                 if (push) {
-                    new.translationX = w * (1 - t); old.translationX = -0.3f * w * t; dim.alpha = 0.1f * t
+                    // The page coming in may have been swapped for its loaded content on the way (see show).
+                    val incoming = slidingIn ?: new
+                    incoming.translationX = w * (1 - t); old.translationX = -0.3f * w * t; dim.alpha = 0.1f * t
                 } else {
                     old.translationX = w * t; new.translationX = -0.3f * w * (1 - t); dim.alpha = 0.1f * (1 - t)
                 }
@@ -1014,7 +1306,9 @@ abstract class IosActivity : Activity() {
                 override fun onAnimationEnd(a: android.animation.Animator) {
                     running.remove(a)
                     h.removeView(old); h.removeView(dim)
-                    new.translationX = 0f; new.elevation = 0f
+                    val arrived = if (push) slidingIn ?: new else new
+                    arrived.translationX = 0f; arrived.elevation = 0f
+                    if (push) slidingIn = null
                 }
             })
         }
@@ -1035,6 +1329,17 @@ abstract class IosActivity : Activity() {
         }
         running.add(anim)
         anim.start()
+    }
+
+    /**
+     * Swaps this screen for another, crossfading as iOS does when an app replaces its whole view; [animate]
+     * false when the app has only just opened (the launch has its own animation).
+     */
+    fun replaceWith(intent: android.content.Intent, animate: Boolean = true) {
+        startActivity(intent)
+        finish()
+        @Suppress("DEPRECATION")
+        if (animate) overridePendingTransition(R.anim.ios_fade_in, R.anim.ios_fade_out) else overridePendingTransition(0, 0)
     }
 
     fun setBack(action: (() -> Unit)?) {
