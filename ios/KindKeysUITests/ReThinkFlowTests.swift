@@ -93,7 +93,13 @@ final class ReThinkFlowTests: XCTestCase {
         shot("keyboard-settings", settings)
 
         // 3. Back in ReThink: type a hurtful message in the practice box with the ReThink keyboard.
-        app.activate()
+        // iOS quits ReThink once Full Access changes, and activate() can't always bring a quit app back
+        // ("Failed to activate application (current state: Not Running)"): start it again in that case.
+        if app.wait(for: .notRunning, timeout: 6) {
+            app.launch()
+        } else {
+            app.activate()
+        }
         let practice = textBox(in: app, labelled: "Type here with ReThink")
         practice.tap()
         useReThinkKeyboard(in: app)

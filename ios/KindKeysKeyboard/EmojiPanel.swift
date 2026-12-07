@@ -105,6 +105,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     var onClick: ((ClickKind) -> Void)?
 
     private struct Section {
+        let id: String
         let title: String
         let icon: String
         let items: [EmojiItem]
@@ -182,12 +183,14 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         let recents = EmojiData.recents().map { e in
             categories.lazy.flatMap(\.emoji).first { $0.e == e } ?? EmojiItem(e: e, v: "0", t: nil)
         }
-        sections = [Section(title: "Frequently Used", icon: "clock", items: recents)]
-            + categories.map { Section(title: $0.title, icon: $0.icon, items: $0.emoji) }
+        sections = [Section(id: "recent", title: "Frequently Used", icon: "clock", items: recents)]
+            + categories.map { Section(id: $0.id, title: $0.title, icon: $0.icon, items: $0.emoji) }
         categoryButtons.forEach { $0.removeFromSuperview() }
         categoryButtons = sections.enumerated().map { i, s in
             let b = UIButton(type: .custom)
-            b.setImage(UIImage(systemName: s.icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular)), for: .normal)
+            // Apple's own category drawings; an SF Symbol for any category without one.
+            b.setImage(EmojiCategoryIcons.image(for: s.id)
+                ?? UIImage(systemName: s.icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular)), for: .normal)
             b.tag = i
             b.addTarget(self, action: #selector(categoryTapped(_:)), for: .touchUpInside)
             addSubview(b)
@@ -234,13 +237,16 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             return a.frame.minX - 8
         }
 
+        // Apple's bar: icons 37.8 pt apart from 29.3 pt in, delete 24.7 pt from the right edge, 1.21 steps after
+        // the last icon. ABC (which Apple moves into the bar when there's a globe key) takes the first place.
         let barY = h - barHeight
-        abcButton.frame = CGRect(x: 4, y: barY, width: 52, height: barHeight)
-        deleteButton.frame = CGRect(x: w - 56, y: barY, width: 52, height: barHeight)
-        let span = deleteButton.frame.minX - abcButton.frame.maxX
-        let step = span / CGFloat(max(categoryButtons.count, 1))
+        let first: CGFloat = 29.33, deleteCentre = w - 24.65
+        let step = (deleteCentre - first) / (CGFloat(categoryButtons.count) + 1.21)
+        abcButton.frame = CGRect(x: first - 26, y: barY, width: 52, height: barHeight)
+        deleteButton.frame = CGRect(x: deleteCentre - 25, y: barY, width: 50, height: barHeight)
         for (i, b) in categoryButtons.enumerated() {
-            b.frame = CGRect(x: abcButton.frame.maxX + CGFloat(i) * step, y: barY, width: step, height: barHeight)
+            let centre = first + CGFloat(i + 1) * step
+            b.frame = CGRect(x: centre - step / 2, y: barY, width: step, height: barHeight)
         }
         updateCategoryButtons()
         updateTitle()
@@ -252,7 +258,8 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         }
         if categoryButtons.indices.contains(currentSection) {
             let b = categoryButtons[currentSection].frame
-            let d = min(b.width, b.height) - 8
+            // Apple's circle behind the chosen category is 30 pt across.
+            let d = min(30, b.height - 4)
             categoryHighlight.frame = CGRect(x: b.midX - d / 2, y: b.midY - d / 2, width: d, height: d)
             categoryHighlight.layer.cornerRadius = d / 2
         }
