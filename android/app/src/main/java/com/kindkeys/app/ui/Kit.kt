@@ -94,12 +94,12 @@ object Fonts {
 
 // ---- symbols ---------------------------------------------------------------------------------------
 
-/** Outline symbols on a 24×24 grid (Lucide's, see Icons.kt), in the spirit of SF Symbols. */
+/** Symbols on a 24×24 grid: Lucide's outlines (Icons.kt), in the spirit of SF Symbols, and ReThink's solid tab symbols (Symbols.kt). */
 class Glyph(private val name: String, private var color: Int, private val stroke: Float = 1.7f) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
-    private val shapes = Icons.SHAPES[name] ?: Icons.SHAPES.getValue("circle")
+    private val shapes = Symbols.SHAPES[name] ?: Icons.SHAPES[name] ?: Icons.SHAPES.getValue("circle")
 
     override fun draw(canvas: Canvas) {
         val b = bounds
@@ -110,7 +110,7 @@ class Glyph(private val name: String, private var color: Int, private val stroke
         paint.color = color
         paint.strokeWidth = stroke
         for (shape in shapes) {
-            paint.style = if (shape.fill) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
+            paint.style = when { shape.solid -> Paint.Style.FILL; shape.fill -> Paint.Style.FILL_AND_STROKE; else -> Paint.Style.STROKE }
             canvas.drawPath(shape.path, paint)
         }
         canvas.restore()
@@ -122,7 +122,7 @@ class Glyph(private val name: String, private var color: Int, private val stroke
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 
-    class Shape(val path: Path, val fill: Boolean = false)
+    class Shape(val path: Path, val fill: Boolean = false, val solid: Boolean = false)
 
     companion object {
         /** A small SVG path reader: absolute M, L, C, Q and Z. */
@@ -208,12 +208,16 @@ class IosSwitch(context: Context) : View(context) {
     private var stretching: ValueAnimator? = null
     private var moving: ValueAnimator? = null
     private val track = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; setShadowLayer(context.dpf(2.5f), 0f, context.dpf(1.5f), 0x33000000) }
+    private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    /** The bright rim of the glass lens the knob becomes while it's held. */
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = context.dpf(1f) }
+    /** The lens's soft shadow, drawn only outside it so the glass stays clear. */
+    private val haze = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; style = Paint.Style.STROKE }
+    private val lens = android.graphics.Path()
     private val on = context.col(R.color.switch_on)
-    private val off = context.col(R.color.fill)
+    private val off = context.col(R.color.switch_off)
 
     init {
-        setLayerType(LAYER_TYPE_SOFTWARE, null) // for the knob's shadow
         isClickable = true
         contentDescription = "Switch"
         setOnClickListener { set(!checked, animate = true, notify = true) }
@@ -256,7 +260,12 @@ class IosSwitch(context: Context) : View(context) {
         }
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(context.dp(63), context.dp(28))
+    /** Room around the track for the held knob, which swells past the track's edges as on iOS 26. Rows give the
+     *  switch this much negative margin, so the track itself still sits where a 63 × 28 switch would. */
+    val bleed = context.dp(8)
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
+        setMeasuredDimension(context.dp(63) + 2 * bleed, context.dp(28) + 2 * bleed)
 
     override fun getAccessibilityClassName(): CharSequence = android.widget.Switch::class.java.name
     override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
@@ -265,15 +274,42 @@ class IosSwitch(context: Context) : View(context) {
         info.isChecked = checked
     }
 
+    /**
+     * iOS 26's switch, measured from the iPhone app: a 63 × 28 track (grey when off, green when on) and a flat
+     * white pill of a knob, 37 × 24, 2 in from the edge, with no shadow. While a finger is on it the knob swells
+     * into a clear glass lens (47 × 34) that shows the track through it, and shrinks back when let go.
+     */
     override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat()
+        canvas.translate(bleed.toFloat(), bleed.toFloat())
+        val w = (width - 2 * bleed).toFloat(); val h = (height - 2 * bleed).toFloat()
         track.color = blend(off, on, pos)
         canvas.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, track)
         val pad = context.dpf(2f)
-        val r = h / 2 - pad
-        val knobW = context.dpf(37f) + context.dpf(8f) * stretch
-        val left = pad + (w - 2 * pad - knobW) * pos
-        canvas.drawRoundRect(left, pad, left + knobW, h - pad, r, r, knob)
+        val restW = context.dpf(37f)
+        val cx = pad + (w - 2 * pad - restW) * pos + restW / 2
+        val kw = restW + context.dpf(10f) * stretch
+        val kh = h - 2 * pad + context.dpf(10f) * stretch
+        val l = cx - kw / 2; val t = h / 2 - kh / 2
+        if (stretch > 0f) {
+            lens.reset()
+            lens.addRoundRect(l, t, l + kw, t + kh, kh / 2, kh / 2, android.graphics.Path.Direction.CW)
+            canvas.save()
+            canvas.clipOutPath(lens)
+            canvas.translate(0f, context.dpf(1f))
+            for (k in 1..4) {
+                haze.strokeWidth = context.dpf(1.2f) * k
+                haze.alpha = (12 * stretch).toInt()
+                canvas.drawRoundRect(l, t, l + kw, t + kh, kh / 2, kh / 2, haze)
+            }
+            canvas.restore()
+        }
+        knob.alpha = (255 - 215 * stretch).toInt()
+        canvas.drawRoundRect(l, t, l + kw, t + kh, kh / 2, kh / 2, knob)
+        if (stretch > 0f) {
+            rim.alpha = (235 * stretch).toInt()
+            val i = rim.strokeWidth / 2
+            canvas.drawRoundRect(l + i, t + i, l + kw - i, t + kh - i, kh / 2 - i, kh / 2 - i, rim)
+        }
     }
 
     private fun blend(a: Int, b: Int, t: Float): Int {
@@ -543,7 +579,7 @@ class Page(
      * it settles in with a short fade and rise while the symbol bounces once, as SF Symbols' bounce does.
      * [still] is for an empty list ("No Alerts"), which iOS shows without any movement.
      */
-    fun hero(symbol: String?, title: String, body: String?, tint: Int = R.color.accent, still: Boolean = false) {
+    fun hero(symbol: String?, title: String, body: String?, tint: Int = R.color.ink, still: Boolean = false) {
         val parts = ArrayList<View>()
         var glyph: View? = null
         if (symbol != null) {
@@ -657,7 +693,10 @@ class Section(private val ctx: Context, val list: LinearLayout) {
     fun toggle(title: CharSequence, on: Boolean, icon: View? = null, sub: CharSequence? = null, onChange: (Boolean) -> Unit): IosSwitch {
         val r = row(title, sub = sub, icon = icon)
         val s = IosSwitch(ctx).apply { set(on); this.onChange = onChange; contentDescription = title.toString() }
-        r.addView(s)
+        r.clipToPadding = false // the held knob reaches into the row's margin
+        r.addView(s, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(-s.bleed, -s.bleed, -s.bleed, -s.bleed)
+        })
         return s
     }
 
@@ -744,14 +783,15 @@ class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected:
     init {
         tabs.forEachIndexed { i, (id, label, glyph) ->
             val on = i == chosen
-            val tint = ctx.col(if (on) R.color.accent else R.color.ink)
+            val tint = ctx.col(R.color.ink) // the tab bar stays black, as on the iPhone
             val item = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setPadding(ctx.dp(24), ctx.dp(8), ctx.dp(24), ctx.dp(6))
-                addView(ctx.glyphView(glyph, tint, 28, 1.8f))
+                // A 28 dp symbol, as on the iPhone; the view is wider for the family, which is wider than it is tall.
+                addView(ImageView(ctx).apply { setImageDrawable(Glyph(glyph, tint)) }, LinearLayout.LayoutParams(ctx.dp(34), ctx.dp(28)))
                 // Its own width: a full-width label in a wrap-content column would be cut to the icon's width.
-                addView(TextView(ctx).apply { text = label; textSize = 10.5f; typeface = Fonts.semibold; setTextColor(tint); gravity = Gravity.CENTER; maxLines = 1 },
+                addView(TextView(ctx).apply { text = label; textSize = 10.5f; typeface = if (on) Fonts.semibold else Fonts.weight(500); setTextColor(tint); gravity = Gravity.CENTER; maxLines = 1 },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
                 isClickable = true
                 contentDescription = label
@@ -1137,7 +1177,7 @@ fun Activity.iosTimePicker(title: String, minute: Int, onPick: (Int) -> Unit) {
 class BarChart(context: Context, private val values: List<Int>, private val labels: List<String>, private val today: Int) : View(context) {
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = context.dpf(11f); color = context.col(R.color.muted); textAlign = Paint.Align.CENTER }
-    private val tint = context.col(R.color.accent)
+    private val tint = context.col(R.color.ink)
     private val other = context.col(R.color.gray3)
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), context.dp(130))

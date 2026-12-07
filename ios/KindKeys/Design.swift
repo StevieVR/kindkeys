@@ -1,14 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// ReThink's look: Apple's own, like an iPhone app Apple made — inset grouped lists, SF Symbols, SF Pro,
-/// Liquid Glass on iOS 26 and later, iOS's own animations, and iOS's system colours: blue for buttons and
-/// links, green switches, red for destructive things, and Settings-style icon tiles in plain grey.
+/// ReThink's look: Apple's own — inset grouped lists, SF Symbols, SF Pro, Liquid Glass on iOS 26 and later and
+/// iOS's own animations — in black and white, except iOS's own colours for the controls: blue buttons, green
+/// switches, red for destructive things. Icon tiles are plain grey; the tab bar, symbols and ticks are black.
 extension Color {
-    /// The accent: iOS's system blue (brighter in dark mode, as iOS does it).
-    static let ink = Color(uiColor: .systemBlue)
-    /// Text and symbols on top of `ink`.
-    static let onInk = Color.white
+    /// Black in light mode, white in dark (iOS's label colour): symbols, ticks, the tab bar.
+    static let ink = Color(uiColor: .label)
+    /// Words and symbols on top of `ink`.
+    static let onInk = Color(uiColor: .systemBackground)
+    /// Buttons: iOS's system blue (brighter in dark mode, as iOS does it).
+    static let accent = Color(uiColor: .systemBlue)
 }
 
 /// Switches in ReThink: iOS's own green switch (the app's blue tint would otherwise colour them blue).
@@ -23,19 +25,19 @@ extension View {
     /// white words.
     @ViewBuilder func prominentButton() -> some View {
         if #available(iOS 26.0, *) {
-            self.buttonStyle(.glassProminent).controlSize(.large).tint(.ink).foregroundStyle(Color.onInk)
+            self.buttonStyle(.glassProminent).controlSize(.large).tint(.accent).foregroundStyle(.white)
         } else {
             self.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-                .tint(.ink).foregroundStyle(Color.onInk)
+                .tint(.accent).foregroundStyle(.white)
         }
     }
 
     /// A secondary button: Liquid Glass with blue words on iOS 26+, a tinted capsule before.
     @ViewBuilder func glassButton() -> some View {
         if #available(iOS 26.0, *) {
-            self.buttonStyle(.glass).controlSize(.large).foregroundStyle(Color.ink)
+            self.buttonStyle(.glass).controlSize(.large).foregroundStyle(Color.accent)
         } else {
-            self.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).tint(.ink)
+            self.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).tint(.accent)
         }
     }
 

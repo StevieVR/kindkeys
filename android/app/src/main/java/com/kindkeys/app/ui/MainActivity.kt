@@ -437,7 +437,7 @@ class MainActivity : IosActivity() {
         }
         if (rules.blockAdult) p.section("Recommended", "Settings › Network & internet › Private DNS › Private DNS provider hostname: family.cloudflare-dns.com. This blocks adult websites in every app, not only browsers.") {
             row("Adult Website Filter", sub = if (privateDnsOn()) "On for every app" else "Blocks adult websites in every app", icon = icon("globe"))
-                .addView(if (privateDnsOn()) glyphView("checkmark", col(R.color.green), 22, 2.4f) else capsule("Copy", prominent = false, small = true) {
+                .addView(if (privateDnsOn()) glyphView("checkmark", col(R.color.ink), 22, 2.4f) else capsule("Copy", prominent = false, small = true) {
                     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Private DNS", "family.cloudflare-dns.com"))
                     runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
                 })
@@ -461,7 +461,7 @@ class MainActivity : IosActivity() {
 
     private fun step(s: Section, done: Boolean, title: String, body: String, symbol: String, turnOn: () -> Unit) {
         val r = s.row(title, sub = body, icon = s.icon(symbol))
-        r.addView(if (done) glyphView("checkmark", col(R.color.green), 22, 2.4f).apply { contentDescription = "$title is on" }
+        r.addView(if (done) glyphView("checkmark", col(R.color.ink), 22, 2.4f).apply { contentDescription = "$title is on" }
         else capsule("Turn On", small = true) { turnOn() }.apply { contentDescription = "Turn on $title" })
     }
 

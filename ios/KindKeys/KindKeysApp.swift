@@ -20,7 +20,7 @@ struct KindKeysApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
-                .tint(.ink)
+                .tint(.accent)
                 .toggleStyle(InkSwitchStyle())
                 .onOpenURL { model.open($0) }
                 .onReceive(NotificationCenter.default.publisher(for: .rethinkUnlinked)) { _ in model.role = nil }

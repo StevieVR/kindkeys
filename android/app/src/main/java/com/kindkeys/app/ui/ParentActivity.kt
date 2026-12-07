@@ -114,7 +114,7 @@ class ParentActivity : IosActivity() {
         if (y > 0) page?.scrollTo(y)
     }
 
-    private fun tabs() = TabBar(this, listOf(Triple("family", "Family", "person.2"), Triple("alerts", "Alerts", "bell"), Triple("settings", "Settings", "gear")), tab) {
+    private fun tabs() = TabBar(this, listOf(Triple("family", "Family", "tab.family"), Triple("alerts", "Alerts", "tab.bell"), Triple("settings", "Settings", "tab.gear")), tab) {
         tab = it
         render()
     }
@@ -507,7 +507,7 @@ class ParentActivity : IosActivity() {
             for (k in pr.keys()) {
                 val on = pr.optBoolean(k)
                 val r = row(PROTECTION_NAMES[k] ?: k, sub = if (on) null else if (k == "keyboardInUse") "Not used for a day" else "Turned off")
-                r.addView(glyphView(if (on) "checkmark" else "xmark", col(if (on) R.color.green else R.color.danger), 20, 2.4f))
+                r.addView(glyphView(if (on) "checkmark" else "xmark", col(if (on) R.color.ink else R.color.danger), 20, 2.4f))
             }
         }
         p.section(footer = if (android) "Locking pauses every app except calls and always-allowed apps until you unlock it." else null) {
@@ -563,7 +563,7 @@ class ParentActivity : IosActivity() {
             when (state) {
                 "approved" -> {
                     stopLinkPoll()
-                    p.hero("checkmark", "Phone Linked", "${link?.optJSONObject("device")?.optString("name") ?: "The phone"} now belongs to $name. Next, $name finishes setting up ReThink on it.", tint = R.color.green)
+                    p.hero("checkmark", "Phone Linked", "${link?.optJSONObject("device")?.optString("name") ?: "The phone"} now belongs to $name. Next, $name finishes setting up ReThink on it.", tint = R.color.ink)
                     p.button("Done") { back() }
                 }
                 "claimed" -> {

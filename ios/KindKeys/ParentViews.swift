@@ -10,13 +10,17 @@ struct ParentRootView: View {
     var body: some View {
         TabView {
             FamilyTab()
+                .tint(.accent)
                 .tabItem { Label("Family", systemImage: "figure.2.and.child.holdinghands") }
             AlertsTab()
+                .tint(.accent)
                 .tabItem { Label("Alerts", systemImage: "bell") }
                 .badge(model.alerts.filter { $0.receivedAt > (Date().timeIntervalSince1970 - 86400) * 1000 && !$0.isInfo }.count)
             ParentSettingsTab()
+                .tint(.accent)
                 .tabItem { Label("Settings", systemImage: "gear") }
         }
+        .tint(Color.ink) // the tab bar: black, as the user chose
         .task {
             // While the app is open, keep up with the family every 20 seconds.
             while !Task.isCancelled {
@@ -413,7 +417,7 @@ struct ChildDetailView: View {
                 ForEach([15, 30, 60, 120], id: \.self) { m in
                     Button(minutesText(m)) { Task { await giveTime(m) } }
                 }
-            } label: { SettingsRow(symbol: "hourglass.badge.plus", title: "Give Extra Time Today").foregroundStyle(Color.primary) }
+            } label: { SettingsRow(symbol: "hourglass.badge.plus", title: "Give Extra Time Today") }
         } header: {
             Text("Screen Time")
         } footer: {
@@ -624,7 +628,7 @@ struct DeviceDetailView: View {
                             Text(labels[k] ?? k)
                             Spacer()
                             Image(systemName: p[k] == true ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                .foregroundStyle(p[k] == true ? Color.green : Color.red)
+                                .foregroundStyle(p[k] == true ? Color.ink : Color.red)
                         }
                     }
                 }
@@ -737,9 +741,9 @@ struct AlertRow: View {
     let alert: AlertItem
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: alert.isWellbeing ? "heart.fill" : alert.isInfo ? "info.circle.fill" : "exclamationmark.bubble.fill")
+            Image(systemName: alert.isWellbeing ? "heart" : alert.isInfo ? "info.circle" : "exclamationmark.bubble")
                 .font(.title3)
-                .foregroundStyle(alert.isInfo ? Color.secondary : Color.red)
+                .foregroundStyle(alert.isInfo ? Color.secondary : Color.ink)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
