@@ -1,14 +1,16 @@
 /* ReThink's parent website, in the style of Apple's own apps: inset grouped lists, large titles, Liquid
-   Glass bars and buttons, in black and white (red only for destructive things), light and dark. */
+   Glass bars and buttons, in iOS's system colours (blue buttons and links, green switches, red for destructive
+   things, Settings-style icon tiles in one solid colour each), light and dark. */
 
 /* Inter (SIL Open Font License, /licenses/Inter-OFL.txt) where Apple's SF Pro isn't on the computer. */
 @font-face { font-family: "Inter"; src: url("/fonts/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 
 :root {
   --bg: #f2f2f7; --cell: #fff; --cell2: #e5e5ea; --label: #000; --label2: rgba(60, 60, 67, .6);
-  --label3: rgba(60, 60, 67, .3); --sep: rgba(60, 60, 67, .29); --tint: #000; --on-tint: #fff; --red: #ff3b30;
-  --switch-on: #000; --fill: rgba(120, 120, 128, .16);
-  --tile: linear-gradient(#9e9e9e, #757575); --face: linear-gradient(#a8a8ad, #85858a);
+  --label3: rgba(60, 60, 67, .3); --sep: rgba(60, 60, 67, .29); --tint: #007aff; --on-tint: #fff; --red: #ff3b30;
+  --switch-on: #34c759; --fill: rgba(120, 120, 128, .16); --gray3: #c7c7cc;
+  --blue: #007aff; --green: #34c759; --orange: #ff9500; --pink: #ff2d55; --indigo: #5856d6; --teal: #30b0c7;
+  --face: linear-gradient(#a8a8ad, #85858a);
   --glass: rgba(255, 255, 255, .72); --glass-edge: rgba(255, 255, 255, .7); --shadow: 0 8px 30px rgba(0, 0, 0, .08);
   --bg-fade: rgba(242, 242, 247, .85); --sheet: #f2f2f7; --sheet-cell: #fff;
   --ease: cubic-bezier(.32, .72, 0, 1);
@@ -18,9 +20,9 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #000; --cell: #1c1c1e; --cell2: #2c2c2e; --label: #fff; --label2: rgba(235, 235, 245, .6);
-    --label3: rgba(235, 235, 245, .3); --sep: rgba(84, 84, 88, .6); --tint: #fff; --on-tint: #000; --red: #ff453a;
-    --switch-on: #8e8e93; --fill: rgba(120, 120, 128, .32);
-    --tile: linear-gradient(#5c5c5c, #3d3d3d);
+    --label3: rgba(235, 235, 245, .3); --sep: rgba(84, 84, 88, .6); --tint: #0a84ff; --on-tint: #fff; --red: #ff453a;
+    --switch-on: #30d158; --fill: rgba(120, 120, 128, .32); --gray3: #48484a;
+    --blue: #0a84ff; --green: #30d158; --orange: #ff9f0a; --pink: #ff375f; --indigo: #5e5ce6; --teal: #40c8e0;
     --glass: rgba(44, 44, 46, .72); --glass-edge: rgba(255, 255, 255, .14); --shadow: 0 8px 30px rgba(0, 0, 0, .5);
     --bg-fade: rgba(0, 0, 0, .8); --sheet: #1c1c1e; --sheet-cell: #2c2c2e;
   }
@@ -69,9 +71,8 @@ h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px
 .row input[type=text], .row input[type=email], .row input[type=password], .row input[type=number] {
   flex: 1; border: 0; background: none; outline: none; padding: 2px 0; min-width: 0; }
 .row select { border: 0; background: none; color: var(--label2); text-align: right; outline: none; }
-/* Settings-style icons like iOS 26's Clear icons: a white symbol on a grey glass tile. */
-.icon-box { width: 30px; height: 30px; border-radius: 7.5px; display: grid; place-items: center; color: #fff; flex: none;
-  background: var(--tile); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .35); }
+/* Settings-style icons, as in iOS Settings: a white symbol on a tile of one solid colour (set per icon). */
+.icon-box { width: 30px; height: 30px; border-radius: 7.5px; display: grid; place-items: center; color: #fff; flex: none; background: var(--blue); }
 
 /* iOS switches. */
 .switch { appearance: none; -webkit-appearance: none; width: 51px; height: 31px; border-radius: 16px; background: var(--fill);
@@ -88,7 +89,7 @@ h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px
   background: var(--tint); color: var(--on-tint); box-shadow: var(--shadow);
   transition: transform .35s cubic-bezier(.3, 1.4, .5, 1), opacity .2s; }
 .btn:active:not(:disabled), .nav .back:active, .nav .action:active, .tabs button:active { transform: scale(.96); opacity: .8; transition-duration: .1s; }
-.btn.secondary { background: var(--glass); color: var(--label); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+.btn.secondary { background: var(--glass); color: var(--tint); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
   border: .5px solid var(--sep); box-shadow: none; }
 .btn.small { display: inline-block; width: auto; padding: 7px 16px; font-size: 15px; box-shadow: none; }
 .btn.danger { background: var(--red); color: #fff; }
@@ -112,8 +113,8 @@ h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px
 .big { font-size: 34px; font-weight: 600; letter-spacing: .3px; }
 .bars { display: flex; align-items: flex-end; gap: 8px; height: 110px; margin: 12px 0 4px; }
 .bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
-.bars span.bar { width: 100%; border-radius: 4px; background: var(--tint); opacity: .3; min-height: 2px; }
-.bars span.bar.today { opacity: 1; }
+.bars span.bar { width: 100%; border-radius: 4px; background: var(--gray3); min-height: 2px; }
+.bars span.bar.today { background: var(--tint); }
 .bars small { color: var(--label2); font-size: 11px; }
 
 /* Days of the week. */
@@ -137,7 +138,7 @@ h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px
   -webkit-backdrop-filter: saturate(180%) blur(24px); box-shadow: var(--shadow); border: .5px solid var(--sep); z-index: 10; }
 .tabs button { border: 0; background: none; border-radius: 999px; padding: 8px 20px; font-size: 13px; font-weight: 600; cursor: pointer;
   color: var(--label); display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.tabs button.on { background: var(--fill); }
+.tabs button.on { background: var(--fill); color: var(--tint); }
 .tabs button { transition: background .25s, transform .35s cubic-bezier(.3, 1.4, .5, 1); }
 
 /* Alerts and forms over the page: iOS 26's rounded card, settling in as it fades in. */

@@ -1,34 +1,26 @@
 import SwiftUI
 import UIKit
 
-/// ReThink's look: Apple's own, in black and white — inset grouped lists, SF Symbols, SF Pro, Liquid Glass
-/// on iOS 26 and later, and iOS's own animations. The only colour is the system red for destructive things.
+/// ReThink's look: Apple's own, like an iPhone app Apple made — inset grouped lists, SF Symbols, SF Pro,
+/// Liquid Glass on iOS 26 and later, iOS's own animations, and iOS's system colours: blue for buttons and
+/// links, green switches, red for destructive things, and Settings-style icon tiles in one colour each.
 extension Color {
-    /// The accent: black in light mode, white in dark (iOS's label colour).
-    static let ink = Color(uiColor: .label)
-    /// Text and symbols on top of `ink`: white in light mode, black in dark.
-    static let onInk = Color(uiColor: .systemBackground)
-    /// A switch that is on: black in light mode; mid grey in dark, where a white track would hide the knob.
-    static let switchOn = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .systemGray : .label })
-    /// Settings-style icon tiles, like iOS 26's "Clear" icons: grey glass with a white symbol.
-    static let tileTop = Color(uiColor: UIColor {
-        $0.userInterfaceStyle == .dark ? UIColor(white: 0.36, alpha: 1) : UIColor(white: 0.62, alpha: 1)
-    })
-    static let tileBottom = Color(uiColor: UIColor {
-        $0.userInterfaceStyle == .dark ? UIColor(white: 0.24, alpha: 1) : UIColor(white: 0.46, alpha: 1)
-    })
+    /// The accent: iOS's system blue (brighter in dark mode, as iOS does it).
+    static let ink = Color(uiColor: .systemBlue)
+    /// Text and symbols on top of `ink`.
+    static let onInk = Color.white
 }
 
-/// Switches in ReThink: iOS's own switch, in black and white.
+/// Switches in ReThink: iOS's own green switch (the app's blue tint would otherwise colour them blue).
 struct InkSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Toggle(configuration).toggleStyle(.switch).tint(.switchOn)
+        Toggle(configuration).toggleStyle(.switch).tint(Color(uiColor: .systemGreen))
     }
 }
 
 extension View {
-    /// The main button on a screen: prominent Liquid Glass on iOS 26+, a filled capsule before; black with
-    /// white words in light mode, white with black words in dark.
+    /// The main button on a screen: prominent Liquid Glass on iOS 26+, a filled capsule before; blue with
+    /// white words.
     @ViewBuilder func prominentButton() -> some View {
         if #available(iOS 26.0, *) {
             self.buttonStyle(.glassProminent).controlSize(.large).tint(.ink).foregroundStyle(Color.onInk)
@@ -38,7 +30,7 @@ extension View {
         }
     }
 
-    /// A secondary button: Liquid Glass on iOS 26+, a grey capsule before.
+    /// A secondary button: Liquid Glass with blue words on iOS 26+, a tinted capsule before.
     @ViewBuilder func glassButton() -> some View {
         if #available(iOS 26.0, *) {
             self.buttonStyle(.glass).controlSize(.large).foregroundStyle(Color.ink)
@@ -127,20 +119,31 @@ struct Avatar: View {
     }
 }
 
-/// A Settings-style row icon like iOS 26's "Clear" icons: a white symbol on a grey glass tile.
+/// A Settings-style row icon, as in iOS Settings: a white symbol on a tile of one solid colour.
 struct SettingsIcon: View {
     let symbol: String
     var body: some View {
         RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(LinearGradient(colors: [.tileTop, .tileBottom], startPoint: .top, endPoint: .bottom))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08)],
-                                                 startPoint: .top, endPoint: .bottom), lineWidth: 0.6)
-            )
+            .fill(Self.color(for: symbol))
             .frame(width: 29, height: 29)
             .overlay(Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white))
             .accessibilityHidden(true)
+    }
+
+    /// Each tile's colour, picked by what the row is about, the way iOS Settings and Screen Time colour theirs
+    /// (Downtime indigo, App Limits orange, Notifications red, Location and Safari blue, Messages green).
+    /// Android and the website use the same colours for the same rows.
+    static func color(for symbol: String) -> Color {
+        switch symbol {
+        case "moon.fill": return Color(uiColor: .systemIndigo)
+        case "hourglass", "hourglass.badge.plus": return Color(uiColor: .systemOrange)
+        case "graduationcap.fill": return Color(uiColor: .systemTeal)
+        case "checkmark.seal.fill", "text.bubble.fill": return Color(uiColor: .systemGreen)
+        case "exclamationmark.bubble.fill", "bell.fill", "bell.badge.fill": return Color(uiColor: .systemRed)
+        case "heart.fill": return Color(uiColor: .systemPink)
+        case "apple.logo": return Color(uiColor: .systemGray)
+        default: return Color(uiColor: .systemBlue) // apps, websites, location, family, phones
+        }
     }
 }
 

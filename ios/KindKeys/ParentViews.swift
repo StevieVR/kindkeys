@@ -389,7 +389,7 @@ struct ChildDetailView: View {
                 if week.contains(where: { $0.minutes > 0 }) {
                     Chart(week) { day in
                         BarMark(x: .value("Day", date(of: day.day), unit: .day), y: .value("Minutes", day.minutes))
-                            .foregroundStyle(day.day == d.today.day ? Color.ink : Color.ink.opacity(0.3))
+                            .foregroundStyle(day.day == d.today.day ? Color.ink : Color(uiColor: .systemGray3))
                             .cornerRadius(4)
                     }
                     // One letter under each day, as in Apple's Screen Time.
@@ -413,7 +413,7 @@ struct ChildDetailView: View {
                 ForEach([15, 30, 60, 120], id: \.self) { m in
                     Button(minutesText(m)) { Task { await giveTime(m) } }
                 }
-            } label: { SettingsRow(symbol: "plus", title: "Give Extra Time Today").foregroundStyle(Color.ink) }
+            } label: { SettingsRow(symbol: "hourglass.badge.plus", title: "Give Extra Time Today").foregroundStyle(Color.primary) }
         } header: {
             Text("Screen Time")
         } footer: {
@@ -624,7 +624,7 @@ struct DeviceDetailView: View {
                             Text(labels[k] ?? k)
                             Spacer()
                             Image(systemName: p[k] == true ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                .foregroundStyle(p[k] == true ? Color.ink : Color.red)
+                                .foregroundStyle(p[k] == true ? Color.green : Color.red)
                         }
                     }
                 }
@@ -737,9 +737,9 @@ struct AlertRow: View {
     let alert: AlertItem
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: alert.isWellbeing ? "heart" : alert.isInfo ? "info.circle" : "exclamationmark.bubble")
+            Image(systemName: alert.isWellbeing ? "heart.fill" : alert.isInfo ? "info.circle.fill" : "exclamationmark.bubble.fill")
                 .font(.title3)
-                .foregroundStyle(alert.isInfo ? Color.secondary : Color.ink)
+                .foregroundStyle(alert.isWellbeing ? Color.pink : alert.isInfo ? Color.secondary : Color.red)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {

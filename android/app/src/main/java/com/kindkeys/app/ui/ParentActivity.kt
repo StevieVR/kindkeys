@@ -250,7 +250,7 @@ class ParentActivity : IosActivity() {
             view(box)
             val apps = days.optJSONObject(days.length() - 1)?.optJSONArray("apps") ?: JSONArray()
             for (i in 0 until minOf(apps.length(), 3)) apps.getJSONObject(i).let { row(it.optString("name"), value = Rules.duration(it.optInt("minutes"))) }
-            picker("Extra Time Today", listOf("Choose…" to 0, "15 min" to 15, "30 min" to 30, "1 hr" to 60, "2 hr" to 120), 0, icon("plus")) { m ->
+            picker("Extra Time Today", listOf("Choose…" to 0, "15 min" to 15, "30 min" to 30, "1 hr" to 60, "2 hr" to 120), 0, icon("plus", R.color.tile_orange)) { m ->
                 if (m > 0) call({ a, t -> a.post("/v1/children/$id/bonus", t, JSONObject().put("minutes", m)) }) { childPage(id, keepScroll = true) }
             }
         }

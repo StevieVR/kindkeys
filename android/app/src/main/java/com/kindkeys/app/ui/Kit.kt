@@ -153,16 +153,25 @@ fun Context.glyphView(name: String, color: Int, size: Int = 22, stroke: Float = 
     layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
 }
 
-/** A Settings-style icon like iOS 26's "Clear" icons: a white symbol on a grey glass tile. */
-fun Context.iconBox(name: String, size: Int = 30) = FrameLayout(this).apply {
-    val radius = dpf(size * 0.24f)
-    background = android.graphics.drawable.LayerDrawable(arrayOf(
-        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(col(R.color.tile_top), col(R.color.tile_bottom))).apply { cornerRadius = radius },
-        // A thin light edge, brighter at the top, for the glass.
-        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT)).apply {
-            cornerRadius = radius; setStroke(maxOf(1, dp(1) / 2), 0x55FFFFFF)
-        },
-    ))
+/**
+ * Each icon tile's colour, picked by what the row is about, the way iOS Settings and Screen Time colour theirs
+ * (Downtime indigo, App Limits orange, Notifications red, Location and Safari blue, Messages green). The iPhone
+ * app and the website use the same colours for the same rows.
+ */
+fun tileColor(name: String): Int = when (name) {
+    "moon" -> R.color.tile_indigo
+    "hourglass", "clock" -> R.color.tile_orange
+    "book" -> R.color.tile_teal
+    "checkmark", "bubble", "hand" -> R.color.tile_green
+    "bell", "exclamationmark.triangle", "shield", "speaker.wave" -> R.color.tile_red
+    "heart" -> R.color.tile_pink
+    "server" -> R.color.tile_gray
+    else -> R.color.tile_blue // apps, websites, location, family, phones, adding things
+}
+
+/** A Settings-style icon, as in iOS Settings: a white symbol on a tile of one solid colour. */
+fun Context.iconBox(name: String, size: Int = 30, color: Int = tileColor(name)) = FrameLayout(this).apply {
+    background = GradientDrawable().apply { cornerRadius = dpf(size * 0.24f); setColor(col(color)) }
     addView(ImageView(context).apply { setImageDrawable(Glyph(name, Color.WHITE, 2f)) }, FrameLayout.LayoutParams(dp(size - 12), dp(size - 12), Gravity.CENTER))
     layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -308,7 +317,7 @@ fun Context.capsule(label: String, prominent: Boolean = true, destructive: Boole
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         val fill = when { destructive && prominent -> col(R.color.danger); prominent -> col(R.color.accent); else -> col(R.color.fill) }
-        setTextColor(when { destructive && prominent -> Color.WHITE; prominent -> col(R.color.accent_ink); destructive -> col(R.color.danger); else -> col(R.color.ink) })
+        setTextColor(when { destructive && prominent -> Color.WHITE; prominent -> col(R.color.accent_ink); destructive -> col(R.color.danger); else -> col(R.color.accent) })
         background = GradientDrawable().apply { cornerRadius = dpf(999f); setColor(fill) }
         pressEffect()
         setPadding(dp(if (small) 14 else 20), dp(if (small) 6 else 14), dp(if (small) 14 else 20), dp(if (small) 6 else 14))
@@ -625,7 +634,7 @@ class Section(private val ctx: Context, val list: LinearLayout) {
 
     private fun insetFor(icon: View?) = if (icon != null) ctx.dp(16 + 30 + 14) else ctx.dp(16)
 
-    fun icon(name: String) = ctx.iconBox(name)
+    fun icon(name: String, color: Int = tileColor(name)) = ctx.iconBox(name, color = color)
 
     /** A row with a title, an optional value on the right, a subtitle and a chevron. */
     fun row(
@@ -1143,6 +1152,7 @@ class BarChart(context: Context, private val values: List<Int>, private val labe
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = context.dpf(11f); color = context.col(R.color.muted); textAlign = Paint.Align.CENTER }
     private val tint = context.col(R.color.accent)
+    private val other = context.col(R.color.gray3)
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), context.dp(130))
 
@@ -1156,8 +1166,7 @@ class BarChart(context: Context, private val values: List<Int>, private val labe
         values.forEachIndexed { i, v ->
             val x = i * (bw + gap)
             val h = maxOf(context.dpf(2f), (bottom - top) * v / max)
-            bar.color = tint
-            bar.alpha = if (i == today) 255 else 90
+            bar.color = if (i == today) tint else other
             canvas.drawRoundRect(x, bottom - h, x + bw, bottom, context.dpf(4f), context.dpf(4f), bar)
             canvas.drawText(labels.getOrElse(i) { "" }, x + bw / 2, height - context.dpf(4f), text)
         }

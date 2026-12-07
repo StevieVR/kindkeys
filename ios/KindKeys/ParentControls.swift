@@ -323,7 +323,7 @@ struct ParentSettingsTab: View {
                     ForEach(model.family?.parents ?? []) { p in
                         LabeledContent(p.id == model.family?.me.id ? "\(p.name) (You)" : p.name, value: p.role == "organiser" ? "Organiser" : "Parent")
                     }
-                    Button { Task { await makeInvite() } } label: { SettingsRow(symbol: "plus", title: "Invite a Parent").foregroundStyle(Color.ink) }
+                    Button { Task { await makeInvite() } } label: { SettingsRow(symbol: "person.badge.plus", title: "Invite a Parent").foregroundStyle(Color.primary) }
                     if let invite {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(invite).font(.title2.monospaced().weight(.semibold)).textSelection(.enabled)
@@ -332,7 +332,7 @@ struct ParentSettingsTab: View {
                             ShareLink(item: "Join our family on ReThink with this code: \(invite)") { Label("Share Code", systemImage: "square.and.arrow.up") }
                         }
                     }
-                    Button { joining = true } label: { SettingsRow(symbol: "person.2.fill", title: "Join a Family").foregroundStyle(Color.ink) }
+                    Button { joining = true } label: { SettingsRow(symbol: "person.2.fill", title: "Join a Family").foregroundStyle(Color.primary) }
                 } header: {
                     Text(model.family?.family.name ?? "Family")
                 }

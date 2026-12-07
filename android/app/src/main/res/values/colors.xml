@@ -14,11 +14,19 @@
     <color name="warning_glass">#FFF6F6F8</color>  <!-- the warning card: solid, so it reads over any app (a see-through overlay window shows the app behind it) -->
     <color name="warning_sheen">#FFFDFDFE</color>  <!-- the top of the card, for a glassy light-to-dark sheen -->
     <color name="warning_button">#FFE3E3E8</color>  <!-- Hide / Keep Editing -->
-    <color name="accent">#000000</color>      <!-- black and white, like iOS's label colour -->
+    <color name="accent">#007AFF</color>      <!-- systemBlue: buttons, links, the chosen tab -->
     <color name="accent_ink">#FFFFFF</color>  <!-- words on the accent -->
-    <color name="switch_on">#000000</color>   <!-- a switch that is on -->
-    <color name="tile_top">#9E9E9E</color>    <!-- grey glass icon tiles, like iOS 26's Clear icons -->
-    <color name="tile_bottom">#757575</color>
+    <color name="switch_on">#34C759</color>   <!-- systemGreen: a switch that is on -->
+    <color name="gray3">#C7C7CC</color>       <!-- systemGray3: the other days in the screen time chart -->
+    <!-- Icon tiles, one solid colour each, as in iOS Settings (the iPhone app picks the same ones). -->
+    <color name="tile_blue">#007AFF</color>
+    <color name="tile_green">#34C759</color>
+    <color name="tile_orange">#FF9500</color>
+    <color name="tile_red">#FF3B30</color>
+    <color name="tile_pink">#FF2D55</color>
+    <color name="tile_indigo">#5856D6</color>
+    <color name="tile_teal">#30B0C7</color>
+    <color name="tile_gray">#8E8E93</color>
     <color name="danger">#FF3B30</color>
     <color name="icon_bg">#000000</color>
 </resources>

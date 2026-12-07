@@ -337,7 +337,7 @@ struct KeyboardSetupView: View {
                 TextField("Type here with ReThink", text: $practice, axis: .vertical)
                     .accessibilityIdentifier("setup.practice")
             } footer: {
-                if added { Label("ReThink Keyboard is on.", systemImage: "checkmark.circle.fill").foregroundStyle(Color.ink) }
+                if added { Label("ReThink Keyboard is on.", systemImage: "checkmark.circle.fill").foregroundStyle(Color.green) }
             }
             if let finish {
                 Section {
@@ -418,8 +418,8 @@ struct ChildHomeView: View {
                     }
                 }
                 Section("Ask Your Parent") {
-                    Button { asking = .time } label: { SettingsRow(symbol: "hourglass", title: "Ask for More Time").foregroundStyle(Color.ink) }
-                    Button { asking = .site } label: { SettingsRow(symbol: "safari.fill", title: "Ask to Visit a Website").foregroundStyle(Color.ink) }
+                    Button { asking = .time } label: { SettingsRow(symbol: "hourglass.badge.plus", title: "Ask for More Time").foregroundStyle(Color.primary) }
+                    Button { asking = .site } label: { SettingsRow(symbol: "safari.fill", title: "Ask to Visit a Website").foregroundStyle(Color.primary) }
                 }
                 Section {
                     Button("Unlink This iPhone", role: .destructive) { confirmUnlink = true }
@@ -444,7 +444,7 @@ struct ChildHomeView: View {
             Text(title)
             Spacer()
             Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                .foregroundStyle(ok ? Color.ink : Color.red)
+                .foregroundStyle(ok ? Color.green : Color.red)
                 .contentTransition(.symbolEffect(.replace))
         }
     }
@@ -475,7 +475,7 @@ struct AskView: View {
                 Section {
                     TextField("Why? (optional)", text: $note, axis: .vertical)
                 } footer: {
-                    if sent { Label("Sent. You'll see the answer when your parent replies.", systemImage: "checkmark.circle.fill").foregroundStyle(Color.ink) }
+                    if sent { Label("Sent. You'll see the answer when your parent replies.", systemImage: "checkmark.circle.fill").foregroundStyle(Color.green) }
                     ErrorText(message: error)
                 }
             }

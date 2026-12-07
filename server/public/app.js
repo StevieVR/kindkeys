@@ -130,7 +130,12 @@ function avatar(name, size = 40) {
   return h("div", { class: "avatar", style: `width:${size}px;height:${size}px`, title: name || "" }, svg);
 }
 /** A Settings-style icon: a white symbol on a grey glass tile, like iOS 26's Clear icons. */
-const icon = (name) => h("div", { class: "icon-box" }, glyph(name, 18, 2.2));
+/** Each icon tile's colour, picked by what the row is about, the way iOS Settings and Screen Time colour theirs
+    (Downtime indigo, App Limits orange, Notifications red, Location and Safari blue, Messages green). The iPhone
+    and Android apps use the same colours for the same rows. */
+const TILE = { moon: "indigo", hourglass: "orange", "book-open": "teal", check: "green", hand: "green", "message-square": "green",
+  bell: "red", "triangle-alert": "red", shield: "red", heart: "pink" };
+const icon = (name) => h("div", { class: "icon-box", style: `background:var(--${TILE[name] || "blue"})` }, glyph(name, 18, 2.2));
 const section = (header, rows, footer) => h("div", { class: "section" }, header ? h("div", { class: "header" }, header) : null,
   h("div", { class: "list" }, rows), footer ? h("div", { class: "footer" }, footer) : null);
 function row(...kids) {
@@ -450,7 +455,12 @@ async function childPage(id) {
             h("small", {}, DAYS[new Date(x.day + "T12:00:00").getDay()].slice(0, 1))))) : null),
         ...(week.days.at(-1)?.apps || []).slice(0, 3).map((a) => row(h("div", { class: "grow" }, a.name), h("div", { class: "value" }, minutes(a.minutes)))),
         row(h("div", { class: "grow" }, "Give Extra Time Today"), h("select", {
-          onchange: async (e) => { if (e.target.value) { await api("POST", `/v1/children/${id}/bonus`, { minutes: Number(e.target.value) }); childPage(id); } },
+          onchange: attempt("Couldn't Give Extra Time", async (e) => {
+            const pick = e.target;
+            if (!pick.value) return;
+            try { await api("POST", `/v1/children/${id}/bonus`, { minutes: Number(pick.value) }); } finally { pick.value = ""; }
+            childPage(id);
+          }),
         }, h("option", { value: "" }, "Choose…"), [15, 30, 60, 120].map((m) => h("option", { value: m }, minutes(m))))),
       ], hasIPhone ? `Screen time is counted on Android phones. For iPhones, see Apple's Screen Time on your own iPhone (Settings › Screen Time › ${c.name}).` : null),
       section("Phones", [
@@ -583,7 +593,7 @@ function alertsPage(childId) {
         h("div", { style: "display:flex;gap:8px" }, h("strong", { class: "grow" }, a.childName || "ReThink"), h("span", { class: "notice" }, new Date(a.occurredAt || a.receivedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))),
         h("div", {}, a.message),
         h("div", { class: "sub" }, [a.level === "wellbeing" ? "May be struggling" : a.level === "info" ? "Notice" : "Sent after a warning", a.deviceName].filter(Boolean).join(" · "))),
-      h("button", { class: "btn small secondary", onclick: async () => { await api("DELETE", `/v1/alerts/${a.id}`); state.alerts = state.alerts.filter((x) => x.id !== a.id); childId ? alertsPage(childId) : render(); } }, "Delete")))))
+      h("button", { class: "btn small secondary", onclick: attempt("Couldn't Delete the Alert", async () => { await api("DELETE", `/v1/alerts/${a.id}`); state.alerts = state.alerts.filter((x) => x.id !== a.id); childId ? alertsPage(childId) : render(); }) }, "Delete")))))
       : section(null, [row(h("div", { class: "notice" }, "No alerts. You'll see a message here if a hurtful one is sent, or one suggests your child is struggling."))]));
   if (childId) { show(page); return; }
   return page;

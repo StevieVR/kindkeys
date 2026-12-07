@@ -13,10 +13,17 @@
     <color name="warning_glass">#FF2C2C2E</color>  <!-- the warning card: solid, so it reads over any app (a see-through overlay window shows the app behind it) -->
     <color name="warning_sheen">#FF3A3A3C</color>  <!-- the top of the card, for a glassy light-to-dark sheen -->
     <color name="warning_button">#FF48484A</color>  <!-- Hide / Keep Editing -->
-    <color name="accent">#FFFFFF</color>      <!-- black and white, like iOS's label colour -->
-    <color name="accent_ink">#000000</color>  <!-- words on the accent -->
-    <color name="switch_on">#8E8E93</color>   <!-- a switch that is on -->
-    <color name="tile_top">#5C5C5C</color>    <!-- grey glass icon tiles, like iOS 26's Clear icons -->
-    <color name="tile_bottom">#3D3D3D</color>
+    <color name="accent">#0A84FF</color>      <!-- systemBlue (dark) -->
+    <color name="accent_ink">#FFFFFF</color>  <!-- words on the accent -->
+    <color name="switch_on">#30D158</color>   <!-- systemGreen (dark) -->
+    <color name="gray3">#48484A</color>
+    <color name="tile_blue">#0A84FF</color>
+    <color name="tile_green">#30D158</color>
+    <color name="tile_orange">#FF9F0A</color>
+    <color name="tile_red">#FF453A</color>
+    <color name="tile_pink">#FF375F</color>
+    <color name="tile_indigo">#5E5CE6</color>
+    <color name="tile_teal">#40C8E0</color>
+    <color name="tile_gray">#8E8E93</color>
     <color name="danger">#FF453A</color>
 </resources>
