@@ -229,28 +229,35 @@ final class ReThinkFlowTests: XCTestCase {
         find(row(title, in: host, prefix: prefix), in: host, "the \(title) row", timeout: 3).tap()
     }
 
-    /// Where the row is on screen, read in one go: the first match outside the navigation bar that is
-    /// fully between the bar and the bottom of the screen.
+    /// Where the row is on screen, read in one go: the first match outside the navigation bar that is fully
+    /// between the bar and the bottom of the screen, or whatever floats over the bottom of the list.
     private func rowFrame(_ title: String, in host: XCUIApplication, prefix: Bool) -> CGRect? {
         guard let snap = try? host.snapshot() else { return nil }
         let screen = snap.frame
         var barBottom: CGFloat = 0
-        var found: CGRect?
-        func matches(_ label: String) -> Bool {
+        var bottom = screen.maxY - 20
+        var matches: [CGRect] = []
+        func named(_ label: String) -> Bool {
             prefix ? label.hasPrefix(title) : (label == title || label.hasPrefix(title + ","))
         }
-        func walk(_ s: XCUIElementSnapshot, inBar: Bool) {
+        func walk(_ s: XCUIElementSnapshot, inBar: Bool, parent: CGRect?) {
             let bar = inBar || s.elementType == .navigationBar
             if s.elementType == .navigationBar { barBottom = max(barBottom, s.frame.maxY) }
-            if found == nil, !bar, [.cell, .button, .staticText].contains(s.elementType), matches(s.label),
-               s.frame.height > 0, s.frame.maxY <= screen.maxY - 20 {
-                found = s.frame
+            // A search field, tab bar or toolbar floating over the bottom of the list (Add New Keyboard on
+            // iOS 27 has a search field there): a row under it isn't one to tap.
+            if [.searchField, .tabBar, .toolbar].contains(s.elementType), s.frame.minY > screen.midY {
+                bottom = min(bottom, s.frame.minY - 4)
             }
-            s.children.forEach { walk($0, inBar: bar) }
+            // iOS 27 can put a row's text at the top of the screen while the row itself is further down:
+            // only a frame inside its parent's is where the row really is.
+            let inParent = parent.map { $0.insetBy(dx: -2, dy: -2).contains(s.frame) } ?? true
+            if !bar, inParent, [.cell, .button, .staticText].contains(s.elementType), named(s.label), s.frame.height > 0 {
+                matches.append(s.frame)
+            }
+            s.children.forEach { walk($0, inBar: bar, parent: s.frame.isEmpty ? parent : s.frame) }
         }
-        walk(snap, inBar: false)
-        guard let f = found, f.minY >= barBottom else { return nil }
-        return f
+        walk(snap, inBar: false, parent: nil)
+        return matches.first { $0.minY >= barBottom && $0.maxY <= bottom }
     }
 
     private func turnOn(_ toggle: XCUIElement) {

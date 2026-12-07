@@ -48,7 +48,10 @@ final class ReThinkParentTests: XCTestCase {
         let saved = app.switches["recovery.saved"]
         if saved.value as? String != "1" { saved.switches.firstMatch.exists ? saved.switches.firstMatch.tap() : saved.tap() }
         tap("recovery.continue", "Continue")
-        app.tap() // lets the notifications prompt be answered by the monitor above
+        // iOS asks about notifications now. Answer it directly: a tap on the page to wake the monitor above
+        // could land on a button (it opened Add Child on iOS 27).
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 8) { allow.tap() }
         sleep(2)
         shot("parent-family-empty")
 
