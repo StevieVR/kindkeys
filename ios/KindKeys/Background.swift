@@ -93,6 +93,7 @@ final class ChildSync: NSObject, CLLocationManagerDelegate {
             battery: Double(UIDevice.current.batteryLevel),
             charging: UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full)
         await store.flushQueue()
+        await remindAboutKeyboard()
         do {
             let reply = try await store.api.checkin(token: token, body: body)
             store.apply(reply)
@@ -102,6 +103,17 @@ final class ChildSync: NSObject, CLLocationManagerDelegate {
             store.clear() // the parent unlinked this iPhone
             NotificationCenter.default.post(name: .rethinkUnlinked, object: nil)
         } catch {}
+    }
+
+    /// ReThink Keyboard hasn't come up for a day (the parent is told by the check-in): once for each time
+    /// that happens, the child is reminded how to switch back, which iOS doesn't let an app do itself.
+    private func remindAboutKeyboard() async {
+        let store = SharedStore.shared
+        guard store.keyboardIdle, let used = store.keyboardUsedAt,
+              (store.keyboardReminderAt ?? .distantPast) < used else { return }
+        store.keyboardReminderAt = Date()
+        await ParentFeed.notify(id: "keyboard-idle", title: "Switch Back to ReThink Keyboard",
+                                body: "Your parent set up ReThink Keyboard on this iPhone. Touch and hold the globe under the keyboard, then choose ReThink.")
     }
 
     private func perform(_ c: CheckinReply.Command, token: String) async {

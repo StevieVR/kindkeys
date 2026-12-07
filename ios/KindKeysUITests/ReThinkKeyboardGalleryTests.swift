@@ -357,6 +357,102 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         save(Data(report.utf8), "emoji-return.txt", folder: "emoji-return")
     }
 
+    /// iOS lets a child switch from ReThink to another keyboard with the globe, and ReThink can't switch
+    /// itself back. Words typed with Apple's keyboard should be spotted when ReThink comes back to the box
+    /// ("typed with another keyboard" in keyboard.log). The keyboard's log also shows what it can see as it
+    /// goes away each way (put away, one tap on the globe, the globe's list, the app going to the
+    /// background), with the times of each step in switching/switching.txt to match them up.
+    func testSwitchingAway() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-keyboardGallery"]
+        app.launch()
+        let space = app.rethink("rethink.key.space")
+        let box = app.textFields["gallery.default"]
+        XCTAssertTrue(box.waitForExistence(timeout: 10))
+        box.tap()
+        report += "switch: \(app.switchToReThinkKeyboard())
+"
+        XCTAssertTrue(space.waitForExistence(timeout: 6), "ReThink keyboard not showing")
+        let clock = DateFormatter()
+        clock.dateFormat = "HH:mm:ss.SSS"
+        func mark(_ step: String) {
+            report += "\(clock.string(from: Date())) \(step)
+"
+            print("STEP \(step)")
+        }
+        func shot(_ name: String) {
+            save(XCUIScreen.main.screenshot().pngRepresentation, "\(name).png", folder: "switching")
+        }
+        func onReThink() -> String { space.waitForExistence(timeout: 4) ? "ReThink" : "not ReThink" }
+        let globe = app.buttons["Next keyboard"].firstMatch
+
+        mark("0. typing 'hi' with ReThink")
+        typeKeys("hi", app)
+        sleep(1)
+
+        mark("1. put away (the box's Done)")
+        app.buttons["gallery.hide"].tap()
+        sleep(2)
+        mark("1b. box tapped again")
+        box.tap()
+        report += "  -> \(onReThink())
+"
+        sleep(1)
+
+        mark("2. one tap on the globe")
+        globe.tap()
+        sleep(2)
+        for title in ["Continue", "Not Now"] where app.buttons[title].exists { app.buttons[title].tap() }
+        shot("1-apple-keyboard")
+        mark("2b. ' there' typed with Apple's keyboard")
+        box.typeText(" there")
+        sleep(1)
+        mark("2c. back to ReThink")
+        report += "  \(app.switchToReThinkKeyboard())
+"
+        sleep(2)
+        report += "  box: '\(box.value as? String ?? "")'
+"
+        shot("2-back-on-rethink")
+
+        mark("3. Emoji from the globe's list")
+        globe.press(forDuration: 1.3)
+        sleep(1)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let emoji = NSPredicate(format: "label ==[c] 'Emoji' OR label BEGINSWITH[c] 'Emoji,'")
+        var item = app.descendants(matching: .any).matching(emoji).firstMatch
+        if !item.waitForExistence(timeout: 2) { item = springboard.descendants(matching: .any).matching(emoji).firstMatch }
+        if item.waitForExistence(timeout: 2) {
+            item.tap()
+            sleep(2)
+            mark("3b. ABC on Apple's emoji keyboard")
+            let abc = NSPredicate(format: "label ==[c] 'ABC' OR label ==[c] 'letters'")
+            let key = app.keys.matching(abc).firstMatch.exists ? app.keys.matching(abc).firstMatch : app.buttons.matching(abc).firstMatch
+            if key.exists { key.tap() } else { report += "  !! no ABC key
+" }
+            report += "  -> \(onReThink())
+"
+        } else {
+            report += "  !! no Emoji in the list
+"
+            globe.tap()
+        }
+        if !space.exists { report += "  \(app.switchToReThinkKeyboard())
+" }
+        sleep(1)
+
+        mark("4. the app to the background")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        mark("4b. the app again")
+        app.activate()
+        report += "  -> \(onReThink())
+"
+        sleep(2)
+        mark("end")
+        save(Data(report.utf8), "switching.txt", folder: "switching")
+    }
+
     private func tap(_ id: String, _ app: XCUIApplication) {
         let e = app.rethink(id)
         if e.waitForExistence(timeout: 4) {

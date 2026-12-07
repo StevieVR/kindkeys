@@ -506,13 +506,14 @@ class ParentActivity : IosActivity() {
             if (!dev.isNull("osVersion")) row("Software", value = dev.optString("osVersion"))
             if (!dev.isNull("appVersion")) row("ReThink", value = dev.optString("appVersion"))
             row("Last Seen", value = ago(dev.optLong("lastSeen")))
+            if (status.has("keyboardUsedAt")) row("Keyboard Last Used", value = ago(status.optLong("keyboardUsedAt")))
             if (status.has("battery")) row("Battery", value = "${(status.optDouble("battery") * 100).toInt()}%" + if (status.optBoolean("charging")) " · Charging" else "")
         }
         val pr = status.optJSONObject("protections")
         if (pr != null && pr.length() > 0) p.section("Protections", "You get an alert if one of these is turned off.") {
             for (k in pr.keys()) {
                 val on = pr.optBoolean(k)
-                val r = row(PROTECTION_NAMES[k] ?: k, sub = if (on) null else "Turned off")
+                val r = row(PROTECTION_NAMES[k] ?: k, sub = if (on) null else if (k == "keyboardInUse") "Not used for a day" else "Turned off")
                 r.addView(glyphView(if (on) "checkmark" else "xmark", col(if (on) R.color.ink else R.color.danger), 20, 2.4f))
             }
         }
@@ -810,7 +811,7 @@ class ParentActivity : IosActivity() {
     companion object {
         val DAYS = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
         val PROTECTION_NAMES = mapOf(
-            "keyboard" to "ReThink Keyboard", "fullAccess" to "Full Access", "guard" to "ReThink Protection",
+            "keyboard" to "ReThink Keyboard", "keyboardInUse" to "Keyboard In Use", "fullAccess" to "Full Access", "guard" to "ReThink Protection",
             "usageAccess" to "Screen Time Access", "deviceAdmin" to "Uninstall Protection", "location" to "Location",
             "notifications" to "Notifications",
         )

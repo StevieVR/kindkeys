@@ -258,6 +258,21 @@ test("screen time, location and protections", async () => {
   const alerts = (await s.call("GET", "/v1/alerts", undefined, token)).body.alerts;
   assert.equal(alerts[0].level, "info");
   assert.equal(alerts[0].message, "ReThink Keyboard was turned off on Alex's iPhone.");
+
+  // An iPhone whose keyboard hasn't come up for a day (another keyboard picked from the globe key).
+  const used = Date.now() - 2 * 86400_000;
+  await s.call("POST", "/v1/device/checkin", { status: { keyboardUsedAt: used, protections: { keyboard: true, keyboardInUse: true } } }, deviceToken);
+  await s.call("POST", "/v1/device/checkin", { status: { keyboardUsedAt: used, protections: { keyboard: true, keyboardInUse: false } } }, deviceToken);
+  const idle = (await s.call("GET", "/v1/alerts", undefined, token)).body.alerts;
+  assert.equal(idle[0].message, "ReThink Keyboard hasn't been used on Alex's iPhone for a day. Another keyboard may be in use.");
+  const phone = (await s.call("GET", `/v1/children/${childId}`, undefined, token)).body.child.devices[0];
+  assert.equal(phone.status.keyboardUsedAt, used);
+
+  // The keyboard noticing words typed with another keyboard: shown to the parent as a notice.
+  await s.call("POST", "/v1/device/alerts", { clientId: "k1", level: "info", reason: "other_keyboard", message: "Typed with another keyboard instead of ReThink Keyboard." }, deviceToken);
+  const typed = (await s.call("GET", "/v1/alerts", undefined, token)).body.alerts;
+  assert.equal(typed[0].message, "Typed with another keyboard instead of ReThink Keyboard.");
+  assert.equal(typed[0].reason, "other_keyboard");
 });
 
 test("locking a phone, ringing it, and unlinking", async () => {

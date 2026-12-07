@@ -112,6 +112,12 @@ const ago = (ms) => {
 };
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** What a phone's protection being off means, in words. */
+const PROTECTION_OFF = {
+  keyboard: "ReThink Keyboard off", keyboardInUse: "ReThink Keyboard not used for a day", fullAccess: "Full Access off",
+  guard: "ReThink Protection off", usageAccess: "Screen Time Access off", deviceAdmin: "Uninstall Protection off",
+  location: "Location off", notifications: "Notifications off",
+};
 
 /** A person's picture: the default contact picture, a white silhouette on grey, the same for everyone. */
 function avatar(name, size = 40) {
@@ -450,7 +456,8 @@ async function childPage(id) {
         ...(c.devices || []).map((dev) => row(
           h("div", { class: "grow" }, h("div", {}, dev.name), h("div", { class: "sub" }, [`Seen ${ago(dev.lastSeen)}`,
             dev.status?.battery != null ? `${Math.round(dev.status.battery * 100)}% battery` : null,
-            ...Object.entries(dev.status?.protections || {}).filter(([, v]) => !v).map(([k]) => `⚠︎ ${k} off`)].filter(Boolean).join(" · "))),
+            dev.status?.keyboardUsedAt ? `Keyboard used ${ago(dev.status.keyboardUsedAt)}` : null,
+            ...Object.entries(dev.status?.protections || {}).filter(([, v]) => !v).map(([k]) => PROTECTION_OFF[k] || `${k} off`)].filter(Boolean).join(" · "))),
           dev.platform === "android" ? h("button", { class: "btn small secondary", onclick: attempt(`Couldn't ${dev.locked ? "Unlock" : "Lock"} the Phone`, async () => { await api("POST", `/v1/devices/${dev.id}/lock`, { locked: !dev.locked }); dev.locked = !dev.locked; draw(); }) }, dev.locked ? "Unlock" : "Lock") : null,
           h("button", { class: "btn small secondary", onclick: attempt("Couldn't Play a Sound", async (e) => { const b = e.currentTarget; await api("POST", `/v1/devices/${dev.id}/commands`, { kind: "ring" }); b.textContent = "Sent"; }) }, "Play Sound"),
           h("button", { class: "btn small danger", onclick: attempt("Couldn't Unlink the Phone", async () => {

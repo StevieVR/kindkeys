@@ -86,6 +86,9 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // What the keyboard last saw, if iOS didn't say it was going away (a new keyboard has seen nothing).
+        noticeTypedElsewhere(leftWith ?? (lastDocument, lastText), now: currentText, document: documentID)
+        leftWith = nil
         mode = initialMode
         showingEmoji = false
         lastText = currentText
@@ -222,8 +225,71 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        leftWith = (lastDocument, lastText)
         keyboardView.cancelAllTouches()
         emojiPanel?.stopTimers()
+        lifecycleLog("disappearing", animated)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        lifecycleLog("disappeared", animated)
+    }
+
+    /// Test builds: what the keyboard can see as it goes away, to find what tells switching to another
+    /// keyboard (iOS's globe) apart from the keyboard being put away (written to the simulator's log).
+    private func lifecycleLog(_ event: String, _ animated: Bool) {
+        #if DEBUG
+        let before = proxy.documentContextBeforeInput
+        NSLog("ReThink keyboard: %@, animated %ld, window %@, superview %ld, has text %ld, before %@, document %@, "
+              + "input mode %@, being dismissed %ld, moving from parent %ld, height %.1f",
+              event, animated ? 1 : 0, view.window.map { "\($0.bounds.size) key \($0.isKeyWindow ? 1 : 0)" } ?? "none",
+              view.superview == nil ? 0 : 1, proxy.hasText ? 1 : 0, before.map { "\($0.count) chars" } ?? "nil",
+              documentID?.uuidString.prefix(8).description ?? "none",
+              proxy.documentInputMode?.primaryLanguage ?? "none", isBeingDismissed ? 1 : 0,
+              isMovingFromParent ? 1 : 0, view.bounds.height)
+        #endif
+    }
+
+    // MARK: - Another keyboard
+
+    /// The text box and its text when the keyboard went away, to see on its return whether something
+    /// was typed there without ReThink.
+    private var leftWith: (document: UUID?, text: String)?
+
+    /// Back in the same text box, with words in it that ReThink didn't type: the child picked another
+    /// keyboard from iOS's globe key and typed with it (or, perhaps, dictated). iOS doesn't let a keyboard
+    /// stop that or switch itself back, so the parent is told (at most every 6 hours). The words themselves
+    /// are checked as usual now that ReThink is back, and the parent is told if they are sent.
+    private func noticeTypedElsewhere(_ left: (document: UUID?, text: String), now: String, document: UUID?) {
+        // Apps that give no box id (Messages, often) can't be told apart from another box: there, only
+        // if all the old words are still there.
+        guard document == left.document, document != nil || (!left.text.isEmpty && now.contains(left.text)) else { return }
+        let added = Self.inserted(from: left.text, to: now)
+        guard added.filter(\.isLetter).count >= 2 else { return }
+        debugLog("typed with another keyboard (\(added.count) characters)")
+        guard hasFullAccess, store.isLinkedChild else { return }
+        if let last = store.otherKeyboardToldAt, Date().timeIntervalSince(last) < 6 * 3600 { return }
+        store.otherKeyboardToldAt = Date()
+        store.enqueue([
+            "clientId": UUID().uuidString,
+            "level": "info",
+            "reason": "other_keyboard",
+            "message": "Typed with another keyboard instead of ReThink Keyboard.",
+            "occurredAt": (Date().timeIntervalSince1970 * 1000).rounded(),
+        ])
+        let store = self.store
+        Task { await store.flushQueue() }
+    }
+
+    /// What was put into the text: the new text without what it shares with the old one at either end.
+    static func inserted(from old: String, to new: String) -> String {
+        let a = Array(old), b = Array(new)
+        var start = 0
+        while start < a.count, start < b.count, a[start] == b[start] { start += 1 }
+        var end = 0
+        while end < a.count - start, end < b.count - start, a[a.count - 1 - end] == b[b.count - 1 - end] { end += 1 }
+        return String(b[start..<(b.count - end)])
     }
 
     override func viewWillLayoutSubviews() {
@@ -261,6 +327,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        if view.window == nil { lifecycleLog("text changed while away", false) }
         let text = currentText
         let document = documentID
         // The app emptied the same text box by itself: the message was sent. (An empty box after
@@ -378,7 +445,7 @@ final class KeyboardViewController: UIInputViewController {
         if store.isLinkedChild, let token = store.deviceToken,
            store.lastCheckin.map({ Date().timeIntervalSince($0) > 1800 }) ?? true {
             store.lastCheckin = Date()
-            let body = store.checkinBody(protections: ["keyboard": true, "fullAccess": true])
+            let body = store.checkinBody(protections: ["keyboard": true, "fullAccess": true, "keyboardInUse": true])
             Task {
                 if let reply = try? await store.api.checkin(token: token, body: body) { store.apply(reply) }
             }
@@ -510,7 +577,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func applyAutocorrection() {
-        guard autocorrectEnabled, !showsSuggestionBar || suggestionsFit else { return }
+        guard autocorrectEnabled else { return }
         let before = proxy.documentContextBeforeInput ?? ""
         let result = assist.suggest(before: before, autocorrect: true)
         guard let word = result.word, let fix = result.autocorrection, fix != word else { return }
@@ -687,11 +754,22 @@ final class KeyboardViewController: UIInputViewController {
         return .init(kind: verdict.level == .wellbeing ? .wellbeing : .warn, parentWillKnow: tell)
     }
 
-    /// No suggestion bar: ReThink is always Apple's keyboard without suggestions (the one Safari's address
-    /// bar gets). iOS gives a third-party keyboard at most 226pt, which is exactly that keyboard's height
-    /// (top edge about 24pt above the first row), so suggestion words could only sit lower than Apple's.
-    /// Misspelt words are still fixed on space, and delete straight after puts back what was typed.
-    private let showsSuggestionBar = false
+    /// The suggestion bar shows in the boxes where Apple's keyboard has one: not where the app turns
+    /// autocorrection off (Safari's address bar), in password and code boxes, or on number pads.
+    /// It also needs room: iOS gives a third-party keyboard at most 226pt (no taller than Apple's keyboard
+    /// without suggestions), so the words sit in the strip above the first row, lower than Apple's; where
+    /// iOS gives 216 (Messages, search bars) there's no room, and it's the keyboard without suggestions.
+    /// Either way misspelt words are fixed on space, and delete straight after puts back what was typed.
+    private var showsSuggestionBar: Bool {
+        if proxy.autocorrectionType == .no || proxy.isSecureTextEntry == true { return false }
+        switch proxy.keyboardType ?? .default {
+        case .numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad: return false
+        default: break
+        }
+        let contentType: UITextContentType? = proxy.textContentType ?? nil
+        if let t = contentType, [.password, .newPassword, .oneTimeCode].contains(t) { return false }
+        return true
+    }
 
     /// Height of the strip above the keys (or above the emoji grid).
     private var topHeight: CGFloat {
@@ -700,7 +778,7 @@ final class KeyboardViewController: UIInputViewController {
         return metrics.topBarHeight
     }
 
-    /// Whether iOS left room above the keys for the suggestion bar (only used if showsSuggestionBar is on).
+    /// Whether iOS left room above the keys for the suggestion bar.
     /// On iOS 26/27 it may keep a third-party keyboard at 216pt, just enough for Apple-size keys.
     /// (Drawing the bar above the view was tried: iOS shows nothing there in Messages and most apps.)
     private var suggestionsFit: Bool {

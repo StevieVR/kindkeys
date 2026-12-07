@@ -37,6 +37,8 @@ struct DeviceStatus: Codable, Hashable {
     var battery: Double?
     var charging: Bool?
     var protections: [String: Bool]?
+    /// iPhone: when ReThink Keyboard last came up (ms since 1970).
+    var keyboardUsedAt: Double?
 }
 
 struct Device: Codable, Identifiable, Hashable {

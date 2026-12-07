@@ -324,9 +324,10 @@ for look in $looks; do
     KindKeysUITests/ReThinkKeyboardGalleryTests/testReThinkKeyboardGallery
 done
 if [ -n "$looks" ]; then
-  # Off to Apple's emoji keyboard through iOS's globe and back: which keyboard the child ends up on.
+  # Away to Apple's keyboard through iOS's globe and back: words typed there are spotted, and the keyboard's
+  # log (keyboard.log) shows what it sees as it goes away each way.
   pkill -9 -x KindKeysKeyboard
-  run_tests "emoji-return" 8 KindKeysUITests/ReThinkKeyboardGalleryTests/testEmojiRoundTrip
+  run_tests "switching" 8 KindKeysUITests/ReThinkKeyboardGalleryTests/testSwitchingAway
 fi
 
 if [ "$TRY" = true ]; then

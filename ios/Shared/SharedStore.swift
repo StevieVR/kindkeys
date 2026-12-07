@@ -99,6 +99,26 @@ final class SharedStore {
         set { defaults.set(newValue, forKey: "keyboard_used_at") }
     }
 
+    /// When the parent was last told that something was typed with another keyboard (at most every 6 hours).
+    var otherKeyboardToldAt: Date? {
+        get { defaults.object(forKey: "other_keyboard_told_at") as? Date }
+        set { defaults.set(newValue, forKey: "other_keyboard_told_at") }
+    }
+
+    /// When the child was last reminded to switch back to ReThink Keyboard.
+    var keyboardReminderAt: Date? {
+        get { defaults.object(forKey: "keyboard_reminder_at") as? Date }
+        set { defaults.set(newValue, forKey: "keyboard_reminder_at") }
+    }
+
+    /// ReThink Keyboard hasn't come up for a day: another keyboard is probably in use (iOS doesn't let
+    /// the app see which keyboard is on screen, or switch it back).
+    static let keyboardIdleAfter: TimeInterval = 86400
+
+    var keyboardIdle: Bool {
+        keyboardUsedAt.map { Date().timeIntervalSince($0) > Self.keyboardIdleAfter } ?? false
+    }
+
     var lastCheckin: Date? {
         get { defaults.object(forKey: "last_checkin") as? Date }
         set { defaults.set(newValue, forKey: "last_checkin") }
@@ -157,9 +177,13 @@ final class SharedStore {
     /// What this phone tells the parent about itself.
     func checkinBody(protections extra: [String: Bool] = [:], battery: Double? = nil, charging: Bool? = nil) -> [String: Any] {
         var protections: [String: Bool] = ["fullAccess": keyboardUsedAt != nil]
-        if let used = keyboardUsedAt { protections["keyboard"] = Date().timeIntervalSince(used) < 14 * 86400 }
+        if let used = keyboardUsedAt {
+            protections["keyboard"] = Date().timeIntervalSince(used) < 14 * 86400
+            protections["keyboardInUse"] = !keyboardIdle
+        }
         protections.merge(extra) { _, new in new }
         var status: [String: Any] = ["protections": protections]
+        if let used = keyboardUsedAt { status["keyboardUsedAt"] = (used.timeIntervalSince1970 * 1000).rounded() }
         if let battery, battery >= 0 { status["battery"] = battery }
         if let charging { status["charging"] = charging }
         return [

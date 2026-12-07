@@ -161,6 +161,28 @@ final class ReThinkFlowTests: XCTestCase {
         // The keyboard capitalises the start of the message, as Apple's does ("Nobody likes you...").
         XCTAssertTrue(list.contains { ($0["message"] as? String)?.localizedCaseInsensitiveContains("nobody likes you") == true },
                       "The parent wasn't told about the message (alerts: \(list.count))")
+
+        // 6. Another keyboard: the child switches to Apple's keyboard with the globe, types, and comes back
+        //    to ReThink, which spots the words it didn't type and tells the parent (iOS doesn't let a
+        //    keyboard stop the switch or switch itself back).
+        messages.activate()
+        XCTAssertTrue(messages.wait(for: .runningForeground, timeout: 15), "Messages didn't come back")
+        dismissSheets(messages)
+        let box = textBox(in: messages, labelled: "messageBodyField")
+        box.tap()
+        useReThinkKeyboard(in: messages)
+        type("hi", in: messages)
+        find(messages.buttons["Next keyboard"].firstMatch, in: messages, "iOS's globe key").tap()
+        sleep(2)
+        dismissKeyboardTips(messages)
+        box.typeText(" there")
+        shot("typed-with-another-keyboard", messages)
+        useReThinkKeyboard(in: messages)
+        sleep(4) // time for the keyboard to tell the server
+        shot("back-on-rethink", messages)
+        let now = (try serverCall("GET", server + "/v1/alerts", token: parent)["alerts"] as? [[String: Any]]) ?? []
+        XCTAssertTrue(now.contains { ($0["message"] as? String)?.contains("another keyboard") == true },
+                      "The parent wasn't told about words typed with another keyboard (alerts: \(now.map { $0["message"] ?? "" }))")
     }
 
     /// Waits for this iPhone to show up on the parent's side, then approves it, as the parent's app does.

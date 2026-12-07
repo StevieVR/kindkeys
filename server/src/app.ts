@@ -675,13 +675,16 @@ async function feed(c: Ctx, who: Parent): Promise<Result> {
 
 // ---- what phones send ------------------------------------------------------------------------------
 
-const PROTECTIONS: Record<string, string> = {
-  keyboard: "ReThink Keyboard was turned off",
-  fullAccess: "Full Access for ReThink Keyboard was turned off",
-  guard: "ReThink's message check was turned off",
-  usageAccess: "ReThink's screen time access was turned off",
-  deviceAdmin: "ReThink's uninstall protection was turned off",
-  location: "Location access for ReThink was turned off",
+/** What the parent is told when a phone reports one of these going from on to off. */
+const PROTECTIONS: Record<string, (device: string) => string> = {
+  keyboard: (d) => `ReThink Keyboard was turned off on ${d}.`,
+  // iPhone: iOS lets a child pick another keyboard from the globe key, and doesn't let ReThink switch back.
+  keyboardInUse: (d) => `ReThink Keyboard hasn't been used on ${d} for a day. Another keyboard may be in use.`,
+  fullAccess: (d) => `Full Access for ReThink Keyboard was turned off on ${d}.`,
+  guard: (d) => `ReThink's message check was turned off on ${d}.`,
+  usageAccess: (d) => `ReThink's screen time access was turned off on ${d}.`,
+  deviceAdmin: (d) => `ReThink's uninstall protection was turned off on ${d}.`,
+  location: (d) => `Location access for ReThink was turned off on ${d}.`,
 };
 
 async function checkin(c: Ctx, dev: Row): Promise<Result> {
@@ -689,7 +692,7 @@ async function checkin(c: Ctx, dev: Row): Promise<Result> {
   let before: any = {};
   try { before = dev.status ? JSON.parse(dev.status) : {} } catch { /* ignore */ }
   for (const [k, msg] of Object.entries(PROTECTIONS)) {
-    if (before?.protections?.[k] === true && status?.protections?.[k] === false) await addAlert(c, dev, "info", `${msg} on ${dev.name}.`, { reason: "protection" });
+    if (before?.protections?.[k] === true && status?.protections?.[k] === false) await addAlert(c, dev, "info", msg(dev.name), { reason: "protection" });
   }
   const tz = text(c.body.timezone, 60) || dev.timezone;
   await c.db.run("UPDATE devices SET status = ?, timezone = ?, app_version = ?, os_version = ? WHERE id = ?",

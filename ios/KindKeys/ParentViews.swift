@@ -604,7 +604,7 @@ struct DeviceDetailView: View {
     @State private var sent: String?
 
     private let labels: [String: String] = [
-        "keyboard": "ReThink Keyboard", "fullAccess": "Keyboard Full Access", "guard": "Message Check",
+        "keyboard": "ReThink Keyboard", "keyboardInUse": "Keyboard In Use", "fullAccess": "Keyboard Full Access", "guard": "Message Check",
         "usageAccess": "Screen Time Access", "deviceAdmin": "Uninstall Protection", "location": "Location Access",
     ]
 
@@ -618,6 +618,9 @@ struct DeviceDetailView: View {
                     LabeledContent("Battery", value: "\(Int(b * 100))%\(device.status?.charging == true ? ", charging" : "")")
                 }
                 LabeledContent("Last Seen", value: agoText(ms: device.lastSeen))
+                if let used = device.status?.keyboardUsedAt {
+                    LabeledContent("Keyboard Last Used", value: agoText(ms: used))
+                }
                 LabeledContent("Linked", value: dateFrom(ms: device.createdAt).formatted(date: .abbreviated, time: .omitted))
             }
             if let p = device.status?.protections, !p.isEmpty {
