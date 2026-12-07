@@ -19,7 +19,6 @@
     <color name="accent_ink">#0E0F12</color>
     <color name="switch_on">#F3F4F6</color>
     <color name="switch_thumb_on">#17191D</color>  <!-- a dark thumb on the white track -->
-    <color name="switch_tick">#F3F4F6</color>
     <color name="switch_off">#3A3F48</color>
     <color name="gray3">#30343B</color>
     <color name="tile">#262A31</color>

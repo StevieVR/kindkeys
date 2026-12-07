@@ -21,7 +21,6 @@
     <color name="accent_ink">#FFFFFF</color>  <!-- words on the accent -->
     <color name="switch_on">#111318</color>
     <color name="switch_thumb_on">#FFFFFF</color>
-    <color name="switch_tick">#111318</color>
     <color name="switch_off">#D6DAE1</color>
     <color name="gray3">#DDE1E7</color>       <!-- the other days in the screen time chart -->
     <color name="tile">#EEF0F3</color>        <!-- row icon tiles: one soft grey -->

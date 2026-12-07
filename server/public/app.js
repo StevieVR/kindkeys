@@ -105,7 +105,7 @@ const ICONS = {
   "map-pin": '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" />',
   "x": '<path d="M18 6 6 18" /><path d="m6 6 12 12" />',
   "circle": '<circle cx="12" cy="12" r="10" />',
-  "hand": '<path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2" /><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2" /><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8" /><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />',
+  "badge-check": '<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76" /><path d="m16 9-5.5 5.5L8 12" />',
   "volume-2": '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /><path d="M16 9a5 5 0 0 1 0 6" /><path d="M19.364 18.364a9 9 0 0 0 0-12.728" />',
 };
 
@@ -849,7 +849,7 @@ async function childPage(id) {
       scheduleSection("Downtime", "moon", st.downtime, save, draw, "At bedtime, only always-allowed apps and calls work."),
       scheduleSection("School Time", "book-open", st.schoolTime, save, draw, "During lessons, only always-allowed apps work."),
       section("Apps", [
-        row(icon("hand"), h("div", { class: "grow" }, "Approve New Apps"), toggle(p.apps.approveNew, set((v) => { p.apps.approveNew = v; }))),
+        row(icon("badge-check"), h("div", { class: "grow" }, "Approve New Apps"), toggle(p.apps.approveNew, set((v) => { p.apps.approveNew = v; }))),
         linkRow(async () => { apps = apps || (await api("GET", `/v1/children/${id}/apps`)).apps; open(() => appsPage(c, p, apps, save)); },
           icon("layout-grid"), h("div", { class: "grow" }, "App Limits & Blocking"),
           h("div", { class: "value" }, [count(Object.keys(p.apps.limits).length, "limit"), count(p.apps.blocked.length, "blocked", "blocked")].join(" · "))),

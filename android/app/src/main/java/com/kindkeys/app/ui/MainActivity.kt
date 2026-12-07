@@ -536,7 +536,7 @@ class MainActivity : IosActivity() {
                     rules.blockedApps.size.takeIf { it > 0 }?.let { "$it off" },
                 ).joinToString(" · "), icon = icon("square.grid"))
             }
-            if (rules.approveNew) row("New Apps", value = "Need a parent's OK", icon = icon("hand"))
+            if (rules.approveNew) row("New Apps", value = "Need a parent's OK", icon = icon("checkmark.seal"))
             row("Websites", value = when { rules.allowListOnly -> "Only chosen sites"; rules.blockAdult -> "Adult sites blocked"; else -> "No filter" }, icon = icon("globe"))
             row("Location", value = if (rules.locationOn) "Shared with your parent" else "Not shared", icon = icon("location"))
             row("Messages", value = if (rules.keyboardAlerts) "Parent told after a warning" else "Warnings only", icon = icon("bubble"))

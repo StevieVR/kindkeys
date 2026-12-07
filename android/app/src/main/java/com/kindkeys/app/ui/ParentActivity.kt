@@ -293,7 +293,7 @@ class ParentActivity : IosActivity() {
 
         val apps = policy.getJSONObject("apps")
         p.section("Apps", if (hasIPhone) "Enforced on Android phones. On an iPhone, Apple only lets its own Screen Time limit apps." else "With approval on, new apps stay closed until you say yes.") {
-            toggle("Ask to Use New Apps", apps.optBoolean("approveNew"), icon("hand")) { apps.put("approveNew", it); save() }
+            toggle("Ask to Use New Apps", apps.optBoolean("approveNew"), icon("checkmark.seal")) { apps.put("approveNew", it); save() }
             row("App Limits & Blocking", value = listOfNotNull(
                 apps.optJSONObject("limits")?.length()?.takeIf { it > 0 }?.let { "$it limited" },
                 apps.optJSONArray("blocked")?.length()?.takeIf { it > 0 }?.let { "$it blocked" },

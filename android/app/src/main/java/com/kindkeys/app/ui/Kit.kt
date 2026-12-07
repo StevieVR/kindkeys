@@ -201,7 +201,7 @@ fun Context.avatar(name: String?, size: Int = 44) = View(this).apply {
 
 /**
  * ReThink's switch: a rounded 46 × 28 track, grey when off and black when on (white in dark mode, with a
- * dark thumb), and a white thumb with a soft shadow that carries a tick when it's on. The thumb widens a little under a finger.
+ * dark thumb), and a plain white thumb with a soft shadow, as on the website. The thumb widens a little under a finger.
  */
 class ToggleSwitch(context: Context) : View(context) {
     var checked = false
@@ -215,8 +215,6 @@ class ToggleSwitch(context: Context) : View(context) {
     private val track = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
-    /** Lucide's check, in the thumb when it's on. */
-    private val tick = Glyph("checkmark", context.col(R.color.switch_tick), 3.2f)
     private val on = context.col(R.color.switch_on)
     private val thumbOn = context.col(R.color.switch_thumb_on)
     private val off = context.col(R.color.switch_off)
@@ -318,14 +316,6 @@ class ToggleSwitch(context: Context) : View(context) {
         canvas.drawRoundRect(l - context.dpf(0.5f), t + context.dpf(1.5f), r + context.dpf(0.5f), b + context.dpf(2f), d / 2, d / 2, shade)
         thumb.color = blend(Color.WHITE, thumbOn, pos)
         canvas.drawRoundRect(l, t, r, b, d / 2, d / 2, thumb)
-        if (pos > 0.01f) {
-            // The tick, fading in as the thumb reaches the on side.
-            val half = d * 0.29f
-            val cx = (l + r) / 2; val cy = (t + b) / 2
-            tick.setBounds((cx - half).toInt(), (cy - half).toInt(), (cx + half).toInt(), (cy + half).toInt())
-            tick.alpha = (255 * pos).toInt()
-            tick.draw(canvas)
-        }
     }
 
     private fun blend(a: Int, b: Int, t: Float): Int {
