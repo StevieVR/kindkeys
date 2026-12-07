@@ -139,7 +139,13 @@ fi
 
 # Build the app, keyboard and UI tests for the simulator (no particular one, so the build needn't wait).
 cd "$ROOT/ios"
-command -v xcodegen > /dev/null || brew install xcodegen > /dev/null
+if ! command -v xcodegen > /dev/null && ! brew install xcodegen > /dev/null 2>&1; then
+  # Homebrew sometimes fails on GitHub's Macs: use XcodeGen's own release instead.
+  note "Homebrew couldn't install XcodeGen; using its release from GitHub"
+  curl -fsSL -o "${RUNNER_TEMP:-/tmp}/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+  unzip -q -o "${RUNNER_TEMP:-/tmp}/xcodegen.zip" -d "${RUNNER_TEMP:-/tmp}/xcodegen"
+  export PATH="${RUNNER_TEMP:-/tmp}/xcodegen/xcodegen/bin:$PATH"
+fi
 xcodegen generate > /dev/null
 if [ "$SIMULATOR" != true ]; then
   :
