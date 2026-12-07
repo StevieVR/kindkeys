@@ -19,8 +19,6 @@ final class KeyboardView: UIView {
         var returnSymbol: String?
         var returnPrimary: Bool
         var returnEnabled: Bool
-        /// The rows closer together, to leave the suggestion bar room (see KeyboardMetrics.closeRows).
-        var closeRows = false
     }
 
     var onCharacter: ((String) -> Void)?
@@ -79,10 +77,9 @@ final class KeyboardView: UIView {
     func apply(_ c: Config) {
         let relayout = config == nil || config!.width != c.width || config!.mode != c.mode
             || config!.bottom != c.bottom || config!.showGlobe != c.showGlobe || config!.dark != c.dark
-            || config!.closeRows != c.closeRows
         config = c
         theme = KeyboardTheme(dark: c.dark)
-        metrics = KeyboardMetrics(width: c.width, closeRows: c.closeRows)
+        metrics = KeyboardMetrics(width: c.width)
         if relayout { rebuild() }
         keyViews.forEach { style($0) }
     }

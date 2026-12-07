@@ -734,29 +734,12 @@ final class KeyboardViewController: UIInputViewController {
         return .init(kind: verdict.level == .wellbeing ? .wellbeing : .warn, parentWillKnow: tell)
     }
 
-    /// The suggestion bar shows in the boxes where Apple's keyboard has one: not where the app turns
-    /// autocorrection off (Safari's address bar), in password and code boxes, or on number pads.
-    /// It also needs room: iOS gives a third-party keyboard at most 226pt (no taller than Apple's keyboard
-    /// without suggestions), so the words sit in the strip above the first row, lower than Apple's; where
-    /// iOS gives 216 (Messages, search bars) there's no room, and it's the keyboard without suggestions.
-    /// Either way misspelt words are fixed on space, and delete straight after puts back what was typed.
-    private var showsSuggestionBar: Bool {
-        if proxy.autocorrectionType == .no || proxy.isSecureTextEntry == true { return false }
-        switch proxy.keyboardType ?? .default {
-        case .numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad: return false
-        default: break
-        }
-        let contentType: UITextContentType? = proxy.textContentType ?? nil
-        if let t = contentType, [.password, .newPassword, .oneTimeCode].contains(t) { return false }
-        return true
-    }
-
-    /// Whether the suggestion bar is up (or would be, but for a warning, so the keys don't move when one
-    /// comes and goes): then the rows sit closer together to give the words room above the keys.
-    private var barRows: Bool { showsSuggestionBar && !showingEmoji && suggestionsFit }
-
-    /// The keys' sizes and places: Apple's, or with the rows closer together under the suggestion bar.
-    private var keysMetrics: KeyboardMetrics { KeyboardMetrics(width: metrics.width, closeRows: barRows) }
+    /// No suggestion bar: ReThink is always Apple's keyboard without suggestions (the one Safari's address
+    /// bar gets). iOS gives a third-party keyboard at most 226pt, which is exactly that keyboard's height,
+    /// and hides anything drawn above it, so suggestion words could only sit lower than Apple's and closer
+    /// to the keys (tried twice, with Apple's spacing and with the rows closer together; the user chose
+    /// no bar). Misspelt words are still fixed on space, and delete straight after puts back what was typed.
+    private let showsSuggestionBar = false
 
     /// Height of the strip above the keys (or above the emoji grid).
     private var topHeight: CGFloat {
@@ -788,7 +771,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refresh() {
-        let showSuggestions = barRows && banner == nil
+        let showSuggestions = showsSuggestionBar && !showingEmoji && banner == nil && suggestionsFit
         suggestions = showSuggestions
             ? assist.suggest(before: proxy.documentContextBeforeInput ?? "", autocorrect: autocorrectEnabled)
             : .empty
@@ -805,7 +788,7 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.apply(.init(width: metrics.width, mode: mode, shift: shift,
                                  bottom: BottomRow(proxy.keyboardType ?? .default), showGlobe: needsInputModeSwitchKey,
                                  dark: isDark, returnTitle: r.title, returnSymbol: r.symbol, returnPrimary: r.primary,
-                                 returnEnabled: enabled, closeRows: barRows))
+                                 returnEnabled: enabled))
     }
 
     private func layoutViews() {
@@ -821,16 +804,14 @@ final class KeyboardViewController: UIInputViewController {
         // The keys always sit at the bottom, right above iOS's globe bar, whatever height iOS gives us.
         // The strip above them gets what's left; if iOS won't make room for a warning, the warning covers
         // the top of the keys instead of pushing keys off the bottom.
-        let k = keysMetrics
-        let lower = showingEmoji ? m.topBarHeight + m.keysHeight : k.keysHeight - k.bottomOverhang
+        let lower = showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight - m.bottomOverhang
         let keysY = view.bounds.height - lower
         var barHeight = banner != nil ? min(top, view.bounds.height) : min(top, max(0, keysY))
         var barY = max(0, keysY - barHeight)
         if banner == nil && !showingEmoji && keysY < top {
-            // Not room for the full bar (226pt on iOS 26+): a shorter one at the top of the view, since iOS
-            // hides anything drawn above it. With the rows closer together it's 24pt, Apple's highlight
-            // height, ending 6pt above the first row (the words 18pt above it; Apple's are 27).
-            barHeight = min(top, max(0, keysY + k.firstRowTop - (k.closeRows ? 6 : 2)))
+            // Not quite room for the full bar (226pt on iOS 26+): a slightly shorter one over the gap
+            // above the first row, kept inside the view since iOS hides anything drawn above it.
+            barHeight = min(top, max(0, barRoom))
             barY = 0
         }
         topBar.isHidden = top == 0
@@ -842,8 +823,8 @@ final class KeyboardViewController: UIInputViewController {
             root.bringSubviewToFront(keyboardView)
         }
         keyboardView.isHidden = showingEmoji
-        keyboardView.frame = CGRect(x: 0, y: view.bounds.height - k.keysHeight + k.bottomOverhang,
-                                    width: m.width, height: k.keysHeight)
+        keyboardView.frame = CGRect(x: 0, y: view.bounds.height - m.keysHeight + m.bottomOverhang,
+                                    width: m.width, height: m.keysHeight)
         if let panel = emojiPanel {
             // As tall as it asked for, or as much as there is when iOS gives less (216pt on iOS 26+).
             panel.isHidden = !showingEmoji
