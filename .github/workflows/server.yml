@@ -1,0 +1,50 @@
+name: Server and website checks
+
+# The server's tests, and the website's QR codes read back by a real QR reader (zbar), so a code a
+# parent shows is one a phone's camera can scan. Runs when the server changes, or by hand:
+#   gh workflow run server.yml
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - ".github/workflows/server.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Server tests
+        working-directory: server
+        run: npm test
+
+      - name: QR codes read back by zbar
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zbar-tools > /dev/null
+          out="$RUNNER_TEMP/qr"
+          node server/test/qr-check.mjs "$out"
+          failed=0
+          for pbm in "$out"/*.pbm; do
+            n=$(basename "$pbm" .pbm)
+            got=$(zbarimg -q --raw "$pbm" | head -c -1 || true)
+            want=$(cat "$out/$n.txt")
+            if [ "$got" = "$want" ]; then
+              echo "code $n: read back correctly"
+            else
+              echo "::error::QR code $n read back as \"$got\", expected \"$want\""
+              failed=1
+            fi
+          done
+          exit $failed
