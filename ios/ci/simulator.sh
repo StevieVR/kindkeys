@@ -315,6 +315,11 @@ for look in $looks; do
   TEST_RUNNER_RETHINK_REFERENCE_TAG=$look run_tests "pictures-$look" 15 \
     KindKeysUITests/ReThinkKeyboardGalleryTests/testReThinkKeyboardGallery
 done
+if [ -n "$looks" ]; then
+  # Off to Apple's emoji keyboard through iOS's globe and back: which keyboard the child ends up on.
+  pkill -9 -x KindKeysKeyboard
+  run_tests "emoji-return" 8 KindKeysUITests/ReThinkKeyboardGalleryTests/testEmojiRoundTrip
+fi
 
 if [ "$TRY" = true ]; then
   # Trying ReThink by hand over VNC: the simulator on screen with ReThink installed (set up from the start,

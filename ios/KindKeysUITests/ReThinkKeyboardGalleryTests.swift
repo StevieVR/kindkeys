@@ -236,6 +236,127 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         save(Data(report.utf8), "method-\(method).txt", folder: "heights")
     }
 
+    /// Leaving ReThink for Apple's emoji keyboard and coming back. On iOS 26+ the only way to emoji from
+    /// a third-party keyboard is iOS's globe, so this checks where a child ends up: (1) a single tap on the
+    /// globe, (2) Emoji picked from the globe's list, then Apple's ABC key. Output: emoji-return/*.png and
+    /// emoji-return.txt, with "back on ReThink: yes/no" after each step.
+    func testEmojiRoundTrip() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-keyboardGallery"]
+        app.launch()
+        let space = app.rethink("rethink.key.space")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let box = app.textFields["gallery.default"]
+        XCTAssertTrue(box.waitForExistence(timeout: 10))
+        box.tap()
+        report += "switch: \(app.switchToReThinkKeyboard())\n"
+        XCTAssertTrue(space.waitForExistence(timeout: 6), "ReThink keyboard not showing")
+
+        func shot(_ step: String) {
+            sleep(1)
+            save(XCUIScreen.main.screenshot().pngRepresentation, "\(step).png", folder: "emoji-return")
+        }
+        /// Which keyboard is up: ReThink, Apple's emoji keyboard, or Apple's letters.
+        func which() -> String {
+            if space.waitForExistence(timeout: 3) { return "ReThink" }
+            if app.keys["Q"].exists || app.keys["q"].exists { return "Apple's letters" }
+            if app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'recent' OR label CONTAINS[c] 'smileys'")).count > 0 {
+                return "Apple's emoji"
+            }
+            return "something else"
+        }
+        /// The keyboard's buttons and keys, for working out what to tap on Apple's emoji keyboard.
+        func dumpButtons(_ step: String) {
+            var out = ""
+            if let snap = try? app.snapshot() {
+                func walk(_ s: XCUIElementSnapshot) {
+                    if (s.elementType == .button || s.elementType == .key) && s.frame.minY > 500 {
+                        out += "  \(s.elementType == .key ? "key" : "button") '\(s.label)' id='\(s.identifier)' \(s.frame)\n"
+                    }
+                    s.children.forEach(walk)
+                }
+                walk(snap)
+            }
+            report += "--- \(step) buttons:\n" + out
+        }
+        /// The ABC key on Apple's emoji keyboard, under whichever name iOS gives it.
+        func abcKey() -> XCUIElement? {
+            let names = NSPredicate(format: "label ==[c] 'ABC' OR label CONTAINS[c] 'alphabet' OR label ==[c] 'letters' OR label ==[c] 'more, letters' OR identifier ==[c] 'more'")
+            for q in [app.keys.matching(names), app.buttons.matching(names)] where q.firstMatch.exists {
+                return q.firstMatch
+            }
+            return nil
+        }
+        /// Gets back onto ReThink for the next part, with the test's own switching.
+        func backToReThink() {
+            if !space.exists { report += "  (switching back: \(app.switchToReThinkKeyboard()))\n" }
+        }
+
+        // 1. One tap on the globe in iOS's bar.
+        let globe = app.buttons["Next keyboard"].firstMatch
+        report += "globe: \(globe.exists ? "\(globe.frame) value '\(globe.value ?? "")'" : "not found")\n"
+        shot("0-rethink")
+        if globe.exists {
+            globe.tap()
+            sleep(1)
+            report += "1. one tap on the globe -> \(which())\n"
+            shot("1-globe-tapped")
+            dumpButtons("after one globe tap")
+            if let abc = abcKey() {
+                abc.tap()
+                sleep(1)
+                report += "1b. ABC -> \(which())\n"
+                shot("1b-abc")
+            }
+        }
+        backToReThink()
+
+        // 2. Hold the globe and pick Emoji from iOS's list, then Apple's ABC key.
+        if globe.waitForExistence(timeout: 3) {
+            globe.press(forDuration: 1.3)
+            sleep(1)
+            shot("2-list")
+            var listed = [String]()
+            for host in [app, springboard] {
+                if let snap = try? host.snapshot() {
+                    func walk(_ s: XCUIElementSnapshot) {
+                        if s.elementType == .cell || s.elementType == .button || s.elementType == .staticText,
+                           ["Emoji", "English", "ReThink"].contains(where: { s.label.hasPrefix($0) }) {
+                            listed.append(s.label)
+                        }
+                        s.children.forEach(walk)
+                    }
+                    walk(snap)
+                }
+            }
+            report += "list: \(listed)\n"
+            let named = NSPredicate(format: "label ==[c] 'Emoji' OR label BEGINSWITH[c] 'Emoji,'")
+            var item = app.descendants(matching: .any).matching(named).firstMatch
+            if !item.waitForExistence(timeout: 2) { item = springboard.descendants(matching: .any).matching(named).firstMatch }
+            if item.waitForExistence(timeout: 2) {
+                item.tap()
+                sleep(1)
+                report += "2. Emoji from the list -> \(which())\n"
+                shot("3-apple-emoji")
+                dumpButtons("Apple's emoji keyboard")
+                if let abc = abcKey() {
+                    report += "ABC key: '\(abc.label)' \(abc.frame)\n"
+                    abc.tap()
+                    sleep(1)
+                    report += "2b. ABC -> \(which())\n"
+                    shot("4-after-abc")
+                } else {
+                    report += "!! no ABC key found on Apple's emoji keyboard\n"
+                    save(Data(app.debugDescription.utf8), "emoji-tree.txt", folder: "emoji-return")
+                }
+            } else {
+                report += "!! no Emoji in the list\n"
+                globe.tap()
+            }
+        }
+        save(Data(report.utf8), "emoji-return.txt", folder: "emoji-return")
+    }
+
     private func tap(_ id: String, _ app: XCUIApplication) {
         let e = app.rethink(id)
         if e.waitForExistence(timeout: 4) {
