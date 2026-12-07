@@ -89,7 +89,7 @@ final class TextAssist {
                 guesses = (checker.guesses(forWordRange: range, in: word, language: language) ?? [])
                     .filter { !$0.contains(" ") && !$0.contains("-") }
                     .map { Self.matchCase($0, to: word, keepProperCase: true) }
-                if let best = guesses.first, Self.plausible(best, for: word) { correction = best }
+                if let best = Self.likeliest(of: guesses, for: word), Self.plausible(best, for: word) { correction = best }
             }
         }
 
@@ -105,6 +105,32 @@ final class TextAssist {
             }
         }
         return Result(word: word, slots: slots, autocorrection: autocorrect ? correction : nil)
+    }
+
+    /// UITextChecker's guesses don't know which words are common ("helo" gets "help" before "hello"), so the
+    /// typos people make most come first, as Apple's keyboard fixes them: a missed double letter ("helo" →
+    /// "hello", "realy" → "really"), then two letters swapped ("teh" → "the"), then the checker's own order.
+    static func likeliest(of guesses: [String], for word: String) -> String? {
+        let typed = Array(word.lowercased())
+        func doubled(_ g: [Character]) -> Bool {
+            guard g.count == typed.count + 1 else { return false }
+            for i in 1..<g.count where g[i] == g[i - 1] {
+                var shorter = g
+                shorter.remove(at: i)
+                if shorter == typed { return true }
+            }
+            return false
+        }
+        func swapped(_ g: [Character]) -> Bool {
+            guard g.count == typed.count else { return false }
+            let differ = (0..<g.count).filter { g[$0] != typed[$0] }
+            guard differ.count == 2, differ[1] == differ[0] + 1 else { return false }
+            return g[differ[0]] == typed[differ[1]] && g[differ[1]] == typed[differ[0]]
+        }
+        let lowered = guesses.map { Array($0.lowercased()) }
+        if let i = lowered.firstIndex(where: doubled) { return guesses[i] }
+        if let i = lowered.firstIndex(where: swapped) { return guesses[i] }
+        return guesses.first
     }
 
     private static func plausible(_ guess: String, for word: String) -> Bool {
