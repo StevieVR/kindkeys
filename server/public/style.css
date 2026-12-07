@@ -120,7 +120,9 @@ h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px
 .days button { transition: background .2s, color .2s; color: var(--label); }
 .days button.on { background: var(--tint); color: var(--on-tint); }
 
-/* Linking a phone. */
+/* Linking a phone: the QR code on a white card, like the iPhone app's. */
+.qr { width: fit-content; margin: 22px auto 0; padding: 8px; background: #fff; border-radius: 26px; box-shadow: 0 0 0 .5px var(--sep), var(--shadow); }
+.qr svg { display: block; width: 212px; height: auto; }
 .code { font-size: 44px; font-weight: 600; letter-spacing: 6px; font-variant-numeric: tabular-nums; text-align: center; padding: 18px 0 6px; }
 .badge { background: var(--red); color: #fff; border-radius: 999px; font-size: 13px; font-weight: 600; padding: 1px 8px; }
 .error { color: var(--red); font-size: 15px; margin: 8px 4px; }

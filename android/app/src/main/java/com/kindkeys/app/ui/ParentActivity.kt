@@ -580,7 +580,10 @@ class ParentActivity : IosActivity() {
                 }
                 "loading" -> p.subtitle("Making a code…")
                 else -> {
-                    p.hero("qrcode", "Link $name's Phone", "On $name's phone, open ReThink, tap Set Up My Child's Phone, then Enter Code:")
+                    p.hero("qrcode", "Link $name's Phone", "On $name's phone, open ReThink and tap Set Up My Child's Phone, then scan this code with the phone's camera or type the numbers.")
+                    val url = offer!!.optString("url")
+                    if (url.isNotEmpty()) runCatching { QrView(this, url, "QR code for linking $name's phone") }.getOrNull()
+                        ?.let { p.add(it, bottom = 8, width = ViewGroup.LayoutParams.WRAP_CONTENT, gravity = Gravity.CENTER_HORIZONTAL) }
                     val code = offer!!.optString("code")
                     p.add(TextView(this).apply {
                         text = code.take(3) + " " + code.drop(3); textSize = 46f; typeface = Fonts.semibold; gravity = Gravity.CENTER
@@ -588,7 +591,6 @@ class ParentActivity : IosActivity() {
                     })
                     if (left() > 0) countdown = p.text(clock(), 15f, R.color.muted, center = true, bottom = 24)
                     else p.button("Make a New Code") { start() }
-                    p.text("The website and the iPhone app also show a QR code you can scan with the child's Camera app.", 13f, R.color.muted, center = true)
                 }
             }
         }

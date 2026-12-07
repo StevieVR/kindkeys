@@ -323,6 +323,19 @@ function addChildDialog() {
   name.focus();
 }
 
+/** The QR code a child's phone scans, black on a white card (cameras need dark on light, even in dark mode). */
+function qrCard(text, label) {
+  try {
+    const code = QR.svg(text, label);
+    // A whole number of screen pixels for each square keeps every square the same size.
+    const n = code.viewBox.baseVal.width, dpr = window.devicePixelRatio || 1;
+    code.style.width = `${Math.max(n, Math.floor((212 * dpr) / n) * n) / dpr}px`;
+    return h("div", { class: "qr" }, code);
+  } catch {
+    return null; // the six numbers still work
+  }
+}
+
 // Linking a phone: a code for the child's phone, then approving it.
 async function linkPage(child) {
   let offer, link, approved = false, timer, shown = "", countdown = null;
@@ -347,10 +360,10 @@ async function linkPage(child) {
           h("div", { class: "buttons" }, h("button", { class: "btn secondary", onclick: () => decideLink(false) }, "Don't Allow"),
             h("button", { class: "btn", onclick: () => decideLink(true) }, "Approve")))
         : h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, h("h1", { class: "large" }, `Link ${child.name}'s Phone`),
-          h("p", { class: "subtitle" }, `On ${child.name}'s phone, open ReThink, choose to set up a child's phone, tap Enter Code and type:`),
+          h("p", { class: "subtitle" }, `On ${child.name}'s phone, open ReThink and choose to set up a child's phone, then scan this code with the phone's camera or type the numbers.`),
+          offer ? qrCard(offer.url, `QR code for linking ${child.name}'s phone`) : null,
           offer ? h("div", { class: "code" }, offer.code.slice(0, 3) + " " + offer.code.slice(3)) : h("p", {}, "…"),
-          countdown || (offer ? h("button", { class: "btn small", onclick: start }, "Make a New Code") : null),
-          h("p", { class: "notice", style: "margin-top:24px" }, "The ReThink app on a parent's iPhone also shows a QR code to scan.")));
+          countdown || (offer ? h("button", { class: "btn small", onclick: start }, "Make a New Code") : null)));
   };
   const poll = async () => {
     if (state.view !== current) return clearInterval(timer);
