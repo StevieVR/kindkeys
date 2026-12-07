@@ -739,7 +739,7 @@ struct AlertRow: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: alert.isWellbeing ? "heart.fill" : alert.isInfo ? "info.circle.fill" : "exclamationmark.bubble.fill")
                 .font(.title3)
-                .foregroundStyle(alert.isWellbeing ? Color.pink : alert.isInfo ? Color.secondary : Color.red)
+                .foregroundStyle(alert.isInfo ? Color.secondary : Color.red)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {

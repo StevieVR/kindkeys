@@ -130,12 +130,7 @@ function avatar(name, size = 40) {
   return h("div", { class: "avatar", style: `width:${size}px;height:${size}px`, title: name || "" }, svg);
 }
 /** A Settings-style icon: a white symbol on a grey glass tile, like iOS 26's Clear icons. */
-/** Each icon tile's colour, picked by what the row is about, the way iOS Settings and Screen Time colour theirs
-    (Downtime indigo, App Limits orange, Notifications red, Location and Safari blue, Messages green). The iPhone
-    and Android apps use the same colours for the same rows. */
-const TILE = { moon: "indigo", hourglass: "orange", "book-open": "teal", check: "green", hand: "green", "message-square": "green",
-  bell: "red", "triangle-alert": "red", shield: "red", heart: "pink" };
-const icon = (name) => h("div", { class: "icon-box", style: `background:var(--${TILE[name] || "blue"})` }, glyph(name, 18, 2.2));
+const icon = (name) => h("div", { class: "icon-box" }, glyph(name, 18, 2.2));
 const section = (header, rows, footer) => h("div", { class: "section" }, header ? h("div", { class: "header" }, header) : null,
   h("div", { class: "list" }, rows), footer ? h("div", { class: "footer" }, footer) : null);
 function row(...kids) {

@@ -153,25 +153,9 @@ fun Context.glyphView(name: String, color: Int, size: Int = 22, stroke: Float = 
     layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
 }
 
-/**
- * Each icon tile's colour, picked by what the row is about, the way iOS Settings and Screen Time colour theirs
- * (Downtime indigo, App Limits orange, Notifications red, Location and Safari blue, Messages green). The iPhone
- * app and the website use the same colours for the same rows.
- */
-fun tileColor(name: String): Int = when (name) {
-    "moon" -> R.color.tile_indigo
-    "hourglass", "clock" -> R.color.tile_orange
-    "book" -> R.color.tile_teal
-    "checkmark", "bubble", "hand" -> R.color.tile_green
-    "bell", "exclamationmark.triangle", "shield", "speaker.wave" -> R.color.tile_red
-    "heart" -> R.color.tile_pink
-    "server" -> R.color.tile_gray
-    else -> R.color.tile_blue // apps, websites, location, family, phones, adding things
-}
-
-/** A Settings-style icon, as in iOS Settings: a white symbol on a tile of one solid colour. */
-fun Context.iconBox(name: String, size: Int = 30, color: Int = tileColor(name)) = FrameLayout(this).apply {
-    background = GradientDrawable().apply { cornerRadius = dpf(size * 0.24f); setColor(col(color)) }
+/** A Settings-style icon, as in iOS Settings: a white symbol on a tile of one flat grey (iOS's systemGray). */
+fun Context.iconBox(name: String, size: Int = 30) = FrameLayout(this).apply {
+    background = GradientDrawable().apply { cornerRadius = dpf(size * 0.24f); setColor(col(R.color.tile)) }
     addView(ImageView(context).apply { setImageDrawable(Glyph(name, Color.WHITE, 2f)) }, FrameLayout.LayoutParams(dp(size - 12), dp(size - 12), Gravity.CENTER))
     layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -634,7 +618,7 @@ class Section(private val ctx: Context, val list: LinearLayout) {
 
     private fun insetFor(icon: View?) = if (icon != null) ctx.dp(16 + 30 + 14) else ctx.dp(16)
 
-    fun icon(name: String, color: Int = tileColor(name)) = ctx.iconBox(name, color = color)
+    fun icon(name: String) = ctx.iconBox(name)
 
     /** A row with a title, an optional value on the right, a subtitle and a chevron. */
     fun row(

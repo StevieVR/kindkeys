@@ -517,7 +517,7 @@ class MainActivity : IosActivity() {
         val minute = time.hour * 60 + time.minute
         p.section("Today") {
             row("Screen Time", value = Rules.duration(counted) + (limit?.let { " of ${Rules.duration(it + bonus)}" } ?: ""), icon = icon("hourglass"))
-            if (bonus > 0) row("Extra Time", value = Rules.duration(bonus), icon = icon("plus", R.color.tile_orange))
+            if (bonus > 0) row("Extra Time", value = Rules.duration(bonus), icon = icon("plus"))
             if (rules.screenTimeOn && rules.downtime.enabled) {
                 val now = rules.downtime.activeAt(day, minute)
                 row("Downtime", value = if (now) "Until ${rules.downtime.endText}" else "${Schedule.clock(rules.downtime.start)}–${rules.downtime.endText}", icon = icon("moon"))

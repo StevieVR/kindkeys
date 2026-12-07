@@ -3,7 +3,7 @@ import UIKit
 
 /// ReThink's look: Apple's own, like an iPhone app Apple made — inset grouped lists, SF Symbols, SF Pro,
 /// Liquid Glass on iOS 26 and later, iOS's own animations, and iOS's system colours: blue for buttons and
-/// links, green switches, red for destructive things, and Settings-style icon tiles in one colour each.
+/// links, green switches, red for destructive things, and Settings-style icon tiles in plain grey.
 extension Color {
     /// The accent: iOS's system blue (brighter in dark mode, as iOS does it).
     static let ink = Color(uiColor: .systemBlue)
@@ -119,31 +119,16 @@ struct Avatar: View {
     }
 }
 
-/// A Settings-style row icon, as in iOS Settings: a white symbol on a tile of one solid colour.
+/// A Settings-style row icon, as in iOS Settings: a white symbol on a tile of one solid colour, iOS's system
+/// grey (the same flat grey as Settings' General icon; no gradient). Android and the website use the same.
 struct SettingsIcon: View {
     let symbol: String
     var body: some View {
         RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(Self.color(for: symbol))
+            .fill(Color(uiColor: .systemGray))
             .frame(width: 29, height: 29)
             .overlay(Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white))
             .accessibilityHidden(true)
-    }
-
-    /// Each tile's colour, picked by what the row is about, the way iOS Settings and Screen Time colour theirs
-    /// (Downtime indigo, App Limits orange, Notifications red, Location and Safari blue, Messages green).
-    /// Android and the website use the same colours for the same rows.
-    static func color(for symbol: String) -> Color {
-        switch symbol {
-        case "moon.fill": return Color(uiColor: .systemIndigo)
-        case "hourglass", "hourglass.badge.plus": return Color(uiColor: .systemOrange)
-        case "graduationcap.fill": return Color(uiColor: .systemTeal)
-        case "checkmark.seal.fill", "text.bubble.fill": return Color(uiColor: .systemGreen)
-        case "exclamationmark.bubble.fill", "bell.fill", "bell.badge.fill": return Color(uiColor: .systemRed)
-        case "heart.fill": return Color(uiColor: .systemPink)
-        case "apple.logo": return Color(uiColor: .systemGray)
-        default: return Color(uiColor: .systemBlue) // apps, websites, location, family, phones
-        }
     }
 }
 

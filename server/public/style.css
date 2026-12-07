@@ -1,6 +1,6 @@
 /* ReThink's parent website, in the style of Apple's own apps: inset grouped lists, large titles, Liquid
    Glass bars and buttons, in iOS's system colours (blue buttons and links, green switches, red for destructive
-   things, Settings-style icon tiles in one solid colour each), light and dark. */
+   things, Settings-style icon tiles in one flat grey), light and dark. */
 
 /* Inter (SIL Open Font License, /licenses/Inter-OFL.txt) where Apple's SF Pro isn't on the computer. */
 @font-face { font-family: "Inter"; src: url("/fonts/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
@@ -9,7 +9,7 @@
   --bg: #f2f2f7; --cell: #fff; --cell2: #e5e5ea; --label: #000; --label2: rgba(60, 60, 67, .6);
   --label3: rgba(60, 60, 67, .3); --sep: rgba(60, 60, 67, .29); --tint: #007aff; --on-tint: #fff; --red: #ff3b30;
   --switch-on: #34c759; --fill: rgba(120, 120, 128, .16); --gray3: #c7c7cc;
-  --blue: #007aff; --green: #34c759; --orange: #ff9500; --pink: #ff2d55; --indigo: #5856d6; --teal: #30b0c7;
+  --tile: #8e8e93;
   --face: linear-gradient(#a8a8ad, #85858a);
   --glass: rgba(255, 255, 255, .72); --glass-edge: rgba(255, 255, 255, .7); --shadow: 0 8px 30px rgba(0, 0, 0, .08);
   --bg-fade: rgba(242, 242, 247, .85); --sheet: #f2f2f7; --sheet-cell: #fff;
@@ -22,7 +22,6 @@
     --bg: #000; --cell: #1c1c1e; --cell2: #2c2c2e; --label: #fff; --label2: rgba(235, 235, 245, .6);
     --label3: rgba(235, 235, 245, .3); --sep: rgba(84, 84, 88, .6); --tint: #0a84ff; --on-tint: #fff; --red: #ff453a;
     --switch-on: #30d158; --fill: rgba(120, 120, 128, .32); --gray3: #48484a;
-    --blue: #0a84ff; --green: #30d158; --orange: #ff9f0a; --pink: #ff375f; --indigo: #5e5ce6; --teal: #40c8e0;
     --glass: rgba(44, 44, 46, .72); --glass-edge: rgba(255, 255, 255, .14); --shadow: 0 8px 30px rgba(0, 0, 0, .5);
     --bg-fade: rgba(0, 0, 0, .8); --sheet: #1c1c1e; --sheet-cell: #2c2c2e;
   }
@@ -71,8 +70,8 @@ h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px
 .row input[type=text], .row input[type=email], .row input[type=password], .row input[type=number] {
   flex: 1; border: 0; background: none; outline: none; padding: 2px 0; min-width: 0; }
 .row select { border: 0; background: none; color: var(--label2); text-align: right; outline: none; }
-/* Settings-style icons, as in iOS Settings: a white symbol on a tile of one solid colour (set per icon). */
-.icon-box { width: 30px; height: 30px; border-radius: 7.5px; display: grid; place-items: center; color: #fff; flex: none; background: var(--blue); }
+/* Settings-style icons, as in iOS Settings: a white symbol on a tile of one flat grey (iOS's systemGray, no gradient). */
+.icon-box { width: 30px; height: 30px; border-radius: 7.5px; display: grid; place-items: center; color: #fff; flex: none; background: var(--tile); }
 
 /* iOS switches. */
 .switch { appearance: none; -webkit-appearance: none; width: 51px; height: 31px; border-radius: 16px; background: var(--fill);
