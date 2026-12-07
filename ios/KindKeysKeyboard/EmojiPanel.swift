@@ -140,6 +140,13 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         collection.dataSource = self
         collection.delegate = self
         collection.register(EmojiCell.self, forCellWithReuseIdentifier: "e")
+        if #available(iOS 26.0, *) {
+            // iOS 26 blurs a scroll view's edges by default; Apple's emoji keyboard shows every row sharp.
+            collection.topEdgeEffect.isHidden = true
+            collection.bottomEdgeEffect.isHidden = true
+            collection.leftEdgeEffect.isHidden = true
+            collection.rightEdgeEffect.isHidden = true
+        }
         collection.delaysContentTouches = false
         addSubview(collection)
 
@@ -209,8 +216,10 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         landscape = w > 500
         let titleHeight: CGFloat = landscape ? 22 : 28
         let barHeight: CGFloat = landscape ? 34 : 40
-        let rows: CGFloat = landscape ? 3 : 5
         let gridHeight = h - titleHeight - barHeight
+        // Apple's emoji sit about 38.5 pt apart: as many rows of that size as fit (5 at Apple's own height,
+        // 4 in the height iOS gives other keyboards), rather than more rows of smaller emoji.
+        let rows: CGFloat = landscape ? 3 : max(3, min(5, (gridHeight / 38.5).rounded()))
         let cellHeight = floor(gridHeight / rows)
         let cellWidth = floor(min(w / (landscape ? 14.5 : 8.6), cellHeight * 1.2))
         layout.itemSize = CGSize(width: cellWidth, height: cellHeight)
