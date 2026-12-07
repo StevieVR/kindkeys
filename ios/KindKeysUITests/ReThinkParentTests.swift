@@ -11,7 +11,7 @@ final class ReThinkParentTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         addUIInterruptionMonitor(withDescription: "System alerts") { alert in
-            for title in ["Allow", "OK", "Continue"] where alert.buttons[title].exists {
+            for title in ["Allow", "OK", "Continue", "Not Now"] where alert.buttons[title].exists {
                 alert.buttons[title].tap()
                 return true
             }
@@ -53,12 +53,16 @@ final class ReThinkParentTests: XCTestCase {
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
         if allow.waitForExistence(timeout: 8) { allow.tap() }
         sleep(2)
-        _ = app.sheets.buttons["Not Now"].firstMatch.waitForExistence(timeout: 4)
-        declineSavePassword()
+        declineSavePassword(wait: 4)
         shot("parent-family-empty")
 
         // A child, and the code for their phone.
         tap("family.addChild", "Add Child")
+        // iOS's Save Password sheet can come up late, over Add Child, and take the tap: answer it, tap again.
+        if !app.textFields["child.name"].waitForExistence(timeout: 6) {
+            declineSavePassword(wait: 10)
+            tap("family.addChild", "Add Child")
+        }
         type("child.name", "Alex")
         shot("parent-add-child")
         tap("child.add", "the Add button")
@@ -124,9 +128,9 @@ final class ReThinkParentTests: XCTestCase {
 
     /// iOS offers to save the new account's password in a sheet over the page, which takes the taps meant
     /// for the page (Add Child sits right under it): say Not Now.
-    private func declineSavePassword() {
+    private func declineSavePassword(wait: TimeInterval = 0) {
         let notNow = app.sheets.buttons["Not Now"].firstMatch
-        if notNow.exists {
+        if wait > 0 ? notNow.waitForExistence(timeout: wait) : notNow.exists {
             notNow.tap()
             sleep(1)
         }

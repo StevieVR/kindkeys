@@ -125,6 +125,8 @@ final class ReThinkFlowTests: XCTestCase {
         } else {
             messages.launch()
         }
+        // The sms: link doesn't always bring Messages up on iOS 27: open it directly if it hasn't come.
+        if !messages.wait(for: .runningForeground, timeout: 12) { messages.activate() }
         XCTAssertTrue(messages.wait(for: .runningForeground, timeout: 25), "Messages didn't open")
         dismissSheets(messages)
         // The simulator's Messages has sample chats but no new-message button: open the first chat.
