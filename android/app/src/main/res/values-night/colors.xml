@@ -16,6 +16,7 @@
     <color name="accent">#0A84FF</color>      <!-- systemBlue (dark) -->
     <color name="accent_ink">#FFFFFF</color>  <!-- words on the accent -->
     <color name="switch_on">#30D158</color>   <!-- systemGreen (dark) -->
+    <color name="green">#30D158</color>
     <color name="gray3">#48484A</color>
     <color name="tile">#8E8E93</color>
     <color name="danger">#FF453A</color>

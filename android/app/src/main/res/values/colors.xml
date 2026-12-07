@@ -17,6 +17,7 @@
     <color name="accent">#007AFF</color>      <!-- systemBlue: buttons, links, the chosen tab -->
     <color name="accent_ink">#FFFFFF</color>  <!-- words on the accent -->
     <color name="switch_on">#34C759</color>   <!-- systemGreen: a switch that is on -->
+    <color name="green">#34C759</color>       <!-- systemGreen: ticks -->
     <color name="gray3">#C7C7CC</color>       <!-- systemGray3: the other days in the screen time chart -->
     <color name="tile">#8E8E93</color>       <!-- systemGray: Settings-style icon tiles, one flat grey -->
     <color name="danger">#FF3B30</color>

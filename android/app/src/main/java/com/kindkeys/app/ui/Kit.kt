@@ -256,7 +256,7 @@ class IosSwitch(context: Context) : View(context) {
         }
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(context.dp(51), context.dp(31))
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(context.dp(63), context.dp(28))
 
     override fun getAccessibilityClassName(): CharSequence = android.widget.Switch::class.java.name
     override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
@@ -271,7 +271,7 @@ class IosSwitch(context: Context) : View(context) {
         canvas.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, track)
         val pad = context.dpf(2f)
         val r = h / 2 - pad
-        val knobW = 2 * r + context.dpf(7f) * stretch
+        val knobW = context.dpf(37f) + context.dpf(8f) * stretch
         val left = pad + (w - 2 * pad - knobW) * pos
         canvas.drawRoundRect(left, pad, left + knobW, h - pad, r, r, knob)
     }
@@ -582,16 +582,18 @@ class Page(
     }
 
     fun section(header: String? = null, footer: CharSequence? = null, build: Section.() -> Unit = {}): Section {
-        if (header != null) text(header.uppercase(), 13f, R.color.muted, bottom = 7).apply { setPadding(ctx.dp(16), 0, ctx.dp(16), 0); letterSpacing = 0.02f }
+        // iOS 26's inset grouped lists (measured from the iPhone app): headers as written, 17 semibold grey, lined
+        // up with the rows' words 20 in from the card's edge; cards rounded 26.
+        if (header != null) text(header, 17f, R.color.muted, weight = 600, bottom = 8).apply { setPadding(ctx.dp(20), 0, ctx.dp(20), 0) }
         val list = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { cornerRadius = ctx.dpf(12f); setColor(ctx.col(R.color.card)) }
+            background = GradientDrawable().apply { cornerRadius = ctx.dpf(26f); setColor(ctx.col(R.color.card)) }
             clipToOutline = true
         }
         content.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ctx.dp(if (footer != null) 7 else 32) })
         val s = Section(ctx, list)
         s.build()
-        if (footer != null) text(footer, 13f, R.color.muted, bottom = 32).apply { setPadding(ctx.dp(16), 0, ctx.dp(16), 0) }
+        if (footer != null) text(footer, 13f, R.color.muted, bottom = 32).apply { setPadding(ctx.dp(20), 0, ctx.dp(20), 0) }
         return s
     }
 }
@@ -611,12 +613,12 @@ class Section(private val ctx: Context, val list: LinearLayout) {
     private fun base(icon: View?): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = ctx.dp(48)
-        setPadding(ctx.dp(16), ctx.dp(8), ctx.dp(16), ctx.dp(8))
+        minimumHeight = ctx.dp(if (icon != null) 59 else 52)
+        setPadding(ctx.dp(20), ctx.dp(11), ctx.dp(20), ctx.dp(11))
         icon?.let { addView(it); (it.layoutParams as LinearLayout.LayoutParams).marginEnd = ctx.dp(14) }
     }
 
-    private fun insetFor(icon: View?) = if (icon != null) ctx.dp(16 + 30 + 14) else ctx.dp(16)
+    private fun insetFor(icon: View?) = if (icon != null) ctx.dp(20 + 30 + 14) else ctx.dp(20)
 
     fun icon(name: String) = ctx.iconBox(name)
 
@@ -706,8 +708,8 @@ class Section(private val ctx: Context, val list: LinearLayout) {
 
     /** Any view as a row. */
     fun view(v: View, pad: Boolean = true): View {
-        val wrap = FrameLayout(ctx).apply { if (pad) setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12)); addView(v) }
-        addRow(wrap, ctx.dp(16))
+        val wrap = FrameLayout(ctx).apply { if (pad) setPadding(ctx.dp(20), ctx.dp(14), ctx.dp(20), ctx.dp(14)); addView(v) }
+        addRow(wrap, ctx.dp(20))
         return wrap
     }
 }
@@ -746,8 +748,8 @@ class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected:
             val item = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(ctx.dp(22), ctx.dp(6), ctx.dp(22), ctx.dp(5))
-                addView(ctx.glyphView(glyph, tint, 24, 1.8f))
+                setPadding(ctx.dp(24), ctx.dp(8), ctx.dp(24), ctx.dp(6))
+                addView(ctx.glyphView(glyph, tint, 28, 1.8f))
                 // Its own width: a full-width label in a wrap-content column would be cut to the icon's width.
                 addView(TextView(ctx).apply { text = label; textSize = 10.5f; typeface = Fonts.semibold; setTextColor(tint); gravity = Gravity.CENTER; maxLines = 1 },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
