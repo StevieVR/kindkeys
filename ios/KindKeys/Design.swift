@@ -2,39 +2,37 @@ import SwiftUI
 import UIKit
 
 /// ReThink's look: Apple's own — inset grouped lists, SF Symbols, SF Pro, Liquid Glass on iOS 26 and later and
-/// iOS's own animations — in black and white: buttons, switches, symbols, ticks and the tab bar are black in
-/// light mode and white in dark. Icon tiles are plain grey; the only colour is red, for destructive things.
+/// iOS's own animations — in black and white, except iOS's own colours for the controls: blue buttons, green
+/// switches, red for destructive things. Icon tiles are plain grey; the tab bar, symbols and ticks are black.
 extension Color {
     /// Black in light mode, white in dark (iOS's label colour): symbols, ticks, the tab bar.
     static let ink = Color(uiColor: .label)
     /// Words and symbols on top of `ink`.
     static let onInk = Color(uiColor: .systemBackground)
-    /// Buttons and links: the same black (white in dark mode).
-    static let accent = Color(uiColor: .label)
-    /// A switch that is on: black in light mode; mid grey in dark, where a white track would hide the knob.
-    static let switchOn = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .systemGray : .label })
+    /// Buttons: iOS's system blue (brighter in dark mode, as iOS does it).
+    static let accent = Color(uiColor: .systemBlue)
 }
 
-/// Switches in ReThink: iOS's own switch, in black and white.
+/// Switches in ReThink: iOS's own green switch (the app's blue tint would otherwise colour them blue).
 struct InkSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Toggle(configuration).toggleStyle(.switch).tint(.switchOn)
+        Toggle(configuration).toggleStyle(.switch).tint(Color(uiColor: .systemGreen))
     }
 }
 
 extension View {
-    /// The main button on a screen: prominent Liquid Glass on iOS 26+, a filled capsule before; black with
-    /// white words in light mode, white with black words in dark.
+    /// The main button on a screen: prominent Liquid Glass on iOS 26+, a filled capsule before; blue with
+    /// white words.
     @ViewBuilder func prominentButton() -> some View {
         if #available(iOS 26.0, *) {
-            self.buttonStyle(.glassProminent).controlSize(.large).tint(.accent).foregroundStyle(Color.onInk)
+            self.buttonStyle(.glassProminent).controlSize(.large).tint(.accent).foregroundStyle(.white)
         } else {
             self.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-                .tint(.accent).foregroundStyle(Color.onInk)
+                .tint(.accent).foregroundStyle(.white)
         }
     }
 
-    /// A secondary button: Liquid Glass on iOS 26+, a grey capsule before.
+    /// A secondary button: Liquid Glass with blue words on iOS 26+, a tinted capsule before.
     @ViewBuilder func glassButton() -> some View {
         if #available(iOS 26.0, *) {
             self.buttonStyle(.glass).controlSize(.large).foregroundStyle(Color.accent)
