@@ -139,7 +139,11 @@ h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px
   -webkit-backdrop-filter: saturate(180%) blur(24px); box-shadow: var(--shadow); border: .5px solid var(--sep); z-index: 10; }
 .tabs button { border: 0; background: none; border-radius: 999px; padding: 8px 20px; font-size: 13px; font-weight: 500; cursor: pointer;
   color: var(--label); display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.tabs button.on { background: var(--fill); font-weight: 600; } /* the tab bar stays black, as on the iPhone */
+.tabs button { position: relative; z-index: 1; }
+.tabs button.on { font-weight: 600; } /* the tab bar stays black, as on the iPhone */
+/* The selection under the chosen tab (app.js slides it from tab to tab; `color` is its edge while it moves). */
+.tabs .lens { position: absolute; left: 0; top: 5px; bottom: 5px; border-radius: 999px; background: var(--fill); color: var(--sep);
+  pointer-events: none; }
 .tabs button { transition: background .25s, transform .35s cubic-bezier(.3, 1.4, .5, 1); }
 
 /* Alerts and forms over the page: iOS 26's rounded card, settling in as it fades in. */

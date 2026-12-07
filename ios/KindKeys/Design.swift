@@ -98,26 +98,29 @@ struct WideLabel: View {
     }
 }
 
-/// A person's picture: Apple's default contact picture (a white silhouette on a grey circle), the same
-/// for everyone, like Contacts before a photo is added.
+/// A person's picture: the default contact picture (a white silhouette on a grey circle), the same for
+/// everyone, like Contacts before a photo is added. Drawn the same as on Android: a round head and shoulders
+/// that run off the bottom of the circle (SF Symbols' person.fill stops short of the edge and leaves a strip).
 struct Avatar: View {
     let name: String
     var size: CGFloat = 40
 
     var body: some View {
-        Circle()
-            .fill(LinearGradient(colors: [Color(white: 0.66), Color(white: 0.52)], startPoint: .top, endPoint: .bottom))
-            .overlay(
-                Image(systemName: "person.fill")
-                    .resizable()
-                    .scaledToFit()
-                    .foregroundStyle(.white)
-                    .frame(width: size * 0.62, height: size * 0.62)
-                    .offset(y: size * 0.14)
-            )
-            .clipShape(Circle())
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        let r = size / 2
+        ZStack {
+            Circle().fill(LinearGradient(colors: [Color(red: 0xA8 / 255, green: 0xA8 / 255, blue: 0xAD / 255),
+                                                  Color(red: 0x85 / 255, green: 0x85 / 255, blue: 0x8A / 255)],
+                                         startPoint: .top, endPoint: .bottom))
+            Circle().fill(.white)
+                .frame(width: r * 0.72, height: r * 0.72)
+                .offset(y: -r * 0.2)
+            Ellipse().fill(.white)
+                .frame(width: r * 1.4, height: r * 1.25)
+                .offset(y: r * 0.925)
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
     }
 }
 

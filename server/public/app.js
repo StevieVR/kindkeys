@@ -266,10 +266,47 @@ function render() {
   show(page, tabBar());
 }
 
+/** The tab the last tab bar showed, so the next one can slide its selection over from there. */
+let tabWas = null;
+
 function tabBar() {
+  const ids = ["family", "alerts", "settings"];
   const tab = (id, name, label) => h("button", { class: state.tab === id ? "on" : "", "aria-current": state.tab === id ? "page" : null,
-    onclick: () => { state.tab = id; render(); } }, symbol(name), label);
-  return h("nav", { class: "tabs" }, tab("family", "tab.family", "Family"), tab("alerts", "tab.bell", "Alerts"), tab("settings", "tab.gear", "Settings"));
+    onclick: () => { if (state.tab !== id) { state.tab = id; render(); } } }, symbol(name), label);
+  const buttons = [tab("family", "tab.family", "Family"), tab("alerts", "tab.bell", "Alerts"), tab("settings", "tab.gear", "Settings")];
+  const lens = h("span", { class: "lens", "aria-hidden": "true" });
+  const now = ids.indexOf(state.tab), from = tabWas;
+  tabWas = now;
+  requestAnimationFrame(() => slideLens(lens, buttons[from], buttons[now]));
+  return h("nav", { class: "tabs" }, lens, ...buttons);
+}
+
+/**
+ * Puts the selection under the chosen tab. Coming from another tab it slides over on a spring (SwiftUI's
+ * response .55, damping .75) and, as on the iPhone, lifts into a clear glass lens while it moves: up to 5 px
+ * wider and 4 px taller on each side, the grey clearing and a fine edge showing, then settles back.
+ */
+function slideLens(lens, from, to) {
+  const at = (b) => ({ x: b.offsetLeft, w: b.offsetWidth });
+  const b = at(to);
+  Object.assign(lens.style, { width: b.w + "px", transform: `translateX(${b.x}px)` });
+  if (!from || from === to || reduceMotion.matches || !lens.animate) return;
+  const a = at(from);
+  const rgba = (c) => { const v = c.match(/[\d.]+/g).map(Number); return { rgb: v.slice(0, 3).join(","), a: v.length > 3 ? v[3] : 1 }; };
+  const css = getComputedStyle(lens), fill = rgba(css.backgroundColor), edge = rgba(css.color);
+  const w0 = (2 * Math.PI) / 0.55, z = 0.75, wd = w0 * Math.sqrt(1 - z * z), ms = 800, frames = [];
+  for (let i = 0; i <= 48; i++) {
+    const t = (i / 48) * (ms / 1000);
+    const p = 1 - Math.exp(-z * w0 * t) * (Math.cos(wd * t) + ((z * w0) / wd) * Math.sin(wd * t));
+    const swell = Math.sin(Math.PI * Math.min(t / 0.42, 1));
+    frames.push({
+      transform: `translateX(${a.x + (b.x - a.x) * p - 5 * swell}px)`, width: `${a.w + (b.w - a.w) * p + 10 * swell}px`,
+      top: `${5 - 4 * swell}px`, bottom: `${5 - 4 * swell}px`,
+      backgroundColor: `rgba(${fill.rgb},${fill.a * (1 - 0.45 * swell)})`,
+      boxShadow: `inset 0 0 0 1px rgba(${edge.rgb},${edge.a * swell})`,
+    });
+  }
+  lens.animate(frames, { duration: ms, easing: "linear" });
 }
 
 function open(view) { move = move || "push"; state.view = view; view(); window.scrollTo(0, 0); }
