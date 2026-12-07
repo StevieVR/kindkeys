@@ -77,7 +77,29 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
   flex: 1; border: 0; background: none; outline: none; padding: 4px 0; min-width: 0; }
 .row input::placeholder { color: var(--label3); }
 .row:has(> input:focus) { box-shadow: inset 3px 0 0 var(--tint); }
-.row select { border: 0; background: none; color: var(--label2); text-align: right; outline: none; cursor: pointer; }
+/* A choice: a soft pill with the chosen value and up-and-down arrows, opening a menu card (app.js picker()). */
+.picker { display: inline-flex; align-items: center; gap: 6px; flex: none; border: 0; border-radius: 10px; padding: 7px 9px 7px 12px;
+  background: var(--fill); color: var(--label); font-size: 15px; font-weight: 500; white-space: nowrap; cursor: pointer;
+  font-variant-numeric: tabular-nums; transition: background .15s, transform .15s var(--ease); }
+.picker:hover, .picker[aria-expanded="true"] { background: var(--fill2); }
+.picker:active { transform: scale(.97); }
+.picker .glyph { color: var(--label3); }
+.picker.placeholder { color: var(--label2); }
+.menu { position: fixed; z-index: 40; margin: 0; padding: 5px; overflow-y: auto; overscroll-behavior: contain; outline: none;
+  background: var(--sheet); border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--lift);
+  transform-origin: top right; animation: menu-in .2s var(--ease); scrollbar-width: thin; }
+.menu.up { transform-origin: bottom right; }
+.menu.closing { animation: menu-out .13s ease-in forwards; pointer-events: none; }
+@keyframes menu-in { from { opacity: 0; transform: scale(.94); } }
+@keyframes menu-out { to { opacity: 0; transform: scale(.97); } }
+.menu [role=option] { display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 8px; border-radius: 9px; font-size: 15px;
+  white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; }
+.menu [role=option] .glyph { visibility: hidden; color: var(--label); }
+.menu [role=option][aria-selected=true] { font-weight: 600; }
+.menu [role=option][aria-selected=true] .glyph { visibility: visible; }
+.menu [role=option].active { background: var(--fill); }
+:root[data-theme="dark"] .menu { background: var(--cell2); }
+@media (prefers-reduced-motion: reduce) { .menu, .menu.closing { animation: none; } }
 /* Icon tiles: a dark symbol on one soft grey, the same for every row. */
 .icon-box { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--tile-ink); flex: none; background: var(--tile); }
 .row.button .icon-box { color: var(--tint); }

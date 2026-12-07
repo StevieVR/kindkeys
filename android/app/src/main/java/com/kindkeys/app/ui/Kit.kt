@@ -756,6 +756,7 @@ class Section(private val ctx: Context, val list: LinearLayout) {
             this.hint = hint
             setText(value)
             inputType = type
+            typeface = Fonts.regular // after inputType: a password type would otherwise switch to a typewriter font
             textSize = 16f
             setTextColor(ctx.col(R.color.ink))
             setHintTextColor(ctx.col(R.color.faint))
@@ -1029,6 +1030,8 @@ fun Activity.iosAlert(title: String, message: String? = null, buttons: List<Aler
     for (f in fields) {
         f.background = GradientDrawable().apply { cornerRadius = dpf(10f); setColor(col(R.color.fill)) }
         f.setPadding(dp(12), dp(10), dp(12), dp(10)); f.textSize = 16f
+        f.typeface = Fonts.regular // password boxes would otherwise be in a typewriter font
+        f.setTextColor(col(R.color.ink)); f.setHintTextColor(col(R.color.faint))
         card.addView(f, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
     }
     val side = buttons.size <= 2

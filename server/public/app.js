@@ -148,6 +148,10 @@ function row(...kids) {
   const sw = r.querySelector("input.switch:not([aria-label])");
   const words = r.querySelector(".grow");
   if (sw && words) sw.setAttribute("aria-label", words.textContent);
+  for (const pk of r.querySelectorAll("button.picker")) if (words) {
+    words.id ||= newId();
+    pk.setAttribute("aria-labelledby", `${words.id} ${pk.firstChild.id}`);
+  }
   return r;
 }
 const linkRow = (onclick, ...kids) => h("div", { class: "row link" + (kids[0]?.classList?.contains("icon-box") ? " icon" : ""), onclick, tabindex: 0, role: "button" }, kids);
@@ -167,6 +171,104 @@ const toggle = (checked, onchange) => h("input", { type: "checkbox", role: "swit
   getComputedStyle(now, "::after").transform; // drawn the old way first, so the change below slides
   now.checked = was.checked;
 } });
+let uid = 0;
+const newId = () => `id${++uid}`;
+/**
+ * A choice in a row: a soft pill showing what's chosen, with up-and-down arrows, that opens a menu of the choices
+ * under it (as the apps' pull-down menus do), a tick by the chosen one. options are [value, words] pairs; onPick(value)
+ * runs when one is picked. With a placeholder and no value it's an action (giving extra time): the pill keeps saying
+ * the placeholder. Works from the keyboard too: arrows, Home, End, Enter, Escape.
+ */
+function picker(options, value, onPick, { placeholder } = {}) {
+  let current = value, menu = null;
+  const wordsFor = (v) => options.find(([x]) => x === v)?.[1];
+  const words = h("span", { id: newId() }, wordsFor(current) ?? placeholder ?? "");
+  const btn = h("button", { type: "button", class: "picker" + (wordsFor(current) == null ? " placeholder" : ""), "aria-haspopup": "listbox", "aria-expanded": "false",
+    onclick: () => (menu ? close() : open()),
+    onkeydown: (e) => { if (!menu && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); open(); } },
+  }, words, glyph("chevrons-up-down", 15, 2.2));
+
+  function open() {
+    const items = options.map(([v, text], k) => h("div", { role: "option", id: newId(), "aria-selected": String(v === current),
+      onclick: () => pick(v), onpointermove: () => activate(k) }, glyph("check", 16, 2.6), h("span", {}, text)));
+    let active = Math.max(0, options.findIndex(([x]) => x === current));
+    const activate = (i) => {
+      active = Math.max(0, Math.min(items.length - 1, i));
+      items.forEach((el, k) => el.classList.toggle("active", k === active));
+      menu.setAttribute("aria-activedescendant", items[active].id);
+    };
+    menu = h("div", { class: "menu", role: "listbox", tabindex: -1, "aria-labelledby": btn.getAttribute("aria-labelledby") || words.id,
+      onkeydown: (e) => {
+        const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+        if (step) activate(active + step);
+        else if (e.key === "Home") activate(0);
+        else if (e.key === "End") activate(items.length - 1);
+        else if (e.key === "Enter" || e.key === " ") pick(options[active][0]);
+        else if (e.key === "Escape") close(true);
+        else if (e.key === "Tab") close(false);
+        else return;
+        e.preventDefault(); e.stopPropagation(); // Escape closes the menu, not the form it's in
+        if (step || e.key === "Home" || e.key === "End") items[active].scrollIntoView({ block: "nearest" });
+      } }, items);
+    // Over a form, the menu has to be in the form's dialog to be on top of it.
+    (btn.closest("dialog") || document.body).append(menu);
+    activate(active);
+    place();
+    items[active].scrollIntoView({ block: "center" });
+    btn.setAttribute("aria-expanded", "true");
+    menu.focus({ preventScroll: true });
+    document.addEventListener("pointerdown", outside, true);
+    addEventListener("scroll", scrolled, true);
+    addEventListener("resize", lost);
+    addEventListener("blur", lost);
+  }
+  // Under the pill, lined up with its right edge, or above it when there's more room there.
+  function place() {
+    const r = btn.getBoundingClientRect(), below = innerHeight - r.bottom - 12, above = r.top - 12;
+    const up = below < Math.min(menu.scrollHeight, 340) && above > below;
+    menu.style.maxHeight = `${Math.min(340, up ? above : below)}px`;
+    menu.style.minWidth = `${Math.max(r.width, 168)}px`;
+    menu.classList.toggle("up", up);
+    menu.style.top = `${up ? r.top - 6 - menu.offsetHeight : r.bottom + 6}px`;
+    menu.style.left = `${Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth))}px`;
+  }
+  function pick(v) {
+    close(true);
+    if (v === current) return;
+    if (placeholder == null || value != null) {
+      current = v;
+      words.textContent = wordsFor(v);
+      btn.classList.remove("placeholder");
+    }
+    onPick(v);
+  }
+  function close(refocus) {
+    if (!menu) return;
+    const m = menu;
+    menu = null;
+    btn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outside, true);
+    removeEventListener("scroll", scrolled, true);
+    removeEventListener("resize", lost);
+    removeEventListener("blur", lost);
+    if (refocus && btn.isConnected) btn.focus({ preventScroll: true });
+    if (reduceMotion.matches) return m.remove();
+    m.classList.add("closing");
+    setTimeout(() => m.remove(), 130);
+  }
+  const outside = (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) close(false); };
+  const scrolled = (e) => { if (e.target !== menu) close(false); };
+  const lost = () => close(false);
+  return btn;
+}
+/** A time of day ("21:00") as the device shows times: 9:00 PM, or 21:00. */
+const clock = (hm) => { const [hh, mm] = hm.split(":").map(Number); return new Date(2000, 0, 1, hh, mm).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); };
+/** Times every 15 minutes through the day, with the one already chosen kept if it falls between. */
+function times(keep) {
+  const list = Array.from({ length: 96 }, (_, k) => `${String(Math.floor(k / 4)).padStart(2, "0")}:${String((k % 4) * 15).padStart(2, "0")}`);
+  if (keep && !list.includes(keep)) list.push(keep), list.sort();
+  return list.map((t) => [t, clock(t)]);
+}
 const errorBox = () => h("div", { class: "error", hidden: true });
 function showError(box, e) { box.textContent = e.message || String(e); box.hidden = false; }
 
@@ -222,7 +324,7 @@ function authPage(mode = "signin") {
     logo(),
     h("h1", { class: "large", style: "text-align:center" }, mode === "signup" ? "Create Account" : mode === "recover" ? "Reset Password" : "ReThink"),
     h("p", { class: "subtitle", style: "text-align:center;margin-top:-6px" },
-      mode === "recover" ? "Use the recovery key you saved when you created your account." : "Kinder messages, and a family that's looking out for each other."),
+      mode === "recover" ? "Use the recovery key you saved when you created your account." : "Keeping parents updated and kids safer online."),
     form,
     h("div", { style: "text-align:center;margin-top:20px;display:grid;gap:10px" },
       mode !== "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signin"); } }, "Sign in instead") : null,
@@ -388,13 +490,14 @@ const attempt = (what, run) => async (...args) => {
 function addChildDialog() {
   const err = errorBox();
   const name = h("input", { type: "text", placeholder: "First name" });
-  const year = h("select", {}, Array.from({ length: 16 }, (_, i) => new Date().getFullYear() - 3 - i).map((y) => h("option", { value: y, selected: y === new Date().getFullYear() - 10 }, y)));
+  let born = new Date().getFullYear() - 10;
+  const year = picker(Array.from({ length: 16 }, (_, i) => new Date().getFullYear() - 3 - i).map((y) => [y, String(y)]), born, (y) => { born = y; });
   const dlg = h("dialog", { oncancel: (e) => { e.preventDefault(); dismiss(dlg); } }, h("form", {
     class: "inner", method: "dialog",
     onsubmit: async (e) => {
       e.preventDefault();
       try {
-        const r = await api("POST", "/v1/children", { name: name.value, birthYear: Number(year.value) });
+        const r = await api("POST", "/v1/children", { name: name.value, birthYear: born });
         dismiss(dlg);
         await refresh();
         open(() => linkPage(r.child));
@@ -504,14 +607,11 @@ async function childPage(id) {
             h("span", { class: "bar" + (x.day === d.today.day ? " today" : ""), style: `height:${(x.minutes / max) * 90}%`, title: minutes(x.minutes) }),
             h("small", {}, DAYS[new Date(x.day + "T12:00:00").getDay()].slice(0, 1))))) : null),
         ...(week.days.at(-1)?.apps || []).slice(0, 3).map((a) => row(h("div", { class: "grow" }, a.name), h("div", { class: "value" }, minutes(a.minutes)))),
-        row(h("div", { class: "grow" }, "Give Extra Time Today"), h("select", {
-          onchange: attempt("Couldn't Give Extra Time", async (e) => {
-            const pick = e.target;
-            if (!pick.value) return;
-            try { await api("POST", `/v1/children/${id}/bonus`, { minutes: Number(pick.value) }); } finally { pick.value = ""; }
+        row(h("div", { class: "grow" }, "Give Extra Time Today"), picker([15, 30, 60, 120].map((m) => [m, minutes(m)]), null,
+          attempt("Couldn't Give Extra Time", async (m) => {
+            await api("POST", `/v1/children/${id}/bonus`, { minutes: m });
             childPage(id);
-          }),
-        }, h("option", { value: "" }, "Choose…"), [15, 30, 60, 120].map((m) => h("option", { value: m }, minutes(m))))),
+          }), { placeholder: "Choose…" })),
       ], hasIPhone ? `Screen time is counted on Android phones. For iPhones, see Apple's Screen Time on your own iPhone (Settings › Screen Time › ${c.name}).` : null),
       section("Phones", [
         ...(c.devices || []).map((dev) => row(
@@ -529,9 +629,9 @@ async function childPage(id) {
       d.requests.length ? section("Requests", requestRows(d.requests.map((r) => ({ ...r, childName: c.name })))) : null,
       section("Daily Limits", [
         row(icon("hourglass"), h("div", { class: "grow" }, "Daily Limits"), toggle(st.enabled, set((v) => { st.enabled = v; draw(); }))),
-        ...(st.enabled ? DAYS.map((day, i) => row(h("div", { class: "grow" }, day), h("select", { onchange: (e) => { st.dailyMinutes[i] = e.target.value === "" ? null : Number(e.target.value); save(); } },
-          h("option", { value: "", selected: st.dailyMinutes[i] == null }, "No limit"),
-          Array.from({ length: 40 }, (_, k) => (k + 1) * 15).map((m) => h("option", { value: m, selected: st.dailyMinutes[i] === m }, minutes(m)))))) : []),
+        ...(st.enabled ? DAYS.map((day, i) => row(h("div", { class: "grow" }, day),
+          picker([[null, "No limit"], ...Array.from({ length: 40 }, (_, k) => (k + 1) * 15).map((m) => [m, minutes(m)])], st.dailyMinutes[i] ?? null,
+            (m) => { st.dailyMinutes[i] = m; save(); }))) : []),
       ], "How long the phones can be used each day. Always-allowed apps don't count."),
       scheduleSection("Downtime", "moon", st.downtime, save, draw, "At bedtime, only always-allowed apps and calls work."),
       scheduleSection("School Time", "book-open", st.schoolTime, save, draw, "During lessons, only always-allowed apps work."),
@@ -574,7 +674,7 @@ async function childPage(id) {
 }
 
 function scheduleSection(title, symbol, s, save, draw, footer) {
-  const time = (key) => h("input", { type: "time", value: s[key], style: "border:0;background:none;color:inherit", onchange: (e) => { s[key] = e.target.value; save(); } });
+  const time = (key) => picker(times(s[key]), s[key], (t) => { s[key] = t; save(); });
   return section(title, [
     row(icon(symbol), h("div", { class: "grow" }, title), toggle(s.enabled, (v) => { s.enabled = v; save(); draw(); })),
     ...(s.enabled ? [
@@ -616,10 +716,11 @@ function appsPage(child, p, apps, save) {
   const draw = () => show(nav("", back), h("h1", { class: "large" }, "Apps"),
     apps.length ? section(null, apps.map((a) => row(
       h("div", { class: "grow" }, h("div", {}, a.name), h("div", { class: "sub" }, a.waitingForApproval ? `${child.name} is asking to use it` : a.todayMinutes ? `${minutes(a.todayMinutes)} today` : "Not used today")),
-      ruleOf(a.package) === "limit" ? h("select", { onchange: (e) => setRule(a.package, "limit", Number(e.target.value)) },
-        Array.from({ length: 60 }, (_, k) => (k + 1) * 5).map((m) => h("option", { value: m, selected: p.apps.limits[a.package] === m }, minutes(m)))) : null,
-      h("select", { onchange: (e) => setRule(a.package, e.target.value) },
-        [["normal", "Allowed"], ["limit", "Time limit"], ["blocked", "Blocked"], ["always", "Always allowed"]].map(([v, t]) => h("option", { value: v, selected: ruleOf(a.package) === v }, t))))),
+      ruleOf(a.package) === "limit" ? picker([...new Set([...Array.from({ length: 60 }, (_, k) => (k + 1) * 5), p.apps.limits[a.package]])].sort((x, y) => x - y)
+        .map((m) => [m, minutes(m)]), p.apps.limits[a.package],
+        (m) => setRule(a.package, "limit", m)) : null,
+      picker([["normal", "Allowed"], ["limit", "Time limit"], ["blocked", "Blocked"], ["always", "Always allowed"]], ruleOf(a.package),
+        (v) => setRule(a.package, v)))),
     "Always-allowed apps keep working during downtime and after the daily limit.")
       : section(null, [row(h("div", { class: "notice" }, "Apps appear here once an Android phone is linked. On iPhone, use Apple's Screen Time for app limits."))]));
   draw();
@@ -668,8 +769,7 @@ function settingsPage() {
       buttonRow("Join a Family", joinDialog, false, "users"),
     ]),
     section("Appearance", [row(icon("moon"), h("div", { class: "grow" }, "Theme"),
-      h("select", { "aria-label": "Theme", onchange: (e) => window.theme.set(e.target.value) },
-        [["light", "Light"], ["dark", "Dark"], ["system", "Automatic"]].map(([v, name]) => h("option", { value: v, selected: window.theme.get() === v }, name))))],
+      picker([["light", "Light"], ["dark", "Dark"], ["system", "Automatic"]], window.theme.get(), (t) => window.theme.set(t)))],
     "Automatic follows this device's light or dark setting."),
     section(null, [buttonRow("Sign Out", signOut), buttonRow("Delete Account", deleteDialog, true)]), err);
 }

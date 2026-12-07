@@ -159,19 +159,28 @@ struct SettingsRow: View {
 /// The big symbol and words at the top of a setup page, like Apple's own setup screens: the symbol in the
 /// label colour (two-tone), bouncing once as the page appears.
 struct PageHeader: View {
-    let symbol: String
+    /// An SF Symbol, or nil for ReThink's logo.
+    var symbol: String?
     let title: String
     let text: String
     @State private var bounce = false
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: symbol)
-                .font(.system(size: 54, weight: .regular))
-                .foregroundStyle(Color.ink)
-                .symbolRenderingMode(.hierarchical)
-                .symbolEffect(.bounce, value: bounce)
-                .padding(.bottom, 4)
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 54, weight: .regular))
+                    .foregroundStyle(Color.ink)
+                    .symbolRenderingMode(.hierarchical)
+                    .symbolEffect(.bounce, value: bounce)
+                    .padding(.bottom, 4)
+            } else {
+                LogoMark()
+                    .fill(Color.ink)
+                    .frame(width: 54, height: 56)
+                    .padding(.bottom, 6)
+                    .accessibilityHidden(true)
+            }
             Text(title)
                 .font(.largeTitle.bold())
                 .multilineTextAlignment(.center)
@@ -184,6 +193,35 @@ struct PageHeader: View {
         .padding(.horizontal, 8)
         .appearAnimation()
         .onAppear { bounce.toggle() }
+    }
+}
+
+/// ReThink's logo: a bold R with a slash through it, drawn on its own 70 × 72 box and scaled to fit. Filled
+/// with the label colour it sits on the page like the title under it (black, or white in dark mode).
+struct LogoMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width / 70, rect.height / 72)
+        let ox = rect.midX - 35 * s, oy = rect.midY - 36 * s
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
+        var p = Path()
+        p.move(to: pt(0, 0))
+        p.addLine(to: pt(40.5, 0))
+        p.addCurve(to: pt(62.49, 17.72), control1: pt(51.08, 0), control2: pt(60.24, 7.38))
+        p.addCurve(to: pt(49.84, 42.97), control1: pt(64.73, 28.06), control2: pt(59.47, 38.58))
+        p.addLine(to: pt(70, 72))
+        p.addLine(to: pt(50, 72))
+        p.addLine(to: pt(20.83, 30))
+        p.addLine(to: pt(40.5, 30))
+        p.addCurve(to: pt(48, 22.5), control1: pt(44.64, 30), control2: pt(48, 26.64))
+        p.addCurve(to: pt(40.5, 15), control1: pt(48, 18.36), control2: pt(44.64, 15))
+        p.addLine(to: pt(10.42, 15))
+        p.closeSubpath()
+        p.move(to: pt(0, 8.77))
+        p.addLine(to: pt(20, 37.57))
+        p.addLine(to: pt(20, 72))
+        p.addLine(to: pt(0, 72))
+        p.closeSubpath()
+        return p
     }
 }
 

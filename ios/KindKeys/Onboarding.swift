@@ -9,9 +9,8 @@ struct WelcomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 32) {
-                    PageHeader(symbol: "bubble.left.and.text.bubble.right",
-                               title: "Welcome to ReThink",
-                               text: "Kinder messages, and a family that's looking out for each other.")
+                    PageHeader(title: "Welcome to ReThink",
+                               text: "Keeping parents updated and kids safer online.")
                         .padding(.top, 40)
                     VStack(alignment: .leading, spacing: 22) {
                         FeatureRow(symbol: "keyboard", title: "A keyboard that cares",
@@ -146,6 +145,7 @@ struct AccountFormView: View {
     @State private var error: String?
     @State private var recoveryKey: String?
     @State private var pendingToken: String?
+    @State private var showRecover = false
     @FocusState private var focus: Field?
     enum Field { case name, email, password }
 
@@ -159,21 +159,19 @@ struct AccountFormView: View {
         email.contains("@") && password.count >= 8 && (mode == .signIn || !name.trimmingCharacters(in: .whitespaces).isEmpty)
     }
 
+    /// Laid out like the Android app's: a large title, the fields together in one card, a short note, and the
+    /// main button right under them, here in iOS's inset grouped style with a blue Liquid Glass button.
     var body: some View {
         Form {
-            if mode == .signUp {
-                Section {
+            Section {
+                if mode == .signUp {
                     TextField("Name", text: $name)
                         .textContentType(.name)
                         .focused($focus, equals: .name)
                         .submitLabel(.next)
                         .onSubmit { focus = .email }
                         .accessibilityIdentifier("account.name")
-                } footer: {
-                    Text("Your children will see this name when they link their phones.")
                 }
-            }
-            Section {
                 TextField("Email", text: $email)
                     .textContentType(.username)
                     .keyboardType(.emailAddress)
@@ -183,33 +181,44 @@ struct AccountFormView: View {
                     .submitLabel(.next)
                     .onSubmit { focus = .password }
                     .accessibilityIdentifier("account.email")
-                SecureField(mode == .signUp ? "Password (8 or more characters)" : "Password", text: $password)
+                SecureField("Password", text: $password)
                     .textContentType(passwordType)
                     .focused($focus, equals: .password)
                     .submitLabel(.go)
                     .onSubmit { if ready { Task { await submit() } } }
                     .accessibilityIdentifier("account.password")
             } footer: {
-                ErrorText(message: error)
+                VStack(alignment: .leading, spacing: 8) {
+                    ErrorText(message: error)
+                    if mode == .signUp {
+                        Text("Use 8 or more characters for your password. Your email is only used to sign in, and your children see your name when they link their phones.")
+                    }
+                }
             }
             Section {
                 Button {
                     Task { await submit() }
                 } label: {
-                    HStack {
-                        Spacer()
-                        if busy { ProgressView() } else { Text(mode == .signUp ? "Create Account" : "Sign In").bold() }
-                        Spacer()
-                    }
+                    WideLabel(mode == .signUp ? "Create Account" : "Sign In")
+                        .opacity(busy ? 0 : 1)
+                        .overlay { if busy { ProgressView().tint(.white) } }
                 }
+                .prominentButton()
                 .disabled(!ready || busy)
                 .accessibilityIdentifier("account.submit")
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
                 if mode == .signIn {
-                    NavigationLink("Forgot Password?") { RecoverView() }
+                    Button("Forgot Password?") { showRecover = true }
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
                 }
             }
         }
         .navigationTitle(mode == .signUp ? "Create Account" : "Sign In")
+        .navigationBarTitleDisplayMode(.large)
+        .animation(.smooth, value: error)
+        .navigationDestination(isPresented: $showRecover) { RecoverView() }
         .onAppear { focus = mode == .signUp ? .name : .email }
         .sheet(item: Binding(get: { recoveryKey.map { RecoveryKeyItem(key: $0) } }, set: { _ in })) { item in
             RecoveryKeyView(key: item.key) {

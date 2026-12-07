@@ -105,7 +105,7 @@ class MainActivity : IosActivity() {
             contentDescription = null
         }.also { it.layoutParams = LinearLayout.LayoutParams(dp(54), dp(56)) }, bottom = 10, width = dp(54), gravity = Gravity.CENTER_HORIZONTAL)
         p.text("ReThink", 34f, weight = 700, center = true, bottom = 4)
-        p.subtitle("Kinder messages, and a family that's looking out for each other.", center = true)
+        p.subtitle("Keeping parents updated and kids safer online.", center = true)
         feature(p, "exclamationmark.triangle", "Think Before Sending", "A gentle warning when a message might hurt someone.")
         feature(p, "hourglass", "Healthy Screen Time", "Daily limits, downtime and app limits your family agrees on.")
         feature(p, "person.2", "Parents Stay in the Loop", "Alerts, requests and location, all in one place.")
