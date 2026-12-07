@@ -90,6 +90,9 @@ final class SharedStore {
     var parentIsTold: Bool { policy?.keyboard.alerts ?? true }
     var parentIsToldWellbeing: Bool { policy?.keyboard.wellbeing ?? true }
 
+    /// Posted (as a Darwin notification) by the keyboard after it writes keyboardUsedAt.
+    static let keyboardOpenedNotice = "com.kindkeys.keyboard.opened"
+
     /// Written by the keyboard each time it opens with Full Access, so the app can show setup is done.
     var keyboardUsedAt: Date? {
         get { defaults.object(forKey: "keyboard_used_at") as? Date }

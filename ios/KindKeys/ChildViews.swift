@@ -281,14 +281,43 @@ struct QRScanner: UIViewControllerRepresentable {
 
 // MARK: - After linking: turning the keyboard on
 
+/// Whether the ReThink keyboard has opened with Full Access. The keyboard runs in another process: it
+/// posts a Darwin notification after writing the shared flag, and the app also looks again whenever a
+/// keyboard appears over it or it comes back to the front, so the tick shows as soon as ReThink opens.
+final class KeyboardStatus: ObservableObject {
+    static let shared = KeyboardStatus()
+    @Published private(set) var on = SharedStore.shared.keyboardUsedAt != nil
+
+    private init() {
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            DispatchQueue.main.async { KeyboardStatus.shared.refresh() }
+        }, SharedStore.keyboardOpenedNotice as CFString, nil, .deliverImmediately)
+        for name in [UIResponder.keyboardDidShowNotification, UIApplication.didBecomeActiveNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                KeyboardStatus.shared.refresh()
+            }
+        }
+    }
+
+    func refresh() {
+        guard !on else { return }
+        if SharedStore.shared.keyboardUsedAt != nil { withAnimation(.snappy) { on = true }; return }
+        // Another process's write can take a moment to reach this one.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            guard !self.on, SharedStore.shared.keyboardUsedAt != nil else { return }
+            withAnimation(.snappy) { self.on = true }
+        }
+    }
+}
+
 struct KeyboardSetupView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var keyboard = KeyboardStatus.shared
     var finish: (() -> Void)?
     @State private var practice = ""
 
     var body: some View {
-        let store = SharedStore.shared
-        let added = store.keyboardUsedAt != nil
+        let added = keyboard.on
         List {
             Section {
                 PageHeader(symbol: "keyboard.badge.ellipsis", title: "Turn On ReThink Keyboard",
@@ -342,6 +371,7 @@ struct KeyboardSetupView: View {
 
 struct ChildHomeView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var keyboard = KeyboardStatus.shared
     @State private var confirmUnlink = false
     @State private var asking: AskKind?
     @State private var practice = ""
@@ -363,7 +393,7 @@ struct ChildHomeView: View {
                     .padding(.vertical, 4)
                 }
                 Section("ReThink Keyboard") {
-                    statusRow("Keyboard turned on", ok: store.keyboardUsedAt != nil)
+                    statusRow("Keyboard turned on", ok: keyboard.on)
                     NavigationLink { KeyboardSetupView() } label: { Text("Keyboard Setup") }
                     TextField("Type here with ReThink", text: $practice, axis: .vertical)
                         .accessibilityIdentifier("child.practice")

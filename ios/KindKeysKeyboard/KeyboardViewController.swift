@@ -362,6 +362,9 @@ final class KeyboardViewController: UIInputViewController {
     private func keyboardOpened() {
         guard hasFullAccess else { return }
         store.keyboardUsedAt = Date()
+        // Tells the ReThink app, if it is open, that the keyboard is on.
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName(SharedStore.keyboardOpenedNotice as CFString), nil, nil, true)
         let store = self.store
         // Tells the parent the keyboard is on (at most every 30 minutes) and picks up their latest choices.
         if store.isLinkedChild, let token = store.deviceToken,
