@@ -389,6 +389,7 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Typing
 
     private func insertCharacter(_ c: String) {
+        undoAutocorrect = nil
         var text = c
         if mode == .letters && shift != .off && c.count == 1 && c != "ß" { text = c.uppercased() }
         let punctuation = [".", ",", "?", "!", ";", ":"].contains(c)
@@ -407,6 +408,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func insertSpace() {
+        undoAutocorrect = nil
         let before = proxy.documentContextBeforeInput ?? ""
         let now = CACurrentMediaTime()
         let previous = before.dropLast().last
@@ -426,6 +428,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func returnTapped() {
+        undoAutocorrect = nil
         let type = proxy.returnKeyType ?? .default
         if type == .send && verdict.showWarning && !confirmingSend {
             confirmingSend = true
@@ -450,6 +453,17 @@ final class KeyboardViewController: UIInputViewController {
 
     private func deleteBackward(wholeWord: Bool) {
         ownEditUntil = CACurrentMediaTime() + 1.0
+        if !wholeWord, let undo = undoAutocorrect, (proxy.documentContextBeforeInput ?? "").hasSuffix(undo.inserted) {
+            // Straight after an autocorrection: put back what was typed, and don't change it again.
+            undoAutocorrect = nil
+            for _ in 0..<undo.inserted.count { proxy.deleteBackward() }
+            proxy.insertText(undo.typed)
+            assist.learn(undo.typed)
+            autoSpace = false
+            afterEdit()
+            return
+        }
+        undoAutocorrect = nil
         if wholeWord {
             var chars = Array(proxy.documentContextBeforeInput ?? "")
             var count = 0
@@ -496,13 +510,17 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func applyAutocorrection() {
-        guard autocorrectEnabled, suggestionsFit else { return }
+        guard autocorrectEnabled, !showsSuggestionBar || suggestionsFit else { return }
         let before = proxy.documentContextBeforeInput ?? ""
         let result = assist.suggest(before: before, autocorrect: true)
         guard let word = result.word, let fix = result.autocorrection, fix != word else { return }
         for _ in 0..<word.count { proxy.deleteBackward() }
         proxy.insertText(fix)
+        undoAutocorrect = (typed: word, inserted: fix + " ")
     }
+
+    /// The word autocorrect just changed (and the space after it), so delete straight after puts it back.
+    private var undoAutocorrect: (typed: String, inserted: String)?
 
     // MARK: - Keys
 
@@ -669,16 +687,21 @@ final class KeyboardViewController: UIInputViewController {
         return .init(kind: verdict.level == .wellbeing ? .wellbeing : .warn, parentWillKnow: tell)
     }
 
+    /// No suggestion bar: ReThink is always Apple's keyboard without suggestions (the one Safari's address
+    /// bar gets). iOS gives a third-party keyboard at most 226pt, which is exactly that keyboard's height
+    /// (top edge about 24pt above the first row), so suggestion words could only sit lower than Apple's.
+    /// Misspelt words are still fixed on space, and delete straight after puts back what was typed.
+    private let showsSuggestionBar = false
+
     /// Height of the strip above the keys (or above the emoji grid).
     private var topHeight: CGFloat {
         if banner != nil { return topBar.bannerHeight(width: metrics.width) }
-        if showingEmoji || !suggestionsFit { return 0 }
+        if showingEmoji || !showsSuggestionBar || !suggestionsFit { return 0 }
         return metrics.topBarHeight
     }
 
-    /// Whether iOS left room above the keys for the suggestion bar. On iOS 26/27 it may keep a third-party
-    /// keyboard at 216pt, just enough for Apple-size keys: then there is no bar (rather than squashed
-    /// words), and no autocorrection either, since there's nowhere to show what would be changed.
+    /// Whether iOS left room above the keys for the suggestion bar (only used if showsSuggestionBar is on).
+    /// On iOS 26/27 it may keep a third-party keyboard at 216pt, just enough for Apple-size keys.
     /// (Drawing the bar above the view was tried: iOS shows nothing there in Messages and most apps.)
     private var suggestionsFit: Bool {
         view.bounds.height == 0 || barRoom >= metrics.minTopBarHeight
@@ -700,7 +723,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refresh() {
-        let showSuggestions = !showingEmoji && banner == nil && suggestionsFit
+        let showSuggestions = showsSuggestionBar && !showingEmoji && banner == nil && suggestionsFit
         suggestions = showSuggestions
             ? assist.suggest(before: proxy.documentContextBeforeInput ?? "", autocorrect: autocorrectEnabled)
             : .empty

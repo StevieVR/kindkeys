@@ -15,7 +15,7 @@ final class TopBarView: UIView {
             }
         }
 
-        /// An outline SF Symbol, like the system's own warnings (not a coloured emoji), in the text colour.
+        /// An outline SF Symbol, like the system's own warnings (not a coloured emoji), red like the Delete button.
         var symbol: String { kind == .wellbeing ? "heart" : "exclamationmark.triangle" }
 
         var message: String {
@@ -141,7 +141,7 @@ final class TopBarView: UIView {
         if let banner {
             card.overrideUserInterfaceStyle = theme.dark ? .dark : .light
             iconView.image = UIImage(systemName: banner.symbol)
-            iconView.tintColor = theme.textColor
+            iconView.tintColor = .systemRed
             titleLabel.text = banner.title
             titleLabel.textColor = theme.textColor
             messageLabel.text = banner.message
