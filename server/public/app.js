@@ -26,23 +26,30 @@ function h(tag, attrs = {}, ...kids) {
 // the next show().
 let move = null;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+// Safari on iPhone only shows :active (a button sinking as you press it) on pages that listen for touches.
+document.addEventListener("touchstart", () => {}, { passive: true });
 const IOS_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 
 function show(...kids) {
-  const parts = kids.flat().filter((k) => k !== null && k !== undefined && k !== false);
+  let parts = kids.flat().filter((k) => k !== null && k !== undefined && k !== false);
+  // The tab bar isn't drawn again with the page: it's the same bar each time, kept outside it, so the tab you
+  // tap stays where it is while its pill slides over.
+  const withTabs = !!bar && parts.includes(bar.nav);
+  if (withTabs) parts = parts.filter((p) => p !== bar.nav);
   $app.replaceChildren(...parts);
   const m = move;
   move = null;
-  if (!m || reduceMotion.matches || !$app.animate) return;
+  const animate = m && !reduceMotion.matches && !!$app.animate;
+  if (bar) {
+    const appears = withTabs && bar.nav.hidden;
+    bar.nav.hidden = !withTabs;
+    if (appears && animate && m !== "tab") bar.nav.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" });
+  }
+  if (!animate) return;
   const from = m === "push" ? "translateX(48px)" : m === "pop" ? "translateX(-48px)" : "translateY(10px)";
   const timing = m === "tab" ? { duration: 280, easing: "cubic-bezier(.2, .8, .2, 1)" } : { duration: m === "fade" ? 360 : 420, easing: IOS_EASE };
-  // Each part moves by itself rather than the whole page: moving the page would carry the floating tab bar
-  // off the bottom of the screen with it. The tab bar stays put (on another tab its pill slides instead).
-  for (const el of parts) {
-    if (!(el instanceof Element)) continue;
-    if (el.classList.contains("tabs")) { if (m !== "tab") el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" }); }
-    else el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], timing);
-  }
+  // Each part moves by itself rather than the whole page, as it always has.
+  for (const el of parts) if (el instanceof Element) el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], timing);
 }
 
 /** A placeholder while a page loads: shown without using up the page's arrival animation. */
@@ -163,14 +170,35 @@ const buttonRow = (label, onclick, destructive, iconName) => h("div", { class: "
  */
 const toggle = (checked, onchange) => h("input", { type: "checkbox", role: "switch", class: "switch", checked, onchange: (e) => {
   const was = e.target, label = was.closest(".row")?.textContent;
+  const before = new Set([...(was.closest(".list")?.children || [])].map((r) => r.textContent));
   onchange(was.checked);
   if (was.isConnected || label == null || reduceMotion.matches) return;
   const now = [...document.querySelectorAll("input.switch")].find((x) => x.checked === was.checked && x.closest(".row")?.textContent === label);
   if (!now) return;
-  now.checked = !was.checked;
-  getComputedStyle(now, "::after").transform; // drawn the old way first, so the change below slides
-  now.checked = was.checked;
+  slideSwitch(now, was.checked);
+  // Rows the switch brought in (the times for Downtime, say) fade in under it rather than appearing at once.
+  let k = 0;
+  for (const r of now.closest(".list")?.children || []) if (!before.has(r.textContent)) {
+    r.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], { duration: 260, delay: 25 * k++, easing: "ease-out", fill: "backwards" });
+  }
 } });
+
+/**
+ * Slides a switch that's just been drawn already flipped from the other side, as if it were the one tapped.
+ * Animated here rather than left to the CSS transition: a switch drawn a moment ago has no "before" for a
+ * transition to start from, and Safari then shows it flipped at once.
+ */
+function slideSwitch(sw, on) {
+  const css = getComputedStyle(document.documentElement), v = (name) => css.getPropertyValue(name).trim();
+  const track = [v("--switch-off"), v("--switch-on")], thumb = ["#fff", v("--thumb-on")], x = ["translateX(0px)", "translateX(18px)"];
+  const [a, b] = on ? [0, 1] : [1, 0];
+  const ease = "cubic-bezier(.2, .8, .2, 1)";
+  let knob = null;
+  try { knob = sw.animate([{ transform: x[a], backgroundColor: thumb[a] }, { transform: x[b], backgroundColor: thumb[b] }], { duration: 280, easing: ease, pseudoElement: "::after" }); } catch { /* no pseudoElement */ }
+  if (knob && knob.effect?.pseudoElement !== "::after") { knob.cancel(); knob = null; } // would have moved the whole switch
+  if (!knob) return;
+  sw.animate([{ backgroundColor: track[a] }, { backgroundColor: track[b] }], { duration: 200, easing: "ease" });
+}
 let uid = 0;
 const newId = () => `id${++uid}`;
 
@@ -534,29 +562,52 @@ function render() {
   show(page, tabBar());
 }
 
-/** The tab the last tab bar showed, so the next one can slide its selection over from there. */
-let tabWas = null;
+/** The tab bar, made once and kept (see show()). `at` is the tab its pill sits behind. */
+let bar = null;
+const TABS = ["family", "alerts", "settings"];
+/** Where each tab was scrolled to, so going back to a tab finds it as you left it, as on iPhone. */
+const scrolls = {};
 
 function tabBar() {
-  const ids = ["family", "alerts", "settings"];
-  const tab = (id, name, label) => h("button", { class: state.tab === id ? "on" : "", "aria-current": state.tab === id ? "page" : null,
-    onclick: () => { if (state.tab !== id) { state.tab = id; move = "tab"; render(); window.scrollTo(0, 0); } } }, glyph(name, 22, state.tab === id ? 2.3 : 1.9), label);
-  const buttons = [tab("family", "users", "Family"), tab("alerts", "bell", "Alerts"), tab("settings", "settings", "Settings")];
-  const lens = h("span", { class: "lens", "aria-hidden": "true" });
-  const now = ids.indexOf(state.tab), from = tabWas;
-  tabWas = now;
-  requestAnimationFrame(() => slideLens(lens, buttons[from], buttons[now]));
-  return h("nav", { class: "tabs" }, lens, ...buttons);
+  if (!bar) {
+    const tab = (id, name, label) => h("button", { type: "button", onclick: () => goTab(id) }, glyph(name, 22, 1.9), label);
+    const lens = h("span", { class: "lens", "aria-hidden": "true" });
+    const buttons = [tab("family", "users", "Family"), tab("alerts", "bell", "Alerts"), tab("settings", "settings", "Settings")];
+    bar = { nav: h("nav", { class: "tabs", hidden: true }, lens, ...buttons), lens, buttons, at: -1 };
+    document.body.append(bar.nav);
+  }
+  const now = TABS.indexOf(state.tab), from = bar.at;
+  bar.at = now;
+  bar.buttons.forEach((b, i) => {
+    b.classList.toggle("on", i === now);
+    if (i === now) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    b.firstChild.setAttribute("stroke-width", i === now ? 2.3 : 1.9);
+  });
+  requestAnimationFrame(() => slideLens(bar.lens, bar.buttons[from], bar.buttons[now]));
+  return bar.nav;
+}
+
+function goTab(id) {
+  if (state.tab === id) return;
+  scrolls[state.tab] = window.scrollY;
+  state.tab = id;
+  move = "tab";
+  render();
+  window.scrollTo(0, scrolls[id] || 0);
 }
 
 /** Puts the pill behind the chosen tab's icon; coming from another tab, it slides over on a gentle spring. */
 function slideLens(lens, from, to) {
+  if (lens.offsetParent === null) return; // the bar is hidden: placed when it's shown again
   const PILL = 60;
   const at = (b) => b.offsetLeft + (b.offsetWidth - PILL) / 2;
   const x1 = at(to);
+  // From where it is now, even halfway through sliding to another tab.
+  const now = /matrix\(([^)]+)\)/.exec(getComputedStyle(lens).transform);
+  const x0 = !from || from === to ? x1 : now ? parseFloat(now[1].split(",")[4]) : at(from);
+  for (const a of lens.getAnimations?.() || []) a.cancel();
   Object.assign(lens.style, { width: PILL + "px", transform: `translateX(${x1}px)` });
-  if (!from || from === to || reduceMotion.matches || !lens.animate) return;
-  const x0 = at(from);
+  if (Math.abs(x1 - x0) < 1 || reduceMotion.matches || !lens.animate) return;
   const w0 = (2 * Math.PI) / 0.45, z = 0.82, wd = w0 * Math.sqrt(1 - z * z), ms = 600, frames = [];
   for (let i = 0; i <= 36; i++) {
     const t = (i / 36) * (ms / 1000);
@@ -567,8 +618,11 @@ function slideLens(lens, from, to) {
   lens.animate(frames, { duration: ms, easing: "linear" });
 }
 
-function open(view) { move = move || "push"; state.view = view; view(); window.scrollTo(0, 0); }
-function close() { move = move || "pop"; state.view = null; refresh(); render(); }
+function open(view) {
+  if (!state.view) scrolls[state.tab] = window.scrollY;
+  move = move || "push"; state.view = view; view(); window.scrollTo(0, 0);
+}
+function close() { move = move || "pop"; state.view = null; refresh(); render(); window.scrollTo(0, scrolls[state.tab] || 0); }
 
 function requestText(r) {
   if (r.kind === "time") return `For ${minutes(r.detail.minutes || 15)} more${r.detail.name ? " on " + r.detail.name : ""}`;
