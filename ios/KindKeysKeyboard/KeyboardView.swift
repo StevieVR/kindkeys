@@ -19,6 +19,8 @@ final class KeyboardView: UIView {
         var returnSymbol: String?
         var returnPrimary: Bool
         var returnEnabled: Bool
+        /// Shorter keys, when iOS gives too little height for the suggestion bar (see KeyboardMetrics).
+        var compact = false
     }
 
     var onCharacter: ((String) -> Void)?
@@ -77,9 +79,10 @@ final class KeyboardView: UIView {
     func apply(_ c: Config) {
         let relayout = config == nil || config!.width != c.width || config!.mode != c.mode
             || config!.bottom != c.bottom || config!.showGlobe != c.showGlobe || config!.dark != c.dark
+            || config!.compact != c.compact
         config = c
         theme = KeyboardTheme(dark: c.dark)
-        metrics = KeyboardMetrics(width: c.width)
+        metrics = KeyboardMetrics(width: c.width, compact: c.compact)
         if relayout { rebuild() }
         keyViews.forEach { style($0) }
     }

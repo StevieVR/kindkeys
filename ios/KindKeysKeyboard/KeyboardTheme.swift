@@ -91,14 +91,20 @@ struct KeyboardMetrics {
     let width: CGFloat
     let landscape: Bool
     let modern: Bool
+    /// iOS 26+: iOS gave the keyboard too little height for Apple's rows and a suggestion bar. It gives
+    /// 226pt some times and 216pt others (always 216 in Messages), whatever the keyboard asks for. At 216
+    /// each key is 2.5pt shorter (40.5pt) with Apple's 11pt gaps kept, which frees the 10pt the bar needs,
+    /// so suggestions and autocorrection still work.
+    let compact: Bool
 
-    init(width: CGFloat) {
+    init(width: CGFloat, compact: Bool = false) {
         self.width = width
         self.landscape = width > 500
         self.modern = isModernKeyboard && width <= 500
+        self.compact = compact && modern
     }
 
-    var rowHeight: CGFloat { landscape ? 40 : 54 }
+    var rowHeight: CGFloat { landscape ? 40 : (compact ? 51.5 : 54) }
     var verticalGap: CGFloat { landscape ? 6 : (modern ? 11 : 12) }
     var keyHeight: CGFloat { rowHeight - verticalGap }
     /// Top of the first row of keys inside the keys area.

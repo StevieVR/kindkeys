@@ -31,6 +31,7 @@ final class KeyboardViewController: UIInputViewController {
     /// The text box lastText came from. Moving to another, empty box is not sending the message.
     private var lastDocument: UUID?
     private var laidOutWithSuggestions: Bool?
+    private var laidOutCompact = false
     private var verdict = Verdict.ok
     private var dismissedLevel: Level?
     private var confirmingSend = false
@@ -657,6 +658,15 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Drawing
 
     private var metrics: KeyboardMetrics {
+        let full = fullMetrics
+        // Not room for Apple's rows and the bar (216pt rather than 226pt on iOS 26+): shorter keys.
+        let short = view.bounds.height > 0
+            && view.bounds.height - full.keysHeight + full.firstRowTop - 2 < full.minTopBarHeight
+        return short ? KeyboardMetrics(width: full.width, compact: true) : full
+    }
+
+    /// Apple's sizes, whatever height iOS gave.
+    private var fullMetrics: KeyboardMetrics {
         KeyboardMetrics(width: view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width)
     }
 
@@ -676,9 +686,10 @@ final class KeyboardViewController: UIInputViewController {
         return metrics.topBarHeight
     }
 
-    /// Whether iOS left room above the keys for the suggestion bar. On iOS 26/27 it may keep a third-party
-    /// keyboard at 216pt, just enough for Apple-size keys: then there is no bar (rather than squashed
-    /// words), and no autocorrection either, since there's nowhere to show what would be changed.
+    /// Whether there's room above the keys for the suggestion bar. On iOS 26/27, iOS gives a third-party
+    /// keyboard 226pt or 216pt; at 216 the keys get shorter to make room (see KeyboardMetrics.compact).
+    /// With less still, there is no bar (rather than squashed words), and no autocorrection either, since
+    /// there's nowhere to show what would be changed.
     /// (Drawing the bar above the view was tried: iOS shows nothing there in Messages and most apps.)
     private var suggestionsFit: Bool {
         view.bounds.height == 0 || barRoom >= metrics.minTopBarHeight
@@ -694,7 +705,7 @@ final class KeyboardViewController: UIInputViewController {
     /// Working it out from the height iOS gave (as topHeight does) made a keyboard given 216pt once ask
     /// for only 213 from then on, so iOS was never asked for the bar again.
     private var totalHeight: CGFloat {
-        let m = metrics
+        let m = fullMetrics
         let top = banner != nil ? topBar.bannerHeight(width: m.width) : (showingEmoji ? 0 : m.topBarHeight)
         return top + (showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight)
     }
@@ -717,7 +728,7 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.apply(.init(width: metrics.width, mode: mode, shift: shift,
                                  bottom: BottomRow(proxy.keyboardType ?? .default), showGlobe: needsInputModeSwitchKey,
                                  dark: isDark, returnTitle: r.title, returnSymbol: r.symbol, returnPrimary: r.primary,
-                                 returnEnabled: enabled))
+                                 returnEnabled: enabled, compact: metrics.compact))
     }
 
     private func layoutViews() {
@@ -728,6 +739,11 @@ final class KeyboardViewController: UIInputViewController {
             DispatchQueue.main.async { [weak self] in self?.refresh() }
         }
         laidOutWithSuggestions = fit
+        // iOS settled on a height that needs shorter keys (or no longer does): lay the keys out again.
+        if m.compact != laidOutCompact {
+            laidOutCompact = m.compact
+            refreshKeys()
+        }
         let top = topHeight
         root.frame = view.bounds
         // The keys always sit at the bottom, right above iOS's globe bar, whatever height iOS gives us.
