@@ -234,11 +234,13 @@ run_tests() {
       -destination "id=$UDID" -derivedDataPath build -only-testing:"$only" \
       -resultBundlePath "$RESULTS/$name$([ $try = 1 ] || echo "-$try").xcresult" > "$OUT/$name.log" 2>&1
     status=$?
-    # The simulator's installer sometimes fails on its own ("Failed to create promise"): once more.
-    if [ $status -eq 0 ] || [ $try = 2 ] || ! grep -qi "failed to install the application" "$OUT/$name.log"; then
+    # The simulator sometimes fails to install the tests ("Failed to create promise") or to start ReThink
+    # ("does not have a process ID") on its own: once more.
+    if [ $status -eq 0 ] || [ $try = 2 ] \
+      || ! grep -qiE "failed to install the application|does not have a process ID" "$OUT/$name.log"; then
       break
     fi
-    note "$name: the simulator couldn't install the tests; trying again"
+    note "$name: the simulator couldn't install or start the app; trying again"
     sleep 10
   done
   if [ $status -eq 0 ]; then

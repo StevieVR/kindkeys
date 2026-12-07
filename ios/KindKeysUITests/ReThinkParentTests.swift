@@ -107,8 +107,13 @@ final class ReThinkParentTests: XCTestCase {
     /// where it is on screen instead.
     private func press(_ e: XCUIElement) {
         if !app.frame.contains(e.frame) { app.swipeUp() }
-        if e.isHittable {
-            e.tap()
+        if e.isHittable { return e.tap() }
+        // The List row around it is where iOS 27 really draws it (the element's own frame can be off).
+        let id = e.identifier
+        let cell = app.cells.containing(NSPredicate(format: "identifier == %@", id)).firstMatch
+        print("Tapping \(id) by position: its frame \(e.frame), its row \(cell.exists ? "\(cell.frame)" : "none")")
+        if !id.isEmpty, cell.exists, app.frame.contains(cell.frame) {
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: cell.frame.midX, dy: cell.frame.midY)).tap()
         } else {
             e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
@@ -126,7 +131,7 @@ final class ReThinkParentTests: XCTestCase {
 
     private func type(_ id: String, _ text: String) {
         let field = app.textFields[id]
-        XCTAssertTrue(field.waitForExistence(timeout: 15), "Couldn't find the \(id) field")
+        expect(field, "the \(id) field")
         // A box in a sheet that is still sliding up can miss the tap: tap again until it has the cursor.
         for _ in 0..<4 {
             press(field)
