@@ -227,22 +227,27 @@ final class TopBarView: UIView {
         super.layoutSubviews()
         let w = bounds.width
         let slotWidth = w / 3
+        // iOS 26+: the words sit at a fixed height above the keys, as on Apple's keyboard, wherever the
+        // bar's top ends up; before, they're in the middle of the bar.
+        let centreY = isModernKeyboard ? max(bounds.height / 2, bounds.height - 15.6) : bounds.height / 2
+        let band = 2 * min(centreY, bounds.height - centreY)
         for i in 0..<3 {
-            let f = CGRect(x: CGFloat(i) * slotWidth, y: 0, width: slotWidth, height: bounds.height)
+            let f = CGRect(x: CGFloat(i) * slotWidth, y: centreY - band / 2, width: slotWidth, height: band)
             slotButtons[i].frame = f.insetBy(dx: 4, dy: 0)
             if isModernKeyboard {
-                // iOS 26+: a capsule filling the whole slot (measured 133pt of a 134pt slot).
-                slotBackgrounds[i].frame = f.insetBy(dx: 1, dy: 1)
-                slotBackgrounds[i].layer.cornerRadius = slotBackgrounds[i].frame.height / 2
+                // iOS 26+: a capsule filling the whole slot (measured 133pt of a 134pt slot), 24pt tall.
+                let pill = min(24, band)
+                slotBackgrounds[i].frame = CGRect(x: f.minX + 1, y: centreY - pill / 2, width: f.width - 2, height: pill)
+                slotBackgrounds[i].layer.cornerRadius = pill / 2
             } else {
                 slotBackgrounds[i].frame = f.insetBy(dx: 4, dy: 6)
             }
         }
         for (i, divider) in dividers.enumerated() {
             // iOS 26+: a 1pt line, 24pt tall, centred on the words.
-            let h = isModernKeyboard ? min(24, bounds.height) : min(24, bounds.height - 16)
+            let h = isModernKeyboard ? min(24, band) : min(24, bounds.height - 16)
             let w: CGFloat = isModernKeyboard ? 1 : 0.5
-            divider.frame = CGRect(x: slotWidth * CGFloat(i + 1) - w / 2, y: (bounds.height - h) / 2, width: w, height: h)
+            divider.frame = CGRect(x: slotWidth * CGFloat(i + 1) - w / 2, y: centreY - h / 2, width: w, height: h)
         }
 
         card.frame = CGRect(x: 8, y: 6, width: w - 16, height: bounds.height - 10)

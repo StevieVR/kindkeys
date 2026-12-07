@@ -62,8 +62,9 @@ final class CalloutView: UIView {
         b.origin.x = min(max(b.minX, container.minX + 1), container.maxX - 1 - w)
         if b.minY < topLimit {
             let room = k.minY - 3.3 - topLimit
-            if room >= 52 {
-                // A little short of room (second row): a slightly shorter bubble, still above the key.
+            if room >= 40 {
+                // A little short of room (the top row under the full bar, or the second row without it):
+                // a shorter bubble, still above the key.
                 h = room
                 b = CGRect(x: b.minX, y: topLimit, width: w, height: h)
             } else {

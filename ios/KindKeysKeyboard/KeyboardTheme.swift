@@ -110,8 +110,12 @@ struct KeyboardMetrics {
     var letterWidth: CGFloat { pitch - gap }
     var systemWidth: CGFloat { modern ? pitch + gap : (letterWidth * 1.29).rounded() }
     var returnWidth: CGFloat { modern ? 2.5 * pitch - gap : (letterWidth * 2.65).rounded() }
-    /// The suggestion bar. On iOS 26+ iOS adds its own strip above the keyboard, so ours is short.
-    var topBarHeight: CGFloat { landscape ? 36 : (modern ? 26 : 45) }
+    /// The suggestion bar. iOS 26+: as tall as makes the keyboard's top line up with Apple's (545pt on an
+    /// 874pt screen, with the view ending at 799: 254pt in all, 213 of them keys).
+    var topBarHeight: CGFloat { landscape ? 36 : (modern ? 41 : 45) }
+    /// iOS 26+: the words' middle sits this far above the bottom of the bar (Apple's are at 570.7pt on an
+    /// 874pt screen, measured on the iOS 27.2 simulator).
+    var suggestionCentreFromBottom: CGFloat { 15.6 }
     /// The keys area: on iOS 26+ the last row ends at the bottom, right above iOS's globe and mic bar.
     var keysHeight: CGFloat { modern ? firstRowTop + 3 * rowHeight + keyHeight : rowHeight * 4 }
     /// iOS 26+: Apple's rows sit 4pt lower than ours can (its space bar ends at 803 on an 874pt screen,

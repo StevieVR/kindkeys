@@ -214,15 +214,43 @@ final class ReThinkFlowTests: XCTestCase {
             .matching(NSCompoundPredicate(andPredicateWithSubpredicates: [kind, label])).firstMatch
     }
 
-    /// Taps a Settings row, scrolling down to it if needed.
+    /// Taps a Settings row, scrolling down to it if needed. Skips the page's own title: on iOS 27.2,
+    /// General › Keyboard is titled "Keyboards", the same as the row that leads to the keyboard list.
     private func tapRow(_ title: String, in host: XCUIApplication, prefix: Bool = false) {
-        var element = row(title, in: host, prefix: prefix)
-        for _ in 0..<6 {
-            if element.waitForExistence(timeout: 4) && element.isHittable { break }
+        for attempt in 0..<7 {
+            _ = row(title, in: host, prefix: prefix).waitForExistence(timeout: attempt == 0 ? 6 : 3)
+            if let frame = rowFrame(title, in: host, prefix: prefix) {
+                host.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+                return
+            }
             host.swipeUp()
-            element = row(title, in: host, prefix: prefix)
         }
-        find(element, in: host, "the \(title) row", timeout: 3).tap()
+        find(row(title, in: host, prefix: prefix), in: host, "the \(title) row", timeout: 3).tap()
+    }
+
+    /// Where the row is on screen, read in one go: the first match outside the navigation bar that is
+    /// fully between the bar and the bottom of the screen.
+    private func rowFrame(_ title: String, in host: XCUIApplication, prefix: Bool) -> CGRect? {
+        guard let snap = try? host.snapshot() else { return nil }
+        let screen = snap.frame
+        var barBottom: CGFloat = 0
+        var found: CGRect?
+        func matches(_ label: String) -> Bool {
+            prefix ? label.hasPrefix(title) : (label == title || label.hasPrefix(title + ","))
+        }
+        func walk(_ s: XCUIElementSnapshot, inBar: Bool) {
+            let bar = inBar || s.elementType == .navigationBar
+            if s.elementType == .navigationBar { barBottom = max(barBottom, s.frame.maxY) }
+            if found == nil, !bar, [.cell, .button, .staticText].contains(s.elementType), matches(s.label),
+               s.frame.height > 0, s.frame.maxY <= screen.maxY - 20 {
+                found = s.frame
+            }
+            s.children.forEach { walk($0, inBar: bar) }
+        }
+        walk(snap, inBar: false)
+        guard let f = found, f.minY >= barBottom else { return nil }
+        return f
     }
 
     private func turnOn(_ toggle: XCUIElement) {

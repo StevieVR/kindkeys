@@ -114,7 +114,12 @@ final class ReThinkParentTests: XCTestCase {
     private func type(_ id: String, _ text: String) {
         let field = app.textFields[id]
         XCTAssertTrue(field.waitForExistence(timeout: 15), "Couldn't find the \(id) field")
-        field.tap()
+        // A box in a sheet that is still sliding up can miss the tap: tap again until it has the cursor.
+        for _ in 0..<4 {
+            field.tap()
+            if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { break }
+            sleep(1)
+        }
         field.typeText(text)
     }
 
