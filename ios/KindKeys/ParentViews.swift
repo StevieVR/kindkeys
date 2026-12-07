@@ -394,9 +394,15 @@ struct ChildDetailView: View {
                 }
                 if !week.isEmpty {
                     Chart(week) { day in
-                        BarMark(x: .value("Day", shortDay(day.day)), y: .value("Minutes", day.minutes))
+                        BarMark(x: .value("Day", date(of: day.day), unit: .day), y: .value("Minutes", day.minutes))
                             .foregroundStyle(day.day == d.today.day ? Color.ink : Color.ink.opacity(0.3))
                             .cornerRadius(4)
+                    }
+                    // One letter under each day, as in Apple's Screen Time.
+                    .chartXAxis {
+                        AxisMarks(values: .stride(by: .day)) { _ in
+                            AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
+                        }
                     }
                     .chartYAxis { AxisMarks(position: .trailing) }
                     .frame(height: 130)
@@ -554,12 +560,13 @@ struct ChildDetailView: View {
         await model.refreshFamily()
     }
 
-    private func shortDay(_ day: String) -> String {
+    /// The server's "yyyy-MM-dd" day as midnight on that day here.
+    private func date(of day: String) -> Date {
         let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
-        guard let d = f.date(from: day) else { return day }
-        f.dateFormat = "EEEEE"
-        return f.string(from: d) + String(day.suffix(2)) // unique per day, e.g. "M05"
+        return f.date(from: day) ?? Date()
     }
 }
 
