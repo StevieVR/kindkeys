@@ -21,18 +21,23 @@ To try it from a phone on the same Wi-Fi, start it with `--host 0.0.0.0`: it pri
 npm test                           # the API tests
 ```
 
-## Put it on Cloudflare (one time)
+## On Cloudflare
 
-1. Make a free Cloudflare account yourself at dash.cloudflare.com. Don't add a payment method:
-   everything here fits the free plan.
-2. In `server/`, sign in: `npx wrangler login` (it opens Cloudflare in your browser).
-3. `npm run db:create`, then copy the `database_id` it prints into `wrangler.toml`.
-4. `npm run db:migrate` makes the tables.
-5. `npm run deploy`. It prints the address, like `https://rethink.<your-name>.workers.dev`.
-6. Put that address in the apps: `RTServerURL` in `ios/project.yml` (or type it under
-   **Server Settings** on the app's first screen).
+ReThink runs at **https://rethink-family.pages.dev** (free plan, no payment method):
 
-To update later, run `npm run deploy` again. New files in `migrations/` need `npm run db:migrate` first.
+- **Cloudflare Pages** (`pages/wrangler.toml`, project `rethink-family`) serves the parent website and
+  runs the API through Pages Functions (`pages/functions/`), with the same `src/app.ts`.
+- **A Worker** (`wrangler.toml`, `rethink`) only runs the daily clean-up of old data. It has no public
+  address, because a workers.dev address carries the account's own name.
+- **D1** (`rethink`) is the database both use.
+
+The apps have the address built in (`default_server` in Android's `strings.xml`, `RTServerURL` in
+`ios/project.yml`); **Server Settings** on the first screen can still change it.
+
+Setting it up again from nothing, in `server/`: `npx wrangler login`, `npm run db:create` (put the
+`database_id` it prints in both `wrangler.toml` files), `npm run db:migrate`, then `npm run deploy`.
+
+To update, run `npm run deploy` (the Worker, then the website and API). New files in `migrations/` need `npm run db:migrate` first.
 
 ## How it keeps families' data safe
 

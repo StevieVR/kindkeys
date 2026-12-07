@@ -140,7 +140,7 @@ class MainActivity : IosActivity() {
         val p = Page(this, "Server", back = back, action = "Save" to save)
         p.subtitle("ReThink uses your family's own server. Every phone and the website must use the same one.")
         p.section("Address", "For a server on your computer, use the address it prints, like http://192.168.1.20:8787.") {
-            field = field("https://rethink.example.workers.dev", prefs.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, icon("server"))
+            field = field("https://rethink-family.pages.dev", prefs.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, icon("server"))
         }
         result = p.text("", 15f, R.color.muted, bottom = 16).apply { setPadding(dp(16), 0, dp(16), 0) }
         p.button("Test Connection", prominent = false) { b ->

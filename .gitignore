@@ -20,3 +20,6 @@ ios/Payload/
 
 # Built phone apps
 dist/
+
+# Cloudflare wrangler's local files (build output, caches)
+.wrangler/

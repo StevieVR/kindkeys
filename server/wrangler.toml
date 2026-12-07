@@ -1,7 +1,12 @@
-# Cloudflare Workers settings for the ReThink server (see README.md for the one-time setup).
+# Cloudflare Workers settings for the ReThink server (see README.md). This Worker only runs the daily
+# clean-up of old data: it has no public address (a workers.dev address has the account's name in it).
+# The parent website and the API are on Cloudflare Pages, at https://rethink-family.pages.dev
+# (pages/wrangler.toml), with the same code and database.
 name = "rethink"
 main = "src/worker.ts"
 compatibility_date = "2026-06-01"
+workers_dev = false
+preview_urls = false
 
 # The parent website.
 [assets]
@@ -11,8 +16,8 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "rethink"
-# Filled in from the output of "npm run db:create".
-database_id = "REPLACE_WITH_THE_ID_FROM_DB_CREATE"
+# ReThink's database (made with "npm run db:create"). Only usable by someone signed in to the account.
+database_id = "0d5b3047-cab8-4688-8e8f-7b67601d850b"
 migrations_dir = "migrations"
 
 # Daily clean-up of old alerts, locations and screen time.

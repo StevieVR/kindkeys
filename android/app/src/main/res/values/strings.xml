@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">ReThink</string>
-    <!-- The server ReThink uses unless one is chosen under Server Settings (empty: ask). -->
-    <string name="default_server" translatable="false"></string>
+    <!-- The server ReThink uses unless one is chosen under Server Settings: ReThink's own, on Cloudflare. -->
+    <string name="default_server" translatable="false">https://rethink-family.pages.dev</string>
     <string name="guard_name">ReThink protection</string>
     <string name="guard_description">ReThink checks messages as they are typed, on this phone, and shows a warning when one looks hurtful or suggests someone may be struggling. It keeps your normal keyboard. It also applies the family rules your parent set: it notices which app is open so it can pause apps during downtime or when a time limit is reached, and reads the address in web browsers so it can stop websites your parent blocked. It never reads password fields. If a flagged message is sent anyway, the message, the app and the chat name are sent to your parent. Nothing else you type leaves the phone.</string>
     <string name="admin_name">ReThink</string>

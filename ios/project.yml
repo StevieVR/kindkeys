@@ -38,9 +38,9 @@ targets:
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        # The server built into the app (empty until it's deployed: see server/README.md). Test builds pass
+        # The server built into the app: ReThink's own, on Cloudflare (see server/README.md). Test builds pass
         # -server <address> instead, and Welcome › Server Settings can change it.
-        RTServerURL: ""
+        RTServerURL: "https://rethink-family.pages.dev"
         # https everywhere, except a test server on this network or this Mac.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -94,7 +94,7 @@ targets:
       path: KindKeysKeyboard/Info.plist
       properties:
         CFBundleDisplayName: ReThink
-        RTServerURL: ""
+        RTServerURL: "https://rethink-family.pages.dev"
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSExtension:

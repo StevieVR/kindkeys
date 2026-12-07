@@ -1,0 +1,12 @@
+# Cloudflare Pages settings: the parent website and the API, at https://<project>.pages.dev (a Pages
+# address has no account name in it, unlike workers.dev). Deploy with "npm run deploy" in server/.
+# The daily clean-up of old data runs from the Worker in ../wrangler.toml, which has no public address.
+name = "rethink-family"
+pages_build_output_dir = "../public"
+compatibility_date = "2026-06-01"
+
+# The same database as the Worker's. Only usable by someone signed in to the Cloudflare account.
+[[d1_databases]]
+binding = "DB"
+database_name = "rethink"
+database_id = "0d5b3047-cab8-4688-8e8f-7b67601d850b"

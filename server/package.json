@@ -9,7 +9,7 @@
     "demo": "node scripts/demo.ts",
     "db:create": "npx wrangler d1 create rethink",
     "db:migrate": "npx wrangler d1 migrations apply rethink --remote",
-    "deploy": "npx wrangler deploy"
+    "deploy": "npx wrangler deploy && cd pages && npx wrangler pages deploy --branch main"
   },
   "engines": { "node": ">=22.18" }
 }
