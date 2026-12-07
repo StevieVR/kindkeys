@@ -175,8 +175,8 @@ enum EmojiCategoryIcons {
             .fill("M11.667 0 L12.667 0 L12.667 6.4 L11.667 6.4 Z"),
             .fill("M9.206 6.999 C8.969 6.35 9.514 5.556 10.422 5.225 C11.331 4.895 12.258 5.153 12.494 5.801 C12.731 6.45 12.186 7.244 11.278 7.575 C10.369 7.905 9.442 7.647 9.206 6.999 Z"),
             .fill("M12.6 0.0 C12.9 0.6 13.6 1.0 14.2 1.6 C14.85 2.25 15.05 3.1 14.95 3.9 C14.85 4.6 14.4 5.1 13.8 5.45 C14.1 4.9 14.2 4.5 14.18 3.9 C14.15 3.0 13.6 2.3 12.95 1.85 L12.6 1.6 Z"),
-            .text("&", left: 1.52, top: 9.1, bottom: 16, weight: .semibold),
-            .text("%", left: 8.8, top: 9.04, bottom: 15.96, weight: .semibold),
+            .text("&", left: 1.52, top: 9.1, bottom: 16, weight: .bold),
+            .text("%", left: 8.8, top: 9.04, bottom: 15.96, weight: .bold),
         ]),
         // Flags: a waving flag.
         "flags": Icon(dx: -0.4, layers: [

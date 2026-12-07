@@ -158,7 +158,8 @@ final class ReThinkFlowTests: XCTestCase {
         shot("app-status", app)
         let alerts = try serverCall("GET", server + "/v1/alerts", token: parent)
         let list = (alerts["alerts"] as? [[String: Any]]) ?? []
-        XCTAssertTrue(list.contains { ($0["message"] as? String)?.contains("nobody likes you") == true },
+        // The keyboard capitalises the start of the message, as Apple's does ("Nobody likes you...").
+        XCTAssertTrue(list.contains { ($0["message"] as? String)?.localizedCaseInsensitiveContains("nobody likes you") == true },
                       "The parent wasn't told about the message (alerts: \(list.count))")
     }
 

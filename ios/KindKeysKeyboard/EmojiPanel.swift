@@ -159,8 +159,9 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         abcButton.addTarget(self, action: #selector(abcTapped), for: .touchUpInside)
         addSubview(abcButton)
 
-        deleteButton.setImage(UIImage(systemName: "delete.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .light)), for: .normal)
-        deleteButton.setImage(UIImage(systemName: "delete.left.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .light)), for: .highlighted)
+        // Apple's emoji delete key is 21.3 x 18 pt with 1.3 pt lines.
+        deleteButton.setImage(UIImage(systemName: "delete.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20.5, weight: .regular)), for: .normal)
+        deleteButton.setImage(UIImage(systemName: "delete.left.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20.5, weight: .regular)), for: .highlighted)
         deleteButton.addTarget(self, action: #selector(deleteDown), for: .touchDown)
         deleteButton.addTarget(self, action: #selector(deleteUp), for: [.touchUpInside, .touchUpOutside, .touchCancel])
         addSubview(deleteButton)
@@ -253,8 +254,10 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     }
 
     private func updateCategoryButtons() {
+        // Apple's other categories are black at 50% (light) and white at 30% (dark), measured on iOS 27.
+        let other = theme.dark ? UIColor(white: 1, alpha: 0.3) : UIColor(white: 0, alpha: 0.5)
         for (i, b) in categoryButtons.enumerated() {
-            b.tintColor = i == currentSection ? theme.textColor : theme.secondaryText
+            b.tintColor = i == currentSection ? theme.textColor : other
         }
         if categoryButtons.indices.contains(currentSection) {
             let b = categoryButtons[currentSection].frame
