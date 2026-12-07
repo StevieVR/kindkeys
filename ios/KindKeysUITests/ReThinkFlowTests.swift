@@ -37,6 +37,9 @@ final class ReThinkFlowTests: XCTestCase {
         // 1. Link this iPhone: the child enters the parent's code, and the parent approves it.
         app.launchArguments = ["-server", server, "-resetForTests"]
         app.launch()
+        // iOS quits ReThink when Full Access is turned on, and activate() then starts it again with these
+        // arguments: without -resetForTests, so it comes back linked.
+        app.launchArguments = ["-server", server]
         shot("welcome", app)
         find(app.buttons["welcome.child"], in: app, "the Set Up My Child's iPhone button").tap()
         turnOn(find(app.switches["child.agree"], in: app, "the 'I know about ReThink' switch"))

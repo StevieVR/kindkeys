@@ -228,10 +228,19 @@ export TEST_RUNNER_RETHINK_SHOTS="$OUT/screenshots"
 run_tests() {
   local name=$1 limit=$2 only=$3
   echo "$name: starting ($(minutes) min, at most $limit more)"
-  with_limit "$limit" xcodebuild test-without-building -project KindKeys.xcodeproj -scheme KindKeys \
-    -destination "id=$UDID" -derivedDataPath build -only-testing:"$only" \
-    -resultBundlePath "$RESULTS/$name.xcresult" > "$OUT/$name.log" 2>&1
-  local status=$?
+  local status try
+  for try in 1 2; do
+    with_limit "$limit" xcodebuild test-without-building -project KindKeys.xcodeproj -scheme KindKeys \
+      -destination "id=$UDID" -derivedDataPath build -only-testing:"$only" \
+      -resultBundlePath "$RESULTS/$name$([ $try = 1 ] || echo "-$try").xcresult" > "$OUT/$name.log" 2>&1
+    status=$?
+    # The simulator's installer sometimes fails on its own ("Failed to create promise"): once more.
+    if [ $status -eq 0 ] || [ $try = 2 ] || ! grep -qi "failed to install the application" "$OUT/$name.log"; then
+      break
+    fi
+    note "$name: the simulator couldn't install the tests; trying again"
+    sleep 10
+  done
   if [ $status -eq 0 ]; then
     note "$name: passed ($(minutes) min)"
   else

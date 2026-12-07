@@ -70,7 +70,7 @@ final class ReThinkParentTests: XCTestCase {
         let row = app.buttons["family.child.Alex"]
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         shot("parent-family")
-        row.tap()
+        press(row)
         sleep(2)
         shot("parent-child-top")
         app.swipeUp()
@@ -80,8 +80,7 @@ final class ReThinkParentTests: XCTestCase {
         app.swipeDown(); app.swipeDown()
         let limits = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Daily Limits'")).firstMatch
         if limits.waitForExistence(timeout: 5) {
-            if !limits.isHittable { app.swipeUp() }
-            limits.tap()
+            press(limits)
             sleep(1)
             shot("parent-screen-time")
             app.navigationBars.buttons.firstMatch.tap()
@@ -100,8 +99,19 @@ final class ReThinkParentTests: XCTestCase {
     private func tap(_ id: String, _ what: String) {
         let e = app.descendants(matching: .any)[id].firstMatch
         expect(e, what)
-        if !e.isHittable { app.swipeUp() }
-        e.tap()
+        press(e)
+    }
+
+    /// Taps an element, scrolling first if it's below the screen. On iOS 27 a button or text box in a List
+    /// can say it can't be hit while it's in plain view, and XCUITest's own tap then does nothing: tap
+    /// where it is on screen instead.
+    private func press(_ e: XCUIElement) {
+        if !app.frame.contains(e.frame) { app.swipeUp() }
+        if e.isHittable {
+            e.tap()
+        } else {
+            e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
     }
 
     /// Waits for an element; if it never comes, says what was on the screen instead (an error message, say).
@@ -119,7 +129,7 @@ final class ReThinkParentTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 15), "Couldn't find the \(id) field")
         // A box in a sheet that is still sliding up can miss the tap: tap again until it has the cursor.
         for _ in 0..<4 {
-            field.tap()
+            press(field)
             if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { break }
             sleep(1)
         }
