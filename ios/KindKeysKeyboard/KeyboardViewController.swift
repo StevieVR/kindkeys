@@ -101,12 +101,16 @@ final class KeyboardViewController: UIInputViewController {
         switch heightMethod {
         case .onceOnAppear:
             if heightConstraint == nil && view.frame.height > 0 { installHeight(UILayoutPriority(999)) }
-        case .requiredEachAppear:
+        case .requiredEachAppear, .selfSizingEachAppear:
             // Replace any height constraint with a fresh one each time the keyboard comes up.
+            if heightMethod == .selfSizingEachAppear { inputView?.allowsSelfSizing = true }
             view.constraints.filter { $0.firstAttribute == .height && $0.firstItem === view }
                 .forEach { view.removeConstraint($0) }
             heightConstraint = nil
             installHeight(.required)
+        case .selfSizingOnce:
+            inputView?.allowsSelfSizing = true
+            if heightConstraint == nil { installHeight(UILayoutPriority(999)) }
         default:
             break
         }
@@ -168,6 +172,10 @@ final class KeyboardViewController: UIInputViewController {
         case reassert = 5
         /// One required constraint made once the keyboard is on screen.
         case requiredAfterAppear = 6
+        /// UIInputView's own self-sizing (allowsSelfSizing), with a fresh required constraint each time.
+        case selfSizingEachAppear = 7
+        /// Self-sizing, with one priority-999 constraint made when the keyboard first comes up.
+        case selfSizingOnce = 8
     }
 
     private var heightMethod = HeightMethod.onceOnAppear

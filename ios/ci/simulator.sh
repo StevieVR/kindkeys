@@ -293,7 +293,7 @@ if [ "$FLOW" = true ]; then
 fi
 
 if [ "$HEIGHTS" = true ]; then
-  for method in 1 2 3 4 5 6; do
+  for method in 1 2 3 4 5 6 7 8; do
     # A fresh keyboard process each time, so each method starts from scratch.
     pkill -9 -x KindKeysKeyboard
     echo "--- method $method" >> "$OUT/keyboard.log"
