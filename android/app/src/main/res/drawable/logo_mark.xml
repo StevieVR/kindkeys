@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ReThink's R on its own, in the text colour (black, or white in dark mode), for screens that show the logo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="70dp"
+    android:height="72dp"
+    android:viewportWidth="70"
+    android:viewportHeight="72">
+    <group android:translateX="-20" android:translateY="-14">
+        <path
+            android:fillColor="@color/ink"
+            android:pathData="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z" />
+    </group>
+</vector>

@@ -231,11 +231,11 @@ function authPage(mode = "signin") {
   (mode === "signup" ? name : email).focus();
 }
 
-/** ReThink's logo, as on the app icons: a bold R with a slash through it, black on white. */
+/** ReThink's logo on its own, in the text colour (black, or white in dark mode), so it sits on the page. */
 function logo() {
   const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", "0 0 100 100");
-  svg.innerHTML = '<path fill="currentColor" transform="translate(50 50) scale(.66) translate(-55 -50)" d="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z"/>';
+  svg.setAttribute("viewBox", "20 14 70 72");
+  svg.innerHTML = '<path fill="currentColor" d="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z"/>';
   return h("div", { class: "logo", "aria-hidden": "true" }, svg);
 }
 

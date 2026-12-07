@@ -99,10 +99,11 @@ class MainActivity : IosActivity() {
         stopPolling()
         val p = Page(this, null, large = false)
         p.space(28)
+        // The logo on its own, in the text colour, so it sits on the page like the title under it.
         p.add(ImageView(this).apply {
-            setImageResource(R.mipmap.ic_launcher)
-            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-        }.also { it.layoutParams = LinearLayout.LayoutParams(dp(96), dp(96)) }, bottom = 14, width = dp(96), gravity = Gravity.CENTER_HORIZONTAL)
+            setImageResource(R.drawable.logo_mark)
+            contentDescription = null
+        }.also { it.layoutParams = LinearLayout.LayoutParams(dp(54), dp(56)) }, bottom = 10, width = dp(54), gravity = Gravity.CENTER_HORIZONTAL)
         p.text("ReThink", 34f, weight = 700, center = true, bottom = 4)
         p.subtitle("Kinder messages, and a family that's looking out for each other.", center = true)
         feature(p, "exclamationmark.triangle", "Think Before Sending", "A gentle warning when a message might hurt someone.")
