@@ -85,7 +85,7 @@ struct CodeEntryView: View {
                             .frame(width: 46, height: 58)
                             .glassCard(radius: 14)
                             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(i == chars.count && focused ? Color.accentColor : .clear, lineWidth: 2))
+                                .stroke(i == chars.count && focused ? Color.ink : .clear, lineWidth: 2))
                     }
                 }
                 .allowsHitTesting(false)
@@ -114,10 +114,10 @@ struct ClaimView: View {
         VStack(spacing: 24) {
             Spacer()
             if let error {
-                PageHeader(symbol: "exclamationmark.triangle", title: "Couldn't Link", text: error, color: .orange)
+                PageHeader(symbol: "exclamationmark.triangle", title: "Couldn't Link", text: error)
             } else if denied {
                 PageHeader(symbol: "xmark.circle", title: "Not Approved",
-                           text: "Your parent didn't approve this iPhone. Ask them for a new code.", color: .red)
+                           text: "Your parent didn't approve this iPhone. Ask them for a new code.")
             } else if let claim {
                 PageHeader(symbol: "hourglass", title: "Waiting for Approval",
                            text: "Ask \(claim.parents.first ?? "your parent") to approve “\(UIDevice.current.name)” on their phone. It's for \(claim.child.name ?? "you") in \(claim.family.name ?? "your family").")
@@ -352,7 +352,7 @@ struct ChildHomeView: View {
             List {
                 Section {
                     HStack(spacing: 14) {
-                        Avatar(name: store.childName ?? "?", color: "blue", size: 56)
+                        Avatar(name: store.childName ?? "?", size: 56)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(store.childName ?? "Linked").font(.title2.bold())
                             Text("Linked to \(store.familyName ?? "your family")").foregroundStyle(.secondary)
@@ -369,15 +369,15 @@ struct ChildHomeView: View {
                 if let policy {
                     Section {
                         if policy.screenTime.downtime.enabled {
-                            SettingsRow(symbol: "moon.fill", color: .indigo, title: "Downtime",
+                            SettingsRow(symbol: "moon.fill", title: "Downtime",
                                         value: "\(policy.screenTime.downtime.start)–\(policy.screenTime.downtime.end)")
                         }
                         if policy.screenTime.enabled, let m = policy.screenTime.dailyMinutes[Calendar.current.component(.weekday, from: Date()) - 1] {
-                            SettingsRow(symbol: "hourglass", color: .orange, title: "Today's Limit", value: minutesText(m))
+                            SettingsRow(symbol: "hourglass", title: "Today's Limit", value: minutesText(m))
                         }
-                        SettingsRow(symbol: "location.fill", color: .blue, title: "Location Sharing",
+                        SettingsRow(symbol: "location.fill", title: "Location Sharing",
                                     value: policy.location.enabled ? "On" : "Off")
-                        SettingsRow(symbol: "bell.fill", color: .red, title: "Parent Told About Flagged Messages",
+                        SettingsRow(symbol: "bell.fill", title: "Parent Told About Flagged Messages",
                                     value: policy.keyboard.alerts ? "Yes" : "No")
                     } header: {
                         Text("Your Family's Rules")

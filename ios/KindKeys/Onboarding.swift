@@ -255,8 +255,7 @@ struct RecoveryKeyView: View {
             ScrollView {
                 VStack(spacing: 28) {
                     PageHeader(symbol: "key.horizontal", title: "Your Recovery Key",
-                               text: "If you forget your password, this key is the only way back into your account. Keep it somewhere safe, like your password manager.",
-                               color: .orange)
+                               text: "If you forget your password, this key is the only way back into your account. Keep it somewhere safe, like your password manager.")
                     Text(key)
                         .font(.system(.title2, design: .monospaced).weight(.semibold))
                         .textSelection(.enabled)

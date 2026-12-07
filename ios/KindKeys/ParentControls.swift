@@ -10,7 +10,7 @@ struct ScreenTimeEditor: View {
         List {
             Section {
                 Toggle(isOn: $policy.screenTime.enabled) {
-                    SettingsRow(symbol: "hourglass", color: .indigo, title: "Daily Limits")
+                    SettingsRow(symbol: "hourglass", title: "Daily Limits")
                 }
                 if policy.screenTime.enabled {
                     ForEach(0..<7, id: \.self) { i in
@@ -25,9 +25,9 @@ struct ScreenTimeEditor: View {
             } footer: {
                 Text("How long the phone can be used each day. Always-allowed apps don't count. Your child can ask for more time.")
             }
-            ScheduleSection(title: "Downtime", symbol: "moon.fill", color: .indigo, schedule: $policy.screenTime.downtime,
+            ScheduleSection(title: "Downtime", symbol: "moon.fill", schedule: $policy.screenTime.downtime,
                             footer: "At bedtime, only always-allowed apps and calls work.")
-            ScheduleSection(title: "School Time", symbol: "graduationcap.fill", color: .orange, schedule: $policy.screenTime.schoolTime,
+            ScheduleSection(title: "School Time", symbol: "graduationcap.fill", schedule: $policy.screenTime.schoolTime,
                             footer: "During lessons, only always-allowed apps work.")
         }
         .navigationTitle("Daily Limits & Downtime")
@@ -38,13 +38,12 @@ struct ScreenTimeEditor: View {
 struct ScheduleSection: View {
     let title: String
     let symbol: String
-    let color: Color
     @Binding var schedule: Schedule
     let footer: String
 
     var body: some View {
         Section {
-            Toggle(isOn: $schedule.enabled) { SettingsRow(symbol: symbol, color: color, title: title) }
+            Toggle(isOn: $schedule.enabled) { SettingsRow(symbol: symbol, title: title) }
             if schedule.enabled {
                 DatePicker("From", selection: time(\.start), displayedComponents: .hourAndMinute)
                 DatePicker("To", selection: time(\.end), displayedComponents: .hourAndMinute)
@@ -310,7 +309,7 @@ struct ParentSettingsTab: View {
                 if let me = model.family?.me {
                     Section {
                         HStack(spacing: 14) {
-                            Avatar(name: me.name, color: "indigo", size: 56)
+                            Avatar(name: me.name, size: 56)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(me.name).font(.title3.weight(.semibold))
                                 Text(me.email).foregroundStyle(.secondary)
@@ -339,7 +338,7 @@ struct ParentSettingsTab: View {
                 }
                 Section {
                     Toggle(isOn: $notifications) {
-                        SettingsRow(symbol: "bell.badge.fill", color: .red, title: "Notifications")
+                        SettingsRow(symbol: "bell.badge.fill", title: "Notifications")
                     }
                     .onChange(of: notifications) { on in
                         if on { Task { await model.askForNotifications(); notifications = SharedStore.shared.parentNotifications } }

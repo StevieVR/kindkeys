@@ -97,7 +97,6 @@ struct WideLabel: View {
 /// for everyone, like Contacts before a photo is added.
 struct Avatar: View {
     let name: String
-    var color: String = ""
     var size: CGFloat = 40
 
     var body: some View {
@@ -120,7 +119,6 @@ struct Avatar: View {
 /// A Settings-style row icon like iOS 26's "Clear" icons: a white symbol on a grey glass tile.
 struct SettingsIcon: View {
     let symbol: String
-    var color: Color = .gray
     var body: some View {
         RoundedRectangle(cornerRadius: 7, style: .continuous)
             .fill(LinearGradient(colors: [.tileTop, .tileBottom], startPoint: .top, endPoint: .bottom))
@@ -138,7 +136,6 @@ struct SettingsIcon: View {
 /// A Settings-style row: icon, title, and a value on the right.
 struct SettingsRow: View {
     let symbol: String
-    var color: Color = .gray
     let title: String
     var value: String?
     var body: some View {
@@ -161,7 +158,6 @@ struct PageHeader: View {
     let symbol: String
     let title: String
     let text: String
-    var color: Color = .ink
     @State private var bounce = false
 
     var body: some View {
@@ -192,7 +188,6 @@ struct FeatureRow: View {
     let symbol: String
     let title: String
     let text: String
-    var color: Color = .ink
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {

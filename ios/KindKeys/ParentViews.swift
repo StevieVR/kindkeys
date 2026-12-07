@@ -81,7 +81,7 @@ struct ChildRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Avatar(name: child.name, color: child.color, size: 48)
+            Avatar(name: child.name, size: 48)
             VStack(alignment: .leading, spacing: 3) {
                 Text(child.name).font(.headline)
                 Text(summary).font(.subheadline).foregroundStyle(.secondary)
@@ -138,7 +138,6 @@ struct AddChildView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var year = Calendar.current.component(.year, from: Date()) - 10
-    @State private var color = "blue"
     @State private var busy = false
     @State private var error: String?
     @State private var created: Child?
@@ -147,7 +146,7 @@ struct AddChildView: View {
         NavigationStack {
             Form {
                 Section {
-                    HStack { Spacer(); Avatar(name: name.isEmpty ? "?" : name, color: color, size: 84); Spacer() }
+                    HStack { Spacer(); Avatar(name: name.isEmpty ? "?" : name, size: 84); Spacer() }
                         .listRowBackground(Color.clear)
                 }
                 Section {
@@ -181,7 +180,7 @@ struct AddChildView: View {
         defer { busy = false }
         struct Reply: Codable { let child: Child }
         do {
-            let r: Reply = try await model.api.post("/v1/children", token: token, json: ["name": name, "birthYear": year, "color": color])
+            let r: Reply = try await model.api.post("/v1/children", token: token, json: ["name": name, "birthYear": year])
             await model.refreshFamily()
             created = r.child
         } catch {
@@ -229,7 +228,7 @@ struct LinkPhoneView: View {
                         .accessibilityIdentifier("link.code")
                     expiry(offer)
                 } else if let error {
-                    PageHeader(symbol: "exclamationmark.triangle", title: "Couldn't Make a Code", text: error, color: .orange)
+                    PageHeader(symbol: "exclamationmark.triangle", title: "Couldn't Make a Code", text: error)
                 } else {
                     ProgressView().padding(.top, 80)
                 }
@@ -334,7 +333,7 @@ struct ChildDetailView: View {
                 location(detail, policy: policy)
                 Section {
                     NavigationLink { AlertsList(childId: childId, title: "\(detail.child.name)'s Alerts") } label: {
-                        SettingsRow(symbol: "bell.fill", color: .red, title: "Alerts",
+                        SettingsRow(symbol: "bell.fill", title: "Alerts",
                                     value: String(model.alerts.filter { $0.childId == childId && !$0.isInfo }.count))
                     }
                 }
@@ -374,7 +373,7 @@ struct ChildDetailView: View {
     private func header(_ child: Child) -> some View {
         Section {
             VStack(spacing: 8) {
-                Avatar(name: child.name, color: child.color, size: 80)
+                Avatar(name: child.name, size: 80)
                 Text(child.name).font(.title2.bold())
                 if let y = child.birthYear {
                     Text("Age \(Calendar.current.component(.year, from: Date()) - y)").foregroundStyle(.secondary)
@@ -438,24 +437,24 @@ struct ChildDetailView: View {
         let hasIPhone = d.child.devices?.contains(where: \.isIPhone) == true
         return Section {
             NavigationLink { ScreenTimeEditor(policy: policy) } label: {
-                SettingsRow(symbol: "hourglass", color: .indigo, title: "Daily Limits & Downtime",
+                SettingsRow(symbol: "hourglass", title: "Daily Limits & Downtime",
                             value: policy.wrappedValue.screenTime.enabled || policy.wrappedValue.screenTime.downtime.enabled ? "On" : "Off")
             }
             NavigationLink { AppsEditor(childId: childId, policy: policy) } label: {
-                SettingsRow(symbol: "square.grid.2x2.fill", color: .blue, title: "Apps",
+                SettingsRow(symbol: "square.grid.2x2.fill", title: "Apps",
                             value: policy.wrappedValue.apps.blocked.isEmpty && policy.wrappedValue.apps.limits.isEmpty ? nil
                                 : "\(policy.wrappedValue.apps.limits.count) limits · \(policy.wrappedValue.apps.blocked.count) blocked")
             }
             Toggle(isOn: policy.apps.approveNew) {
-                SettingsRow(symbol: "checkmark.seal.fill", color: .green, title: "Approve New Apps")
+                SettingsRow(symbol: "checkmark.seal.fill", title: "Approve New Apps")
             }
             NavigationLink { WebEditor(policy: policy) } label: {
-                SettingsRow(symbol: "safari.fill", color: .cyan, title: "Websites",
+                SettingsRow(symbol: "safari.fill", title: "Websites",
                             value: policy.wrappedValue.web.allowListOnly ? "Allowed only" : policy.wrappedValue.web.blockAdult ? "Adult blocked" : "Off")
             }
             if hasIPhone {
                 NavigationLink { AppleScreenTimeGuide(childName: d.child.name) } label: {
-                    SettingsRow(symbol: "apple.logo", color: .gray, title: "Limits on iPhone")
+                    SettingsRow(symbol: "apple.logo", title: "Limits on iPhone")
                 }
             }
         } header: {
@@ -468,14 +467,14 @@ struct ChildDetailView: View {
     private func keyboard(policy: Binding<Policy>) -> some View {
         Section {
             Toggle(isOn: policy.keyboard.alerts) {
-                SettingsRow(symbol: "exclamationmark.bubble.fill", color: .orange, title: "Hurtful Message Alerts")
+                SettingsRow(symbol: "exclamationmark.bubble.fill", title: "Hurtful Message Alerts")
             }
             Toggle(isOn: policy.keyboard.shareText) {
-                SettingsRow(symbol: "text.bubble.fill", color: .teal, title: "Include the Message")
+                SettingsRow(symbol: "text.bubble.fill", title: "Include the Message")
             }
             .disabled(!policy.wrappedValue.keyboard.alerts)
             Toggle(isOn: policy.keyboard.wellbeing) {
-                SettingsRow(symbol: "heart.fill", color: .pink, title: "Wellbeing Alerts")
+                SettingsRow(symbol: "heart.fill", title: "Wellbeing Alerts")
             }
         } header: {
             Text("ReThink Keyboard")
@@ -487,7 +486,7 @@ struct ChildDetailView: View {
     private func location(_ d: ChildDetail, policy: Binding<Policy>) -> some View {
         Section {
             Toggle(isOn: policy.location.enabled) {
-                SettingsRow(symbol: "location.fill", color: .blue, title: "Share Location")
+                SettingsRow(symbol: "location.fill", title: "Share Location")
             }
             if policy.wrappedValue.location.enabled {
                 if let place = d.location {
@@ -621,7 +620,7 @@ struct DeviceDetailView: View {
                             Text(labels[k] ?? k)
                             Spacer()
                             Image(systemName: p[k] == true ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                .foregroundStyle(p[k] == true ? .green : .red)
+                                .foregroundStyle(p[k] == true ? Color.ink : Color.red)
                         }
                     }
                 }
@@ -629,7 +628,7 @@ struct DeviceDetailView: View {
             Section {
                 if !device.isIPhone {
                     Toggle(isOn: Binding(get: { device.locked }, set: { v in device.locked = v; Task { await lock(v) } })) {
-                        SettingsRow(symbol: "lock.fill", color: .orange, title: "Lock Phone Now")
+                        SettingsRow(symbol: "lock.fill", title: "Lock Phone Now")
                     }
                 }
                 Button { Task { await command("ring") } } label: { Label("Play Sound", systemImage: "speaker.wave.2.fill") }
@@ -735,7 +734,7 @@ struct AlertRow: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: alert.isWellbeing ? "heart" : alert.isInfo ? "info.circle" : "exclamationmark.bubble")
                 .font(.title3)
-                .foregroundStyle(alert.isWellbeing ? .pink : alert.isInfo ? .secondary : .orange)
+                .foregroundStyle(alert.isInfo ? Color.secondary : Color.ink)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
