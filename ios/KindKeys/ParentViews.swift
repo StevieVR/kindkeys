@@ -87,12 +87,6 @@ struct ChildRow: View {
                 Text(summary).font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
-            if (child.pendingRequests ?? 0) > 0 {
-                Text("\(child.pendingRequests ?? 0)")
-                    .font(.caption.bold()).foregroundStyle(.white)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(Capsule().fill(.red))
-            }
         }
         .padding(.vertical, 4)
     }
@@ -392,7 +386,7 @@ struct ChildDetailView: View {
                 if let b = d.today.bonusMinutes, b > 0 {
                     Text("Includes \(minutesText(b)) of extra time").font(.footnote).foregroundStyle(.secondary)
                 }
-                if !week.isEmpty {
+                if week.contains(where: { $0.minutes > 0 }) {
                     Chart(week) { day in
                         BarMark(x: .value("Day", date(of: day.day), unit: .day), y: .value("Minutes", day.minutes))
                             .foregroundStyle(day.day == d.today.day ? Color.ink : Color.ink.opacity(0.3))
@@ -419,7 +413,7 @@ struct ChildDetailView: View {
                 ForEach([15, 30, 60, 120], id: \.self) { m in
                     Button(minutesText(m)) { Task { await giveTime(m) } }
                 }
-            } label: { Label("Give Extra Time Today", systemImage: "hourglass.badge.plus") }
+            } label: { SettingsRow(symbol: "plus", title: "Give Extra Time Today").foregroundStyle(Color.ink) }
         } header: {
             Text("Screen Time")
         } footer: {
@@ -706,11 +700,6 @@ struct AlertsList: View {
 
     var body: some View {
         List {
-            if items.isEmpty {
-                ContentUnavailableView("No Alerts", systemImage: "bell.slash",
-                                       description: Text("You'll see a message here if a hurtful one is sent, or one suggests your child is struggling."))
-                    .listRowBackground(Color.clear)
-            }
             ForEach(groups) { group in
                 Section(group.id) {
                     ForEach(group.alerts) { a in
@@ -718,6 +707,12 @@ struct AlertsList: View {
                             .swipeActions { Button("Delete", role: .destructive) { Task { await model.deleteAlert(a) } } }
                     }
                 }
+            }
+        }
+        .overlay {
+            if items.isEmpty {
+                ContentUnavailableView("No Alerts", systemImage: "bell.slash",
+                                       description: Text("You'll see a message here if a hurtful one is sent, or one suggests your child is struggling."))
             }
         }
         .navigationTitle(title)

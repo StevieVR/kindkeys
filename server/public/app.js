@@ -108,7 +108,9 @@ const ago = (ms) => {
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} hr ago`;
-  return new Date(ms).toLocaleDateString();
+  // "yesterday", "3 days ago", as the apps say it, and a written-out date after a week (never 05/12, which reads two ways).
+  if (s < 7 * 86400) return new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(-Math.round(s / 86400), "day");
+  return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "long" });
 };
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -289,8 +291,7 @@ function familyPage() {
     state.requests.length ? section("Requests", requestRows(state.requests)) : null,
     kids.length ? section(null, kids.map((c) => linkRow(() => open(() => childPage(c.id)),
       avatar(c.name, 48),
-      h("div", { class: "grow" }, h("div", { style: "font-weight:600" }, c.name), h("div", { class: "sub" }, childSummary(c))),
-      c.pendingRequests ? h("span", { class: "badge" }, c.pendingRequests) : null)))
+      h("div", { class: "grow" }, h("div", { style: "font-weight:600" }, c.name), h("div", { class: "sub" }, childSummary(c))))))
       : f ? section(null, [h("div", { class: "row center", style: "flex-direction:column;padding:24px" },
         h("div", { style: "font-weight:600" }, "Add Your First Child"),
         h("div", { class: "notice" }, "Then link their phone, choose their limits and get alerts."))]) : null,
@@ -444,11 +445,11 @@ async function childPage(id) {
         h("div", { class: "row", style: "display:block" },
           h("div", { class: "notice" }, "Today"), h("div", { class: "big" }, minutes(d.today.minutes)),
           d.today.bonusMinutes ? h("div", { class: "notice" }, `Includes ${minutes(d.today.bonusMinutes)} of extra time`) : null,
-          h("div", { class: "bars" }, week.days.map((x) => h("div", {},
+          week.days.some((x) => x.minutes > 0) ? h("div", { class: "bars" }, week.days.map((x) => h("div", {},
             h("span", { class: "bar" + (x.day === d.today.day ? " today" : ""), style: `height:${(x.minutes / max) * 90}%`, title: minutes(x.minutes) }),
-            h("small", {}, DAYS[new Date(x.day + "T12:00:00").getDay()].slice(0, 1)))))),
+            h("small", {}, DAYS[new Date(x.day + "T12:00:00").getDay()].slice(0, 1))))) : null),
         ...(week.days.at(-1)?.apps || []).slice(0, 3).map((a) => row(h("div", { class: "grow" }, a.name), h("div", { class: "value" }, minutes(a.minutes)))),
-        row(h("div", { class: "grow" }, "Give extra time today"), h("select", {
+        row(h("div", { class: "grow" }, "Give Extra Time Today"), h("select", {
           onchange: async (e) => { if (e.target.value) { await api("POST", `/v1/children/${id}/bonus`, { minutes: Number(e.target.value) }); childPage(id); } },
         }, h("option", { value: "" }, "Choose…"), [15, 30, 60, 120].map((m) => h("option", { value: m }, minutes(m))))),
       ], hasIPhone ? `Screen time is counted on Android phones. For iPhones, see Apple's Screen Time on your own iPhone (Settings › Screen Time › ${c.name}).` : null),
@@ -460,14 +461,14 @@ async function childPage(id) {
             ...Object.entries(dev.status?.protections || {}).filter(([, v]) => !v).map(([k]) => PROTECTION_OFF[k] || `${k} off`)].filter(Boolean).join(" · "))),
           dev.platform === "android" ? h("button", { class: "btn small secondary", onclick: attempt(`Couldn't ${dev.locked ? "Unlock" : "Lock"} the Phone`, async () => { await api("POST", `/v1/devices/${dev.id}/lock`, { locked: !dev.locked }); dev.locked = !dev.locked; draw(); }) }, dev.locked ? "Unlock" : "Lock") : null,
           h("button", { class: "btn small secondary", onclick: attempt("Couldn't Play a Sound", async (e) => { const b = e.currentTarget; await api("POST", `/v1/devices/${dev.id}/commands`, { kind: "ring" }); b.textContent = "Sent"; }) }, "Play Sound"),
-          h("button", { class: "btn small danger", onclick: attempt("Couldn't Unlink the Phone", async () => {
+          h("button", { class: "btn small secondary destructive", onclick: attempt("Couldn't Unlink the Phone", async () => {
             if (await confirmDestructive(`Unlink ${dev.name}?`, `ReThink stops looking after this phone for ${c.name}. You can link it again later with a new code.`, "Unlink")) { await api("DELETE", `/v1/devices/${dev.id}`); childPage(id); }
           }) }, "Unlink"))),
         buttonRow("Add Phone", () => open(() => linkPage(c)), false, "plus"),
       ]),
       d.requests.length ? section("Requests", requestRows(d.requests.map((r) => ({ ...r, childName: c.name })))) : null,
       section("Daily Limits", [
-        row(icon("hourglass"), h("div", { class: "grow" }, "Daily limits"), toggle(st.enabled, set((v) => { st.enabled = v; draw(); }))),
+        row(icon("hourglass"), h("div", { class: "grow" }, "Daily Limits"), toggle(st.enabled, set((v) => { st.enabled = v; draw(); }))),
         ...(st.enabled ? DAYS.map((day, i) => row(h("div", { class: "grow" }, day), h("select", { onchange: (e) => { st.dailyMinutes[i] = e.target.value === "" ? null : Number(e.target.value); save(); } },
           h("option", { value: "", selected: st.dailyMinutes[i] == null }, "No limit"),
           Array.from({ length: 40 }, (_, k) => (k + 1) * 15).map((m) => h("option", { value: m, selected: st.dailyMinutes[i] === m }, minutes(m)))))) : []),
@@ -475,25 +476,25 @@ async function childPage(id) {
       scheduleSection("Downtime", "moon", st.downtime, save, draw, "At bedtime, only always-allowed apps and calls work."),
       scheduleSection("School Time", "book-open", st.schoolTime, save, draw, "During lessons, only always-allowed apps work."),
       section("Apps", [
-        row(icon("hand"), h("div", { class: "grow" }, "Approve new apps"), toggle(p.apps.approveNew, set((v) => { p.apps.approveNew = v; }))),
+        row(icon("hand"), h("div", { class: "grow" }, "Approve New Apps"), toggle(p.apps.approveNew, set((v) => { p.apps.approveNew = v; }))),
         linkRow(async () => { apps = apps || (await api("GET", `/v1/children/${id}/apps`)).apps; open(() => appsPage(c, p, apps, save)); },
-          icon("layout-grid"), h("div", { class: "grow" }, "App limits and blocking"),
+          icon("layout-grid"), h("div", { class: "grow" }, "App Limits & Blocking"),
           h("div", { class: "value" }, [count(Object.keys(p.apps.limits).length, "limit"), count(p.apps.blocked.length, "blocked", "blocked")].join(" · "))),
       ], hasIPhone ? "Enforced on Android phones. On iPhone, Apple only lets its own Screen Time limit apps." : null),
       section("Websites", [
-        row(icon("shield"), h("div", { class: "grow" }, "Block adult websites"), toggle(p.web.blockAdult, set((v) => { p.web.blockAdult = v; }))),
+        row(icon("shield"), h("div", { class: "grow" }, "Block Adult Websites"), toggle(p.web.blockAdult, set((v) => { p.web.blockAdult = v; }))),
         row(icon("globe"), h("div", { class: "grow" }, "SafeSearch"), toggle(p.web.safeSearch, set((v) => { p.web.safeSearch = v; }))),
-        row(icon("check"), h("div", { class: "grow" }, "Only allowed websites"), toggle(p.web.allowListOnly, set((v) => { p.web.allowListOnly = v; draw(); }))),
-        hostRow(p.web.allowListOnly ? "Allowed" : "Always allow", p.web.allowed, save, draw),
-        p.web.allowListOnly ? null : hostRow("Never allow", p.web.blocked, save, draw),
+        row(icon("check"), h("div", { class: "grow" }, "Only Allowed Websites"), toggle(p.web.allowListOnly, set((v) => { p.web.allowListOnly = v; draw(); }))),
+        hostRow(p.web.allowListOnly ? "Allowed" : "Always Allow", p.web.allowed, save, draw),
+        p.web.allowListOnly ? null : hostRow("Never Allow", p.web.blocked, save, draw),
       ].filter(Boolean)),
       section("ReThink Keyboard", [
-        row(icon("triangle-alert"), h("div", { class: "grow" }, "Hurtful message alerts"), toggle(p.keyboard.alerts, set((v) => { p.keyboard.alerts = v; }))),
-        row(icon("message-square"), h("div", { class: "grow" }, "Include the message"), toggle(p.keyboard.shareText, set((v) => { p.keyboard.shareText = v; }))),
-        row(icon("heart"), h("div", { class: "grow" }, "Wellbeing alerts"), toggle(p.keyboard.wellbeing, set((v) => { p.keyboard.wellbeing = v; }))),
+        row(icon("triangle-alert"), h("div", { class: "grow" }, "Hurtful Message Alerts"), toggle(p.keyboard.alerts, set((v) => { p.keyboard.alerts = v; }))),
+        row(icon("message-square"), h("div", { class: "grow" }, "Include the Message"), toggle(p.keyboard.shareText, set((v) => { p.keyboard.shareText = v; }))),
+        row(icon("heart"), h("div", { class: "grow" }, "Wellbeing Alerts"), toggle(p.keyboard.wellbeing, set((v) => { p.keyboard.wellbeing = v; }))),
       ], "You're told when a message ReThink warned about is sent anyway, or a message suggests your child is struggling."),
       section("Location", [
-        row(icon("navigation"), h("div", { class: "grow" }, "Share location"), toggle(p.location.enabled, set((v) => { p.location.enabled = v; draw(); }))),
+        row(icon("navigation"), h("div", { class: "grow" }, "Share Location"), toggle(p.location.enabled, set((v) => { p.location.enabled = v; draw(); }))),
         p.location.enabled ? (d.location
           ? row(h("div", { class: "grow" }, h("div", {}, `${d.location.deviceName || "Phone"} · ${ago(d.location.at)}`),
             h("div", { class: "sub" }, `${d.location.lat.toFixed(5)}, ${d.location.lon.toFixed(5)} (within ${Math.round(d.location.accuracy || 0)} m)`)),
@@ -503,7 +504,7 @@ async function childPage(id) {
       section(null, [linkRow(() => open(() => alertsPage(id)), icon("bell"), h("div", { class: "grow" }, "Alerts"),
         h("div", { class: "value" }, String(state.alerts.filter((a) => a.childId === id && a.level !== "info").length)))]),
       hasIPhone ? section("Limits on iPhone", [row(h("div", { class: "notice" },
-        "On your iPhone: Settings › Screen Time › ", c.name, ". Set Downtime, App Limits, Always Allowed, and in Content & Privacy Restrictions limit adult websites and choose Don't Allow for Keyboard Changes, so ReThink stays on. ",
+        "On your iPhone: Settings › Screen Time › ", c.name, ". Set Downtime, App Limits and Always Allowed, and in Content & Privacy Restrictions limit adult websites. An iPhone can't lock a keyboard in place, so you're told if ", c.name, " types with another keyboard or ReThink Keyboard isn't used for a day. ",
         h("a", { href: "https://support.apple.com/108806", target: "_blank", rel: "noopener noreferrer" }, "Apple's guide")))]) : null,
       section(null, [buttonRow(`Remove ${c.name}`, attempt(`Couldn't Remove ${c.name}`, async () => {
         if (await confirmDestructive(`Remove ${c.name}?`, "This unlinks their phones and deletes their alerts, screen time and locations.", "Remove")) { await api("DELETE", `/v1/children/${id}`); close(); }
@@ -570,7 +571,9 @@ function alertsPage(childId) {
   const groups = [];
   for (const a of list) {
     const d = new Date(a.occurredAt || a.receivedAt);
-    const label = d.toDateString() === new Date().toDateString() ? "Today" : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+    const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1);
+    const label = d.toDateString() === new Date().toDateString() ? "Today" : d.toDateString() === yesterday.toDateString() ? "Yesterday"
+      : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
     if (groups.at(-1)?.label === label) groups.at(-1).items.push(a); else groups.push({ label, items: [a] });
   }
   const page = h("div", { class: childId ? "" : "top" }, childId ? nav("", () => open(() => childPage(childId))) : null, h("h1", { class: "large" }, "Alerts"),
@@ -594,7 +597,7 @@ function settingsPage() {
     f ? section(null, [row(avatar(f.me.name, 56), h("div", { class: "grow" }, h("div", { style: "font-weight:600;font-size:20px" }, f.me.name), h("div", { class: "sub" }, f.me.email))),
       buttonRow("Change Password", changePasswordDialog)]) : null,
     section(f?.family?.name || "Family", [
-      ...(f?.parents || []).map((p) => row(h("div", { class: "grow" }, p.name), h("div", { class: "value" }, p.role === "organiser" ? "Organiser" : "Parent"))),
+      ...(f?.parents || []).map((p) => row(h("div", { class: "grow" }, p.id === f.me?.id ? `${p.name} (You)` : p.name), h("div", { class: "value" }, p.role === "organiser" ? "Organiser" : "Parent"))),
       buttonRow("Invite a Parent", async () => {
         const r = await api("POST", "/v1/family/invites");
         inviteBox.hidden = false;

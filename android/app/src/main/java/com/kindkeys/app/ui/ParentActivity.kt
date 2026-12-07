@@ -157,17 +157,9 @@ class ParentActivity : IosActivity() {
                     open { childPage(c.getString("id")) }
                 }
                 r.contentDescription = c.optString("name")
-                val n = c.optInt("pendingRequests")
-                if (n > 0) r.addView(badge(n), r.childCount - 1)
             }
         }
         p.section { action("Add Child", icon = icon("plus")) { addChild() } }
-    }
-
-    private fun badge(n: Int) = TextView(this).apply {
-        text = n.toString(); textSize = 13f; typeface = Fonts.semibold; setTextColor(android.graphics.Color.WHITE); gravity = Gravity.CENTER
-        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dpf(999f); setColor(col(R.color.danger)) }
-        minWidth = dp(22); setPadding(dp(6), dp(1), dp(6), dp(1))
     }
 
     private fun childSummary(c: JSONObject): String {
@@ -253,7 +245,8 @@ class ParentActivity : IosActivity() {
             today.optInt("bonusMinutes").takeIf { it > 0 }?.let { m -> box.addView(TextView(this@ParentActivity).apply { text = "Includes ${Rules.duration(m)} of extra time"; textSize = 15f; setTextColor(col(R.color.muted)) }) }
             val values = (0 until days.length()).map { days.getJSONObject(it).optInt("minutes") }
             val labels = (0 until days.length()).map { runCatching { LocalDate.parse(days.getJSONObject(it).optString("day")).dayOfWeek.name.take(1) }.getOrDefault("") }
-            box.addView(BarChart(this@ParentActivity, values, labels, values.size - 1), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)).apply { topMargin = dp(10) })
+            // No empty chart when nothing was counted this week (an iPhone, or a phone linked today).
+            if (values.any { it > 0 }) box.addView(BarChart(this@ParentActivity, values, labels, values.size - 1), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)).apply { topMargin = dp(10) })
             view(box)
             val apps = days.optJSONObject(days.length() - 1)?.optJSONArray("apps") ?: JSONArray()
             for (i in 0 until minOf(apps.length(), 3)) apps.getJSONObject(i).let { row(it.optString("name"), value = Rules.duration(it.optInt("minutes"))) }
@@ -483,11 +476,11 @@ class ParentActivity : IosActivity() {
     private fun iphoneGuide(child: JSONObject) {
         val p = page(Page(this, "Limits on iPhone", back = { open { childPage(child.getString("id")) } }))
         p.subtitle("Apple only lets its own Screen Time limit apps on an iPhone. ReThink still checks messages and tells you about alerts. Set these up on your iPhone, with ${child.optString("name")} in your Family Sharing group:")
-        p.section {
+        p.section(footer = "An iPhone can't lock a keyboard in place. You're told if ${child.optString("name")} types with another keyboard, or ReThink Keyboard isn't used for a day.") {
             row("Downtime", sub = "Settings › Screen Time › ${child.optString("name")} › Downtime", icon = icon("moon"))
             row("App Limits", sub = "Choose limits for apps and categories.", icon = icon("hourglass"))
             row("Always Allowed", sub = "Phone, Messages and anything else they always need.", icon = icon("checkmark"))
-            row("Content & Privacy", sub = "Limit adult websites, and choose Don't Allow for Keyboard Changes so ReThink stays on.", icon = icon("shield"))
+            row("Content & Privacy", sub = "Limit adult websites.", icon = icon("shield"))
         }
         p.button("Apple's Guide", prominent = false) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://support.apple.com/108806"))) } }
     }

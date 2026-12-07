@@ -418,8 +418,8 @@ struct ChildHomeView: View {
                     }
                 }
                 Section("Ask Your Parent") {
-                    Button { asking = .time } label: { Label("Ask for More Time", systemImage: "hourglass.badge.plus") }
-                    Button { asking = .site } label: { Label("Ask to Visit a Website", systemImage: "safari") }
+                    Button { asking = .time } label: { SettingsRow(symbol: "hourglass", title: "Ask for More Time").foregroundStyle(Color.ink) }
+                    Button { asking = .site } label: { SettingsRow(symbol: "safari.fill", title: "Ask to Visit a Website").foregroundStyle(Color.ink) }
                 }
                 Section {
                     Button("Unlink This iPhone", role: .destructive) { confirmUnlink = true }

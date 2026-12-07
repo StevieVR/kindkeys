@@ -270,7 +270,7 @@ struct AppleScreenTimeGuide: View {
                 step(5, "Set a Screen Time passcode only you know.")
             }
             Section("Keep ReThink On") {
-                step(6, "In Content & Privacy Restrictions › Keyboard Changes (or Account Changes), choose Don't Allow, so ReThink Keyboard can't be removed.")
+                Text("An iPhone can't lock a keyboard in place. You're told if \(childName) types with another keyboard, or ReThink Keyboard isn't used for a day.")
             }
             Section {
                 Link(destination: URL(string: "https://support.apple.com/108806")!) {
@@ -321,9 +321,9 @@ struct ParentSettingsTab: View {
                 }
                 Section {
                     ForEach(model.family?.parents ?? []) { p in
-                        LabeledContent(p.name, value: p.role == "organiser" ? "Organiser" : "Parent")
+                        LabeledContent(p.id == model.family?.me.id ? "\(p.name) (You)" : p.name, value: p.role == "organiser" ? "Organiser" : "Parent")
                     }
-                    Button { Task { await makeInvite() } } label: { Label("Invite a Parent", systemImage: "person.badge.plus") }
+                    Button { Task { await makeInvite() } } label: { SettingsRow(symbol: "plus", title: "Invite a Parent").foregroundStyle(Color.ink) }
                     if let invite {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(invite).font(.title2.monospaced().weight(.semibold)).textSelection(.enabled)
@@ -332,7 +332,7 @@ struct ParentSettingsTab: View {
                             ShareLink(item: "Join our family on ReThink with this code: \(invite)") { Label("Share Code", systemImage: "square.and.arrow.up") }
                         }
                     }
-                    Button { joining = true } label: { Label("Join a Family", systemImage: "person.2.badge.key") }
+                    Button { joining = true } label: { SettingsRow(symbol: "person.2.fill", title: "Join a Family").foregroundStyle(Color.ink) }
                 } header: {
                     Text(model.family?.family.name ?? "Family")
                 }
