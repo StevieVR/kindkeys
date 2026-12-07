@@ -28,7 +28,7 @@ struct WelcomeView: View {
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
             }
-            .safeAreaInset(edge: .bottom) {
+            .bottomButtons {
                 VStack(spacing: 12) {
                     NavigationLink { ParentStartView() } label: { WideLabel("I'm a Parent") }
                         .prominentButton()
@@ -119,7 +119,7 @@ struct ParentStartView: View {
             }
             .padding(.horizontal, 24)
         }
-        .safeAreaInset(edge: .bottom) {
+        .bottomButtons {
             VStack(spacing: 12) {
                 NavigationLink { AccountFormView(mode: .signUp) } label: { WideLabel("Create Account") }
                     .prominentButton()
@@ -271,7 +271,7 @@ struct RecoveryKeyView: View {
                 }
                 .padding(24)
             }
-            .safeAreaInset(edge: .bottom) {
+            .bottomButtons {
                 Button(action: done) { WideLabel("Continue") }
                     .prominentButton()
                     .disabled(!saved)

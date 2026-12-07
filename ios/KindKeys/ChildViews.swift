@@ -31,7 +31,7 @@ struct ChildIntroView: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 16)
         }
-        .safeAreaInset(edge: .bottom) {
+        .bottomButtons {
             VStack(spacing: 12) {
                 Button { scanning = true } label: { WideLabel("Scan Code", symbol: "qrcode.viewfinder") }
                     .prominentButton()

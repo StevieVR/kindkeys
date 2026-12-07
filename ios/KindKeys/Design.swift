@@ -56,6 +56,17 @@ extension View {
         }
     }
 
+    /// Buttons pinned to the bottom of a page, over its scrolling content. On iOS 26+ they sit in a bar with
+    /// Liquid Glass's scroll edge effect, so whatever scrolls under them fades away rather than showing
+    /// through, as in Apple's own setup screens.
+    @ViewBuilder func bottomButtons<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        if #available(iOS 26.0, *) {
+            self.safeAreaBar(edge: .bottom) { bar() }
+        } else {
+            self.safeAreaInset(edge: .bottom) { bar().background(.bar) }
+        }
+    }
+
     /// Content settling in when a page first shows: a short fade and rise, like Apple's setup screens.
     func appearAnimation(delay: Double = 0) -> some View { modifier(AppearAnimation(delay: delay)) }
 }
