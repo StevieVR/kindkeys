@@ -18,6 +18,11 @@ class Prefs(context: Context) {
         get() = str("role")
         set(v) = put("role", v)
 
+    /** The app's theme, chosen in Settings: "light" (the default), "dark", or "system" to follow the phone. */
+    var theme: String
+        get() = str("theme") ?: "light"
+        set(v) = put("theme", v)
+
     var serverUrl: String
         get() = str("server") ?: ctx.getString(R.string.default_server)
         set(v) = put("server", v)
@@ -97,8 +102,10 @@ class Prefs(context: Context) {
     /** Forget everything except the chosen server. */
     fun clear() {
         val server = str("server")
+        val theme = str("theme")
         sp.edit().clear().apply()
         if (server != null) put("server", server)
+        if (theme != null) put("theme", theme) // the phone's choice, not the account's
     }
 
     companion object {

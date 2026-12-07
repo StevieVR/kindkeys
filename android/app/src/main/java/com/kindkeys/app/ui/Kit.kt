@@ -45,8 +45,9 @@ import java.net.UnknownHostException
 import java.util.concurrent.Executors
 import kotlin.math.min
 
-// An iOS-style toolkit for plain Android views: inset grouped lists, large titles, a glass navigation bar,
-// a floating tab bar, iOS switches, capsule buttons, alerts and menus, and outline symbols like SF Symbols.
+// ReThink's toolkit for plain Android views, in ReThink's own look (the same as the parent website's): a big
+// title, grouped cards of rows, a floating tab bar, switches, rounded buttons, alerts and menus, and Lucide's
+// outline symbols. (The iPhone app is the one that looks like Apple's own.)
 
 fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 fun Context.dpf(v: Float) = v * resources.displayMetrics.density
@@ -94,12 +95,12 @@ object Fonts {
 
 // ---- symbols ---------------------------------------------------------------------------------------
 
-/** Symbols on a 24×24 grid: Lucide's outlines (Icons.kt), in the spirit of SF Symbols, and ReThink's solid tab symbols (Symbols.kt). */
+/** Outline symbols on a 24×24 grid (Lucide's, see Icons.kt). */
 class Glyph(private val name: String, private var color: Int, private val stroke: Float = 1.7f) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
-    private val shapes = Symbols.SHAPES[name] ?: Icons.SHAPES[name] ?: Icons.SHAPES.getValue("circle")
+    private val shapes = Icons.SHAPES[name] ?: Icons.SHAPES.getValue("circle")
 
     override fun draw(canvas: Canvas) {
         val b = bounds
@@ -110,7 +111,7 @@ class Glyph(private val name: String, private var color: Int, private val stroke
         paint.color = color
         paint.strokeWidth = stroke
         for (shape in shapes) {
-            paint.style = when { shape.solid -> Paint.Style.FILL; shape.fill -> Paint.Style.FILL_AND_STROKE; else -> Paint.Style.STROKE }
+            paint.style = if (shape.fill) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
             canvas.drawPath(shape.path, paint)
         }
         canvas.restore()
@@ -122,7 +123,7 @@ class Glyph(private val name: String, private var color: Int, private val stroke
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 
-    class Shape(val path: Path, val fill: Boolean = false, val solid: Boolean = false)
+    class Shape(val path: Path, val fill: Boolean = false)
 
     companion object {
         /** A small SVG path reader: absolute M, L, C, Q and Z. */
@@ -153,10 +154,10 @@ fun Context.glyphView(name: String, color: Int, size: Int = 22, stroke: Float = 
     layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
 }
 
-/** A Settings-style icon, as in iOS Settings: a white symbol on a tile of one flat grey (iOS's systemGray). */
-fun Context.iconBox(name: String, size: Int = 30) = FrameLayout(this).apply {
-    background = GradientDrawable().apply { cornerRadius = dpf(size * 0.24f); setColor(col(R.color.tile)) }
-    addView(ImageView(context).apply { setImageDrawable(Glyph(name, Color.WHITE, 2f)) }, FrameLayout.LayoutParams(dp(size - 12), dp(size - 12), Gravity.CENTER))
+/** A row's icon: a dark symbol on a soft grey tile, the same grey for every row. */
+fun Context.iconBox(name: String, size: Int = 36) = FrameLayout(this).apply {
+    background = GradientDrawable().apply { cornerRadius = dpf(size * 0.28f); setColor(col(R.color.tile)) }
+    addView(ImageView(context).apply { setImageDrawable(Glyph(name, col(R.color.tile_ink), 2f)) }, FrameLayout.LayoutParams(dp(size - 16), dp(size - 16), Gravity.CENTER))
     layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
 }
@@ -196,31 +197,61 @@ fun Context.avatar(name: String?, size: Int = 44) = View(this).apply {
     layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
 }
 
-// ---- the iOS switch ------------------------------------------------------------------------------
+// ---- the switch ------------------------------------------------------------------------------------------
 
-class IosSwitch(context: Context) : View(context) {
+/**
+ * ReThink's switch: a rounded 46 × 28 track, grey when off and black when on (white in dark mode, with a
+ * dark thumb), and a white thumb with a soft shadow that carries a tick when it's on. The thumb widens a little under a finger.
+ */
+class ToggleSwitch(context: Context) : View(context) {
     var checked = false
         private set
     var onChange: ((Boolean) -> Unit)? = null
     private var pos = 0f
-    /** How far the knob has stretched under a finger, 0 to 1 (iOS widens it while it's held). */
-    private var stretch = 0f
-    private var stretching: ValueAnimator? = null
+    /** How far the thumb has widened under a finger, 0 to 1. */
+    private var press = 0f
+    private var pressing: ValueAnimator? = null
     private var moving: ValueAnimator? = null
     private val track = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    /** The bright rim of the glass lens the knob becomes while it's held. */
-    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = context.dpf(1f) }
-    /** The lens's soft shadow, drawn only outside it so the glass stays clear. */
-    private val haze = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; style = Paint.Style.STROKE }
-    private val lens = android.graphics.Path()
+    private val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    /** Lucide's check, in the thumb when it's on. */
+    private val tick = Glyph("checkmark", context.col(R.color.switch_tick), 3.2f)
     private val on = context.col(R.color.switch_on)
+    private val thumbOn = context.col(R.color.switch_thumb_on)
     private val off = context.col(R.color.switch_off)
 
     init {
         isClickable = true
         contentDescription = "Switch"
-        setOnClickListener { set(!checked, animate = true, notify = true) }
+        setOnClickListener {
+            flipped = java.lang.ref.WeakReference(this); flippedAt = android.os.SystemClock.uptimeMillis()
+            set(!checked, animate = true, notify = true)
+        }
+    }
+
+    /**
+     * When the page is drawn again because this switch was flipped (to show more rows, say), the new switch
+     * takes over from the old one mid-slide instead of appearing already on: called once it has its title.
+     */
+    fun carryOn() {
+        val old = flipped?.get() ?: return
+        if (old === this || android.os.SystemClock.uptimeMillis() - flippedAt > 600) return
+        if (old.contentDescription != contentDescription || old.checked != checked || Motion.reduced(context)) return
+        flipped = java.lang.ref.WeakReference(this)
+        pos = old.pos
+        moving = ValueAnimator.ofFloat(pos, if (checked) 1f else 0f).apply {
+            duration = Motion.toggle.ms
+            interpolator = Motion.toggle
+            addUpdateListener { pos = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    private companion object {
+        /** The switch last flipped by a finger, and when. */
+        var flipped: java.lang.ref.WeakReference<ToggleSwitch>? = null
+        var flippedAt = 0L
     }
 
     fun set(value: Boolean, animate: Boolean = false, notify: Boolean = false) {
@@ -243,29 +274,24 @@ class IosSwitch(context: Context) : View(context) {
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> stretchTo(1f)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> stretchTo(0f)
+            MotionEvent.ACTION_DOWN -> pressTo(1f)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pressTo(0f)
         }
         return super.onTouchEvent(event)
     }
 
-    private fun stretchTo(target: Float) {
-        stretching?.cancel()
-        if (Motion.reduced(context)) { stretch = target; invalidate(); return }
-        stretching = ValueAnimator.ofFloat(stretch, target).apply {
-            duration = 160
+    private fun pressTo(target: Float) {
+        pressing?.cancel()
+        if (Motion.reduced(context)) { press = target; invalidate(); return }
+        pressing = ValueAnimator.ofFloat(press, target).apply {
+            duration = 120
             interpolator = Motion.easeOut
-            addUpdateListener { stretch = it.animatedValue as Float; invalidate() }
+            addUpdateListener { press = it.animatedValue as Float; invalidate() }
             start()
         }
     }
 
-    /** Room around the track for the held knob, which swells past the track's edges as on iOS 26. Rows give the
-     *  switch this much negative margin, so the track itself still sits where a 63 × 28 switch would. */
-    val bleed = context.dp(8)
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
-        setMeasuredDimension(context.dp(63) + 2 * bleed, context.dp(28) + 2 * bleed)
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(context.dp(46), context.dp(28))
 
     override fun getAccessibilityClassName(): CharSequence = android.widget.Switch::class.java.name
     override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
@@ -274,41 +300,31 @@ class IosSwitch(context: Context) : View(context) {
         info.isChecked = checked
     }
 
-    /**
-     * iOS 26's switch, measured from the iPhone app: a 63 × 28 track (grey when off, green when on) and a flat
-     * white pill of a knob, 37 × 24, 2 in from the edge, with no shadow. While a finger is on it the knob swells
-     * into a clear glass lens (47 × 34) that shows the track through it, and shrinks back when let go.
-     */
     override fun onDraw(canvas: Canvas) {
-        canvas.translate(bleed.toFloat(), bleed.toFloat())
-        val w = (width - 2 * bleed).toFloat(); val h = (height - 2 * bleed).toFloat()
+        val w = width.toFloat(); val h = height.toFloat()
         track.color = blend(off, on, pos)
         canvas.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, track)
-        val pad = context.dpf(2f)
-        val restW = context.dpf(37f)
-        val cx = pad + (w - 2 * pad - restW) * pos + restW / 2
-        val kw = restW + context.dpf(10f) * stretch
-        val kh = h - 2 * pad + context.dpf(10f) * stretch
-        val l = cx - kw / 2; val t = h / 2 - kh / 2
-        if (stretch > 0f) {
-            lens.reset()
-            lens.addRoundRect(l, t, l + kw, t + kh, kh / 2, kh / 2, android.graphics.Path.Direction.CW)
-            canvas.save()
-            canvas.clipOutPath(lens)
-            canvas.translate(0f, context.dpf(1f))
-            for (k in 1..4) {
-                haze.strokeWidth = context.dpf(1.2f) * k
-                haze.alpha = (12 * stretch).toInt()
-                canvas.drawRoundRect(l, t, l + kw, t + kh, kh / 2, kh / 2, haze)
-            }
-            canvas.restore()
-        }
-        knob.alpha = (255 - 215 * stretch).toInt()
-        canvas.drawRoundRect(l, t, l + kw, t + kh, kh / 2, kh / 2, knob)
-        if (stretch > 0f) {
-            rim.alpha = (235 * stretch).toInt()
-            val i = rim.strokeWidth / 2
-            canvas.drawRoundRect(l + i, t + i, l + kw - i, t + kh - i, kh / 2 - i, kh / 2 - i, rim)
+        val pad = context.dpf(3f)
+        val d = h - 2 * pad
+        val extra = context.dpf(3f) * press
+        // The thumb widens towards the middle: to the right when off, to the left when on.
+        val l = pad + (w - 2 * pad - d) * pos - extra * pos
+        val r = l + d + extra
+        val t = pad; val b = pad + d
+        // A soft shadow under the thumb.
+        shade.alpha = 26
+        canvas.drawRoundRect(l, t + context.dpf(1f), r, b + context.dpf(1f), d / 2, d / 2, shade)
+        shade.alpha = 12
+        canvas.drawRoundRect(l - context.dpf(0.5f), t + context.dpf(1.5f), r + context.dpf(0.5f), b + context.dpf(2f), d / 2, d / 2, shade)
+        thumb.color = blend(Color.WHITE, thumbOn, pos)
+        canvas.drawRoundRect(l, t, r, b, d / 2, d / 2, thumb)
+        if (pos > 0.01f) {
+            // The tick, fading in as the thumb reaches the on side.
+            val half = d * 0.29f
+            val cx = (l + r) / 2; val cy = (t + b) / 2
+            tick.setBounds((cx - half).toInt(), (cy - half).toInt(), (cx + half).toInt(), (cy + half).toInt())
+            tick.alpha = (255 * pos).toInt()
+            tick.draw(canvas)
         }
     }
 
@@ -327,21 +343,21 @@ private fun Context.pressable(color: Int, pressed: Int, radius: Float) = StateLi
     setExitFadeDuration(250)
 }
 
-/** iOS 26's capsule buttons: [prominent] is filled with the tint, otherwise a grey glass capsule. */
+/** ReThink's buttons: rounded rectangles; [prominent] is filled blue, otherwise blue words on a soft blue (red for [destructive]). */
 fun Context.capsule(label: String, prominent: Boolean = true, destructive: Boolean = false, small: Boolean = false, onClick: (TextView) -> Unit) =
     TextView(this).apply {
         text = label
         gravity = Gravity.CENTER
         typeface = Fonts.semibold
-        textSize = if (small) 15f else 17f
+        textSize = if (small) 14f else 16f
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-        val fill = when { destructive && prominent -> col(R.color.danger); prominent -> col(R.color.accent); else -> col(R.color.fill) }
+        val fill = when { destructive && prominent -> col(R.color.danger); prominent -> col(R.color.accent); destructive -> col(R.color.danger_soft); else -> col(R.color.accent_soft) }
         setTextColor(when { destructive && prominent -> Color.WHITE; prominent -> col(R.color.accent_ink); destructive -> col(R.color.danger); else -> col(R.color.accent) })
-        background = GradientDrawable().apply { cornerRadius = dpf(999f); setColor(fill) }
+        background = GradientDrawable().apply { cornerRadius = dpf(if (small) 10f else 12f); setColor(fill) }
         pressEffect()
-        setPadding(dp(if (small) 14 else 20), dp(if (small) 6 else 14), dp(if (small) 14 else 20), dp(if (small) 6 else 14))
-        minHeight = dp(if (small) 32 else 52)
+        setPadding(dp(if (small) 14 else 18), dp(if (small) 7 else 13), dp(if (small) 14 else 18), dp(if (small) 7 else 13))
+        minHeight = dp(if (small) 36 else 50)
         isClickable = true
         setOnClickListener {
             if (!isEnabled) return@setOnClickListener
@@ -350,28 +366,24 @@ fun Context.capsule(label: String, prominent: Boolean = true, destructive: Boole
         }
     }
 
-/** iOS 26's Liquid Glass for small floating controls: a frosted capsule with a fine light edge. */
-fun Context.glassPill(): Drawable = GradientDrawable().apply {
-    cornerRadius = dpf(999f)
-    setColor(col(R.color.glass_button))
-    setStroke(maxOf(1, dp(1) / 2), col(R.color.glass_edge))
+/** A card's surface: its colour, rounded [radius], with a fine edge. For cards, Back and the tab bar. */
+fun Context.chip(radius: Float = 12f, color: Int = R.color.card): Drawable = GradientDrawable().apply {
+    cornerRadius = dpf(radius)
+    setColor(col(color))
+    setStroke(maxOf(1, dp(1)), col(R.color.edge))
 }
 
 fun View.enabled(on: Boolean) { isEnabled = on; alpha = if (on) 1f else 0.4f }
 
-/**
- * iOS 26's touch on a Liquid Glass button: it swells a little under the finger (a few points whatever its
- * size) and springs back when let go, rather than shrinking and dimming.
- */
+/** A touch on a button: it dips a little under the finger and springs back when let go. */
 fun View.pressEffect() {
     setOnTouchListener { v, e ->
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> if (v.isEnabled && !Motion.reduced(v.context)) {
-                val grow = if (v.width > 0) (1f + v.context.dpf(8f) / v.width).coerceIn(1.02f, 1.12f) else 1.04f
-                v.animate().scaleX(grow).scaleY(grow).setDuration(Motion.press.ms).setInterpolator(Motion.press).start()
+                v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).setInterpolator(Motion.easeOut).start()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                v.animate().scaleX(1f).scaleY(1f).setDuration(Motion.release.ms).setInterpolator(Motion.release).start()
+                v.animate().scaleX(1f).scaleY(1f).setDuration(Motion.snappy.ms).setInterpolator(Motion.snappy).start()
         }
         false
     }
@@ -405,14 +417,16 @@ object Motion {
     val push = android.view.animation.PathInterpolator(0.32f, 0.72f, 0f, 1f)
     val easeOut = android.view.animation.PathInterpolator(0.25f, 0.1f, 0.25f, 1f)
     val easeInOut = android.view.animation.PathInterpolator(0.42f, 0f, 0.58f, 1f)
+    /** Fast at first and gently settling: things arriving, like another tab's page. */
+    val decelerate = android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f)
     const val PUSH_MS = 440L
     /** SwiftUI's .smooth (no bounce), .snappy (a little) and the glass press and release. */
     val smooth = Spring(0.5f, 1f)
     val snappy = Spring(0.45f, 0.85f)
     val press = Spring(0.25f, 0.9f)
     val release = Spring(0.4f, 0.62f)
-    /** The tab bar's selection, gliding to the tab that was tapped. */
-    val lens = Spring(0.55f, 0.75f)
+    /** The tab bar's pill, sliding over to the tab that was tapped. */
+    val lens = Spring(0.45f, 0.82f)
     /** An action sheet coming up, and an alert settling to its size. */
     val sheet = Spring(0.42f, 0.95f)
     val alert = Spring(0.38f, 1f)
@@ -442,10 +456,11 @@ class Page(
 ) {
     private val ctx: Context = activity
     val root = FrameLayout(ctx).apply { setBackgroundColor(ctx.col(R.color.bg)) }
-    private val scroll = ScrollView(ctx).apply { isFillViewport = true; clipToPadding = false }
+    private val scroll = ScrollView(ctx).apply { isFillViewport = true; clipToPadding = false; tag = BODY }
     val content = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     private val bar = FrameLayout(ctx)
     private val smallTitle = TextView(ctx)
+    private val barLine = View(ctx)
     private var largeTitle: TextView? = null
     /** The view the bar's small title waits for: it shows once this has scrolled up under the bar. */
     private var titleAnchor: View? = null
@@ -460,44 +475,41 @@ class Page(
         scroll.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // The bar: clear at the top; once the page scrolls under it, iOS 26's scroll edge effect, the page
-        // fading out under the bar rather than a hard line.
-        val bgc = ctx.col(R.color.bg)
-        bar.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(bgc, bgc, (bgc and 0xFFFFFF) or (0xD8 shl 24), bgc and 0xFFFFFF)).apply { alpha = 0 }
+        // The bar: clear at the top; once the page scrolls under it, the page's colour with a fine line under it.
+        bar.background = ColorDrawable(ctx.col(R.color.bg)).apply { alpha = 0 }
+        bar.addView(barLine.apply { setBackgroundColor(ctx.col(R.color.line)); alpha = 0f },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxOf(1, ctx.dp(1)), Gravity.BOTTOM))
         smallTitle.apply {
             text = title ?: ""
-            typeface = Fonts.semibold; textSize = 17f; setTextColor(ctx.col(R.color.ink)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            typeface = Fonts.semibold; textSize = 16f; setTextColor(ctx.col(R.color.ink)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             alpha = if (large) 0f else 1f
             gravity = Gravity.CENTER
         }
         bar.addView(smallTitle, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight, Gravity.TOP).apply { marginStart = ctx.dp(90); marginEnd = ctx.dp(90) })
         if (back != null) {
-            // iOS 26: a round glass button with just the chevron.
+            // A rounded square on the card's colour, with the chevron.
             val b = FrameLayout(ctx).apply {
-                background = ctx.glassPill()
-                addView(ctx.glyphView("chevron.left", ctx.col(R.color.ink), 22, 2.2f), FrameLayout.LayoutParams(ctx.dp(22), ctx.dp(22), Gravity.CENTER))
+                background = ctx.chip(12f)
+                addView(ctx.glyphView("chevron.left", ctx.col(R.color.ink), 20, 2.2f), FrameLayout.LayoutParams(ctx.dp(20), ctx.dp(20), Gravity.CENTER))
                 isClickable = true; contentDescription = "Back"
-                elevation = ctx.dpf(2f)
                 pressEffect()
                 setOnClickListener { (activity as? IosActivity)?.hint(IosActivity.Move.POP); back() }
             }
-            bar.addView(b, FrameLayout.LayoutParams(ctx.dp(44), ctx.dp(44), Gravity.TOP or Gravity.START).apply { marginStart = ctx.dp(16); topMargin = ctx.dp(2) })
+            bar.addView(b, FrameLayout.LayoutParams(ctx.dp(40), ctx.dp(40), Gravity.TOP or Gravity.START).apply { marginStart = ctx.dp(16); topMargin = ctx.dp(4) })
         }
         if (action != null) {
             bar.addView(TextView(ctx).apply {
-                text = action.first; textSize = 17f; typeface = Fonts.semibold; setTextColor(ctx.col(R.color.ink))
-                gravity = Gravity.CENTER; setPadding(ctx.dp(16), 0, ctx.dp(16), 0); isClickable = true
-                background = ctx.glassPill()
-                elevation = ctx.dpf(2f)
+                text = action.first; textSize = 16f; typeface = Fonts.semibold; setTextColor(ctx.col(R.color.ink))
+                gravity = Gravity.CENTER; setPadding(ctx.dp(14), 0, ctx.dp(14), 0); isClickable = true
+                background = ctx.chip(12f)
                 pressEffect()
                 setOnClickListener { action.second() }
-            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ctx.dp(44), Gravity.TOP or Gravity.END).apply { marginEnd = ctx.dp(16); topMargin = ctx.dp(2) })
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ctx.dp(40), Gravity.TOP or Gravity.END).apply { marginEnd = ctx.dp(16); topMargin = ctx.dp(4) })
         }
         root.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight))
 
         if (large && title != null) {
-            largeTitle = text(title, 34f, weight = 700, top = 4, bottom = 10).apply { letterSpacing = 0.01f; setPadding(ctx.dp(4), 0, 0, 0) }
+            largeTitle = text(title, 30f, weight = 700, top = 8, bottom = 16).apply { letterSpacing = -0.02f; setPadding(ctx.dp(4), 0, 0, 0) }
         }
         tabs?.let { root.addView(it.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)) }
 
@@ -513,11 +525,11 @@ class Page(
                 top = insets.systemWindowInsetTop; bottom = insets.systemWindowInsetBottom; left = insets.systemWindowInsetLeft; right = insets.systemWindowInsetRight
             }
             topInset = top
-            bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply { height = top + barHeight + ctx.dp(14) }
+            bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply { height = top + barHeight + ctx.dp(4) }
             bar.setPadding(left, top, right, 0)
             val tabSpace = if (tabs != null) ctx.dp(96) else ctx.dp(32)
             content.setPadding(left + ctx.dp(16), top + barHeight, right + ctx.dp(16), bottom + tabSpace)
-            tabs?.view?.let { v -> v.layoutParams = (v.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = bottom + ctx.dp(10) } }
+            tabs?.view?.let { v -> v.layoutParams = (v.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = bottom + ctx.dp(14) } }
             insets
         }
         (activity as? IosActivity)?.setBack(back)
@@ -534,12 +546,22 @@ class Page(
     }
 
     private fun onScrolled(y: Int) {
-        val glass = (y / ctx.dpf(12f)).coerceIn(0f, 1f)
-        bar.background.alpha = (glass * 255).toInt()
+        val under = (y / ctx.dpf(12f)).coerceIn(0f, 1f)
+        bar.background.alpha = (under * 255).toInt()
+        barLine.alpha = under
         (largeTitle ?: titleAnchor)?.let { smallTitle.alpha = ((y - it.bottom + barHeight + ctx.dp(8)) / ctx.dpf(16f)).coerceIn(0f, 1f) }
     }
 
-    fun scrollTo(y: Int) = scroll.post { scroll.scrollTo(0, y) }
+    /** Scrolls to [y] once the page is laid out, before it's first drawn, so a redrawn page never shows its top first. */
+    fun scrollTo(y: Int) {
+        scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                scroll.viewTreeObserver.removeOnPreDrawListener(this)
+                scroll.scrollTo(0, y)
+                return true
+            }
+        })
+    }
 
     /** Keeps the bar's title hidden until [v] (a name under a picture, say) scrolls up under the bar, as iOS does. */
     fun titleAfter(v: View) { titleAnchor = v; smallTitle.alpha = 0f }
@@ -589,8 +611,8 @@ class Page(
             parts += box
             glyph = g
         }
-        parts += text(title, 28f, weight = 700, center = true, bottom = 8)
-        if (body != null) parts += text(body, 17f, R.color.muted, center = true, bottom = 24).apply { setPadding(ctx.dp(8), 0, ctx.dp(8), 0) }
+        parts += text(title, 26f, weight = 700, center = true, bottom = 8).apply { letterSpacing = -0.02f }
+        if (body != null) parts += text(body, 16f, R.color.muted, center = true, bottom = 24).apply { setPadding(ctx.dp(8), 0, ctx.dp(8), 0) }
         if (still || Motion.reduced(ctx)) return
         for (v in parts) {
             v.alpha = 0f
@@ -615,33 +637,34 @@ class Page(
     companion object {
         /** The tag on a page that only shows a spinner. */
         const val LOADING = "loading"
+        /** The tag on the page's scrolling body: what moves when another tab's page arrives. */
+        const val BODY = "body"
     }
 
     fun section(header: String? = null, footer: CharSequence? = null, build: Section.() -> Unit = {}): Section {
-        // iOS 26's inset grouped lists (measured from the iPhone app): headers as written, 17 semibold grey, lined
-        // up with the rows' words 20 in from the card's edge; cards rounded 26.
-        if (header != null) text(header, 17f, R.color.muted, weight = 600, bottom = 8).apply { setPadding(ctx.dp(20), 0, ctx.dp(20), 0) }
+        // A small grey heading over a white card of rows, rounded 16 with a fine edge, and a note under it.
+        if (header != null) text(header, 13f, R.color.muted, weight = 600, bottom = 8).apply { setPadding(ctx.dp(4), 0, ctx.dp(4), 0) }
         val list = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { cornerRadius = ctx.dpf(26f); setColor(ctx.col(R.color.card)) }
+            background = ctx.chip(16f)
             clipToOutline = true
         }
-        content.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ctx.dp(if (footer != null) 7 else 32) })
+        content.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ctx.dp(if (footer != null) 8 else 28) })
         val s = Section(ctx, list)
         s.build()
-        if (footer != null) text(footer, 13f, R.color.muted, bottom = 32).apply { setPadding(ctx.dp(20), 0, ctx.dp(20), 0) }
+        if (footer != null) text(footer, 13f, R.color.muted, bottom = 28).apply { setPadding(ctx.dp(4), 0, ctx.dp(4), 0); setLineSpacing(0f, 1.2f) }
         return s
     }
 }
 
-/** One inset grouped list. */
+/** One card of rows. */
 class Section(private val ctx: Context, val list: LinearLayout) {
     private var count = 0
 
     private fun addRow(v: View, inset: Int) {
         if (count++ > 0) {
             list.addView(View(ctx).apply { setBackgroundColor(ctx.col(R.color.line)) },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxOf(1, ctx.dp(1) / 2)).apply { marginStart = inset })
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxOf(1, ctx.dp(1))).apply { marginStart = inset })
         }
         list.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
@@ -649,12 +672,12 @@ class Section(private val ctx: Context, val list: LinearLayout) {
     private fun base(icon: View?): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = ctx.dp(if (icon != null) 59 else 52)
-        setPadding(ctx.dp(20), ctx.dp(11), ctx.dp(20), ctx.dp(11))
+        minimumHeight = ctx.dp(if (icon != null) 60 else 56)
+        setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12))
         icon?.let { addView(it); (it.layoutParams as LinearLayout.LayoutParams).marginEnd = ctx.dp(14) }
     }
 
-    private fun insetFor(icon: View?) = if (icon != null) ctx.dp(20 + 30 + 14) else ctx.dp(20)
+    private fun insetFor(icon: View?) = if (icon != null) ctx.dp(16 + 36 + 14) else ctx.dp(16)
 
     fun icon(name: String) = ctx.iconBox(name)
 
@@ -666,16 +689,16 @@ class Section(private val ctx: Context, val list: LinearLayout) {
         val r = base(icon)
         val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         val t = TextView(ctx).apply {
-            text = title; textSize = 17f; setTextColor(ctx.col(titleColor)); typeface = if (bold) Fonts.semibold else Fonts.regular
+            text = title; textSize = 16f; setTextColor(ctx.col(titleColor)); typeface = if (bold) Fonts.semibold else if (titleColor == R.color.ink) Fonts.regular else Fonts.medium
         }
         texts.addView(t)
-        if (sub != null) texts.addView(TextView(ctx).apply { text = sub; textSize = 15f; setTextColor(ctx.col(R.color.muted)); setPadding(0, ctx.dp(1), 0, 0) })
+        if (sub != null) texts.addView(TextView(ctx).apply { text = sub; textSize = 14f; setTextColor(ctx.col(R.color.muted)); setPadding(0, ctx.dp(2), 0, 0) })
         // A gap between the words and whatever is on the right (a value, a switch, a button).
         r.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ctx.dp(10) })
         if (value != null) r.addView(TextView(ctx).apply {
-            text = value; textSize = 17f; setTextColor(ctx.col(R.color.muted)); gravity = Gravity.END; maxLines = 1
+            text = value; textSize = 16f; setTextColor(ctx.col(R.color.muted)); gravity = Gravity.END; maxLines = 1
         })
-        if (chevron) r.addView(ctx.glyphView("chevron.right", ctx.col(R.color.faint), 18, 2.2f).apply {
+        if (chevron) r.addView(ctx.glyphView("chevron.right", ctx.col(R.color.faint), 16, 2.4f).apply {
             (layoutParams as LinearLayout.LayoutParams).marginStart = ctx.dp(6)
         })
         if (onClick != null) {
@@ -690,19 +713,20 @@ class Section(private val ctx: Context, val list: LinearLayout) {
         return r
     }
 
-    fun toggle(title: CharSequence, on: Boolean, icon: View? = null, sub: CharSequence? = null, onChange: (Boolean) -> Unit): IosSwitch {
+    fun toggle(title: CharSequence, on: Boolean, icon: View? = null, sub: CharSequence? = null, onChange: (Boolean) -> Unit): ToggleSwitch {
         val r = row(title, sub = sub, icon = icon)
-        val s = IosSwitch(ctx).apply { set(on); this.onChange = onChange; contentDescription = title.toString() }
-        r.clipToPadding = false // the held knob reaches into the row's margin
-        r.addView(s, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            setMargins(-s.bleed, -s.bleed, -s.bleed, -s.bleed)
-        })
+        val s = ToggleSwitch(ctx).apply { set(on); this.onChange = onChange; contentDescription = title.toString(); carryOn() }
+        r.addView(s)
         return s
     }
 
     /** A tinted text row, like "Add Child" or a red "Delete Account". */
-    fun action(title: String, destructive: Boolean = false, icon: View? = null, onClick: () -> Unit) =
-        row(title, titleColor = if (destructive) R.color.danger else R.color.accent, icon = icon, onClick = onClick)
+    fun action(title: String, destructive: Boolean = false, icon: View? = null, onClick: () -> Unit): LinearLayout {
+        val color = if (destructive) R.color.danger else R.color.accent
+        // The tile's symbol takes the row's colour too.
+        ((icon as? FrameLayout)?.getChildAt(0) as? ImageView)?.let { (it.drawable as? Glyph)?.tint(ctx.col(color)) }
+        return row(title, titleColor = color, icon = icon, onClick = onClick)
+    }
 
     /** A row that opens a menu of choices, showing the chosen one. */
     fun <T> picker(title: String, options: List<Pair<String, T>>, selected: T, icon: View? = null, sub: String? = null, onPick: (T) -> Unit): LinearLayout {
@@ -718,7 +742,7 @@ class Section(private val ctx: Context, val list: LinearLayout) {
         }
         value.apply {
             text = options.firstOrNull { it.second == selected }?.first ?: ""
-            textSize = 17f; setTextColor(ctx.col(R.color.muted))
+            textSize = 16f; setTextColor(ctx.col(R.color.muted))
         }
         r.addView(value)
         r.addView(ctx.glyphView("chevron.updown", ctx.col(R.color.faint), 16, 2.2f).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = ctx.dp(4) })
@@ -727,12 +751,12 @@ class Section(private val ctx: Context, val list: LinearLayout) {
 
     fun field(hint: String, value: String = "", type: Int = InputType.TYPE_CLASS_TEXT, icon: View? = null, label: String? = null): EditText {
         val r = base(icon)
-        if (label != null) r.addView(TextView(ctx).apply { text = label; textSize = 17f; setTextColor(ctx.col(R.color.ink)); minWidth = ctx.dp(110) })
+        if (label != null) r.addView(TextView(ctx).apply { text = label; textSize = 16f; setTextColor(ctx.col(R.color.ink)); minWidth = ctx.dp(110) })
         val e = EditText(ctx).apply {
             this.hint = hint
             setText(value)
             inputType = type
-            textSize = 17f
+            textSize = 16f
             setTextColor(ctx.col(R.color.ink))
             setHintTextColor(ctx.col(R.color.faint))
             background = null
@@ -747,8 +771,8 @@ class Section(private val ctx: Context, val list: LinearLayout) {
 
     /** Any view as a row. */
     fun view(v: View, pad: Boolean = true): View {
-        val wrap = FrameLayout(ctx).apply { if (pad) setPadding(ctx.dp(20), ctx.dp(14), ctx.dp(20), ctx.dp(14)); addView(v) }
-        addRow(wrap, ctx.dp(20))
+        val wrap = FrameLayout(ctx).apply { if (pad) setPadding(ctx.dp(16), ctx.dp(14), ctx.dp(16), ctx.dp(14)); addView(v) }
+        addRow(wrap, ctx.dp(16))
         return wrap
     }
 }
@@ -756,14 +780,13 @@ class Section(private val ctx: Context, val list: LinearLayout) {
 // ---- tab bar -------------------------------------------------------------------------------------------
 
 /**
- * iOS 26's floating glass tab bar. Tapping a tab swaps the page at once, as iOS does, while the selection
- * glides over to the new tab, swelling into a clear glass lens on the way and settling back into the grey
- * capsule. Each page builds its own bar, so the bar that replaces this one picks up where the
- * selection came from.
+ * ReThink's tab bar: a floating card at the bottom with a soft pill behind the chosen tab's icon; the icons
+ * are black, as the user chose. Tapping a tab swaps the page at once while the pill slides over to it on a
+ * spring. Each page builds its own bar, so the bar that replaces this one picks up where the pill came from.
  */
 class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected: String, onSelect: (String) -> Unit) {
     private companion object {
-        /** The tab bar (by its tabs) and tab the selection last left, and when: read by the next bar. */
+        /** The tab bar (by its tabs) and tab the pill last left, and when: read by the next bar. */
         var leftFrom: Pair<String, Int>? = null
         var leftAt = 0L
     }
@@ -773,9 +796,9 @@ class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected:
     private val items = ArrayList<View>()
     private val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
     private val bar = Bar(ctx).apply {
-        setPadding(ctx.dp(5), ctx.dp(5), ctx.dp(5), ctx.dp(5))
-        background = ctx.glassPill()
-        elevation = ctx.dpf(10f)
+        setPadding(ctx.dp(6), ctx.dp(6), ctx.dp(6), ctx.dp(6))
+        background = ctx.chip(20f, R.color.bar)
+        elevation = ctx.dpf(8f)
         addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     val view: View get() = bar
@@ -783,16 +806,21 @@ class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected:
     init {
         tabs.forEachIndexed { i, (id, label, glyph) ->
             val on = i == chosen
-            val tint = ctx.col(R.color.ink) // the tab bar stays black, as on the iPhone
             val item = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(ctx.dp(24), ctx.dp(8), ctx.dp(24), ctx.dp(6))
-                // A 28 dp symbol, as on the iPhone; the view is wider for the family, which is wider than it is tall.
-                addView(ImageView(ctx).apply { setImageDrawable(Glyph(glyph, tint)) }, LinearLayout.LayoutParams(ctx.dp(34), ctx.dp(28)))
+                gravity = Gravity.CENTER_HORIZONTAL
+                minimumWidth = ctx.dp(88)
+                setPadding(ctx.dp(12), 0, ctx.dp(12), ctx.dp(5))
+                // The icon, in the pill's 60 × 32.
+                addView(FrameLayout(ctx).apply {
+                    addView(ImageView(ctx).apply { setImageDrawable(Glyph(glyph, ctx.col(R.color.ink), if (on) 2.2f else 1.8f)) },
+                        FrameLayout.LayoutParams(ctx.dp(22), ctx.dp(22), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(ctx.dp(60), ctx.dp(32)))
                 // Its own width: a full-width label in a wrap-content column would be cut to the icon's width.
-                addView(TextView(ctx).apply { text = label; textSize = 10.5f; typeface = if (on) Fonts.semibold else Fonts.weight(500); setTextColor(tint); gravity = Gravity.CENTER; maxLines = 1 },
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                addView(TextView(ctx).apply {
+                    text = label; textSize = 12f; typeface = if (on) Fonts.semibold else Fonts.weight(500)
+                    setTextColor(ctx.col(if (on) R.color.ink else R.color.muted)); gravity = Gravity.CENTER; maxLines = 1
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(2) })
                 isClickable = true
                 contentDescription = label
                 if (Build.VERSION.SDK_INT >= 30) stateDescription = if (on) "Selected" else null
@@ -800,14 +828,14 @@ class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected:
                     if (on) return@setOnClickListener
                     leftFrom = key to chosen
                     leftAt = android.os.SystemClock.uptimeMillis()
-                    (ctx as? IosActivity)?.hint(IosActivity.Move.NONE)
+                    (ctx as? IosActivity)?.hint(IosActivity.Move.TAB)
                     onSelect(id)
                 }
             }
             items += item
             row.addView(item)
         }
-        // Place the selection once the tabs have their sizes, before the bar is first drawn.
+        // Place the pill once the tabs have their sizes, before the bar is first drawn.
         bar.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 bar.viewTreeObserver.removeOnPreDrawListener(this)
@@ -817,13 +845,15 @@ class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected:
         })
     }
 
+    private fun centre(v: View) = v.left + v.width / 2f
+
     private fun place(ctx: Context) {
         val to = items.getOrNull(chosen) ?: return
         val from = leftFrom?.takeIf { it.first == key && android.os.SystemClock.uptimeMillis() - leftAt < 1500 }?.second
             ?.let { items.getOrNull(it) }
         leftFrom = null
         if (from == null || from === to || Motion.reduced(ctx)) {
-            bar.lens(to.left.toFloat(), to.width.toFloat(), to.height.toFloat(), 0f)
+            bar.pill(centre(to), 1f)
             return
         }
         val spring = Motion.lens
@@ -833,86 +863,61 @@ class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected:
             addUpdateListener {
                 val time = it.animatedFraction * spring.ms
                 val p = spring.getInterpolation(it.animatedFraction)
-                // The lens swells as it lifts off and has settled back by the time it arrives.
-                val swell = kotlin.math.sin(Math.PI.toFloat() * (time / 420f).coerceIn(0f, 1f))
-                bar.lens(from.left + (to.left - from.left) * p, from.width + (to.width - from.width) * p, to.height.toFloat(), swell)
+                // A little longer while it moves, back to its size as it arrives.
+                val stretch = 1f + 0.25f * kotlin.math.sin(Math.PI.toFloat() * (time / 300f).coerceIn(0f, 1f))
+                bar.pill(centre(from) + (centre(to) - centre(from)) * p, stretch)
             }
             start()
         }
     }
 
     /**
-     * The bar, which draws the selection under the tabs: a grey capsule that becomes a clear glass lens
-     * while it moves. (Drawn by the bar itself: a view of its own for it would have no size, and Android
-     * doesn't redraw a view without one.)
+     * The bar, which draws the pill under the tabs. (Drawn by the bar itself: a view of its own for it would
+     * have no size, and Android doesn't redraw a view without one.)
      */
     private class Bar(ctx: Context) : FrameLayout(ctx) {
-        private var left = 0f
-        private var w = 0f
-        private var h = 0f
-        private var swell = 0f
-        private val rest = ctx.col(R.color.fill)
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ctx.dpf(1f); color = ctx.col(R.color.line) }
-        private val edgeAlpha = Color.alpha(edge.color)
+        private var centre = -1f
+        private var stretch = 1f
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ctx.col(R.color.fill2) }
 
-        fun lens(left: Float, width: Float, height: Float, swell: Float) {
-            this.left = left; w = width; h = height; this.swell = swell
+        fun pill(centre: Float, stretch: Float) {
+            this.centre = centre; this.stretch = stretch
             invalidate()
         }
 
         override fun dispatchDraw(canvas: Canvas) {
-            drawLens(canvas)
-            super.dispatchDraw(canvas)
-        }
-
-        private fun drawLens(canvas: Canvas) {
-            if (w <= 0f) return
-            canvas.save()
-            canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
-            // Up to 5dp wider and 4dp taller on each side at the height of the move, still inside the bar;
-            // the grey clears and a fine edge shows, like a glass lens, then it settles back.
-            val dx = context.dpf(5f) * swell
-            val dy = context.dpf(4f) * swell
-            val r = RectF(left - dx, -dy, left + w + dx, h + dy)
-            val radius = r.height() / 2
-            fill.color = rest
-            fill.alpha = (Color.alpha(rest) * (1f - 0.45f * swell)).toInt()
-            canvas.drawRoundRect(r, radius, radius, fill)
-            if (swell > 0.01f) {
-                edge.alpha = (edgeAlpha * swell).toInt()
-                canvas.drawRoundRect(r, radius, radius, edge)
+            if (centre >= 0f) {
+                val w = context.dpf(60f) * stretch
+                val h = context.dpf(32f)
+                val x = paddingLeft + centre
+                canvas.drawRoundRect(x - w / 2, paddingTop.toFloat(), x + w / 2, paddingTop + h, h / 2, h / 2, fill)
             }
-            canvas.restore()
+            super.dispatchDraw(canvas)
         }
     }
 }
 
-/** The iOS activity indicator: eight spokes, the darkest one going round. */
-class Spinner(ctx: Context, private val size: Int = 30) : View(ctx) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; color = ctx.col(R.color.muted) }
-    private var step = 0
-    private val tick = object : Runnable {
-        override fun run() { step = (step + 1) % 8; invalidate(); postDelayed(this, 110) }
+/** A loading spinner: a grey arc going round. */
+class Spinner(ctx: Context, private val size: Int = 28) : View(ctx) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = ctx.col(R.color.muted); strokeWidth = ctx.dpf(2.6f)
+    }
+    private val arc = RectF()
+    private val spin = ValueAnimator.ofFloat(0f, 360f).apply {
+        duration = 900; repeatCount = ValueAnimator.INFINITE; interpolator = android.view.animation.LinearInterpolator()
+        addUpdateListener { invalidate() }
     }
 
     init { contentDescription = "Loading" }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(context.dp(size), context.dp(size))
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); postDelayed(tick, 110) }
-    override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); spin.start() }
+    override fun onDetachedFromWindow() { spin.cancel(); super.onDetachedFromWindow() }
 
     override fun onDraw(canvas: Canvas) {
-        val r = minOf(width, height) / 2f
-        paint.strokeWidth = r * 0.2f
-        for (i in 0 until 8) {
-            val age = (step - i + 8) % 8 // 0 = the newest, darkest spoke
-            paint.alpha = (255 * (1f - age * 0.1f)).toInt()
-            canvas.save()
-            canvas.rotate(i * 45f, width / 2f, height / 2f)
-            canvas.drawLine(width / 2f, height / 2f - r * 0.48f, width / 2f, height / 2f - r * 0.9f, paint)
-            canvas.restore()
-        }
+        val s = paint.strokeWidth
+        arc.set(s, s, width - s, height - s)
+        canvas.drawArc(arc, spin.animatedValue as Float, 270f, false, paint)
     }
 }
 
@@ -948,6 +953,17 @@ private class IosDialog(activity: Activity, private val bottom: Boolean) : Dialo
             if (Build.VERSION.SDK_INT >= 30) {
                 // Under the status and navigation bars too, so the whole screen dims as on iOS.
                 setDecorFitsSystemWindows(false)
+                @Suppress("DEPRECATION") run {
+                    addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                    statusBarColor = Color.TRANSPARENT
+                    navigationBarColor = Color.TRANSPARENT
+                }
+                isStatusBarContrastEnforced = false
+                isNavigationBarContrastEnforced = false
+                attributes = attributes.apply {
+                    fitInsetsTypes = 0
+                    layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
                 screen.setOnApplyWindowInsetsListener { v, insets ->
                     val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                     val ime = insets.getInsets(WindowInsets.Type.ime())
@@ -973,13 +989,9 @@ private class IosDialog(activity: Activity, private val bottom: Boolean) : Dialo
                 content.animate().translationY(0f).setDuration(Motion.sheet.ms).setInterpolator(Motion.sheet).start()
             }
         } else {
-            content.alpha = 0f; content.scaleX = 1.15f; content.scaleY = 1.15f
-            content.animate().alpha(1f).setDuration(200).setInterpolator(Motion.easeOut).start()
-            ValueAnimator.ofFloat(1.15f, 1f).apply {
-                duration = Motion.alert.ms; interpolator = Motion.alert
-                addUpdateListener { val s = it.animatedValue as Float; content.scaleX = s; content.scaleY = s }
-                start()
-            }
+            // Rises a little into place as it fades in.
+            content.alpha = 0f; content.translationY = context.dpf(12f); content.scaleX = 0.98f; content.scaleY = 0.98f
+            content.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(Motion.smooth.ms).setInterpolator(Motion.smooth).start()
         }
     }
 
@@ -995,78 +1007,85 @@ private class IosDialog(activity: Activity, private val bottom: Boolean) : Dialo
 
     private fun gone() { if (isShowing) runCatching { super.dismiss() } }
 
-    companion object { const val DIM = 0x4D } // black at 30%
+    companion object { const val DIM = 0x73 } // black at 45%
 }
 
 /**
- * An iOS 26 alert: a rounded card with the title and message on the left, optional fields, and capsule
- * buttons side by side (two) or stacked. The first ordinary button is the prominent one.
+ * An alert: a rounded card with the title and message on the left, optional fields, and its buttons along the
+ * bottom on the right (stacked when there are more than two). The first ordinary button is the blue one, a
+ * destructive one is red, the rest are blue words on a soft blue.
  */
 fun Activity.iosAlert(title: String, message: String? = null, buttons: List<AlertButton>, fields: List<EditText> = emptyList()): Dialog {
     val d = IosDialog(this, bottom = false)
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply { cornerRadius = dpf(32f); setColor(col(R.color.card)) }
-        setPadding(dp(22), dp(22), dp(22), dp(18))
+        background = chip(22f)
+        setPadding(dp(22), dp(22), dp(20), dp(18))
     }
-    card.addView(TextView(this).apply { text = title; textSize = 17f; typeface = Fonts.semibold; setTextColor(col(R.color.ink)) })
+    card.addView(TextView(this).apply { text = title; textSize = 18f; typeface = Fonts.semibold; setTextColor(col(R.color.ink)); letterSpacing = -0.01f })
     if (message != null) card.addView(TextView(this).apply {
-        text = message; textSize = 15f; setTextColor(col(R.color.ink)); setPadding(0, dp(6), 0, 0); setLineSpacing(0f, 1.15f)
+        text = message; textSize = 15f; setTextColor(col(R.color.muted)); setPadding(0, dp(6), 0, 0); setLineSpacing(0f, 1.2f)
     })
     for (f in fields) {
-        f.background = GradientDrawable().apply { cornerRadius = dpf(12f); setColor(col(R.color.fill)) }
-        f.setPadding(dp(12), dp(10), dp(12), dp(10)); f.textSize = 17f
+        f.background = GradientDrawable().apply { cornerRadius = dpf(10f); setColor(col(R.color.fill)) }
+        f.setPadding(dp(12), dp(10), dp(12), dp(10)); f.textSize = 16f
         card.addView(f, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
     }
-    val side = buttons.size == 2
-    val row = LinearLayout(this).apply { orientation = if (side) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+    val side = buttons.size <= 2
+    val row = LinearLayout(this).apply {
+        orientation = if (side) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        gravity = if (side) Gravity.END else Gravity.NO_GRAVITY
+    }
     val prominent = buttons.indexOfFirst { it.style == AlertButton.DEFAULT }
     buttons.forEachIndexed { i, b ->
         val main = i == prominent
+        val red = b.style == AlertButton.DESTRUCTIVE
         row.addView(TextView(this).apply {
-            text = b.label; textSize = 17f; gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            text = b.label; textSize = 15f; gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             typeface = Fonts.semibold
-            setTextColor(col(when { b.style == AlertButton.DESTRUCTIVE -> R.color.danger; main -> R.color.accent_ink; else -> R.color.ink }))
-            background = GradientDrawable().apply { cornerRadius = dpf(999f); setColor(col(if (main) R.color.accent else R.color.fill)) }
-            setPadding(dp(12), 0, dp(12), 0)
+            setTextColor(if (red || main) Color.WHITE else col(R.color.accent))
+            background = GradientDrawable().apply { cornerRadius = dpf(10f); setColor(col(when { red -> R.color.danger; main -> R.color.accent; else -> R.color.accent_soft })) }
+            setPadding(dp(16), 0, dp(16), 0)
+            minWidth = dp(76)
             isClickable = true
             pressEffect()
             setOnClickListener { d.dismiss(); b.onClick() }
-        }, (if (side) LinearLayout.LayoutParams(0, dp(48), 1f) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48))).apply {
-            if (i > 0) { if (side) marginStart = dp(10) else topMargin = dp(8) }
+        }, (if (side) LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46))).apply {
+            if (i > 0) { if (side) marginStart = dp(8) else topMargin = dp(8) }
         })
     }
     card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) })
-    val width = minOf(dp(320), resources.displayMetrics.widthPixels - dp(56))
+    val width = minOf(dp(340), resources.displayMetrics.widthPixels - dp(48))
     d.present(card, width)
     fields.firstOrNull()?.requestFocus()
     return d
 }
 
-/** An iOS action sheet: the choices in a rounded glass group, with Cancel underneath, sliding up. */
+/** A menu from the bottom: the choices in a rounded card, with Cancel underneath, sliding up. */
 fun Activity.iosMenu(title: String?, options: List<String>, selected: Int = -1, destructive: Set<Int> = emptySet(), onPick: (Int) -> Unit) {
     val d = IosDialog(this, bottom = true)
     val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(10), dp(10)) }
     val group = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply { cornerRadius = dpf(26f); setColor(col(R.color.card)) }
+        background = chip(20f)
         clipToOutline = true
     }
     if (title != null) group.addView(TextView(this).apply {
-        text = title; textSize = 13f; typeface = Fonts.semibold; gravity = Gravity.CENTER; setTextColor(col(R.color.muted)); setPadding(dp(16), dp(14), dp(16), dp(12))
+        text = title; textSize = 13f; typeface = Fonts.semibold; setTextColor(col(R.color.muted)); setPadding(dp(20), dp(16), dp(20), dp(10))
     })
     val scroll = ScrollView(this)
     val items = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     options.forEachIndexed { i, label ->
-        if (i > 0 || title != null) items.addView(View(this).apply { setBackgroundColor(col(R.color.line)) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxOf(1, dp(1) / 2)))
+        if (i > 0 || title != null) items.addView(View(this).apply { setBackgroundColor(col(R.color.line)) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxOf(1, dp(1))).apply { marginStart = dp(20) })
         items.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            minimumHeight = dp(56)
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(54)
+            setPadding(dp(20), 0, dp(20), 0)
             addView(TextView(this@iosMenu).apply {
-                text = label; textSize = 19f; gravity = Gravity.CENTER
+                text = label; textSize = 16f
                 setTextColor(col(if (i in destructive) R.color.danger else R.color.ink))
                 if (i == selected) typeface = Fonts.semibold
-            })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (i == selected) addView(glyphView("checkmark", col(R.color.ink), 18, 2.4f).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = dp(8) })
             background = pressable(Color.TRANSPARENT, col(R.color.card_pressed), 0f)
             isClickable = true
@@ -1077,23 +1096,23 @@ fun Activity.iosMenu(title: String?, options: List<String>, selected: Int = -1, 
     group.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     wrap.addView(group, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     wrap.addView(TextView(this).apply {
-        text = "Cancel"; textSize = 19f; typeface = Fonts.semibold; gravity = Gravity.CENTER; setTextColor(col(R.color.ink))
-        background = GradientDrawable().apply { cornerRadius = dpf(26f); setColor(col(R.color.card)) }
-        minHeight = dp(56); isClickable = true
+        text = "Cancel"; textSize = 16f; typeface = Fonts.semibold; gravity = Gravity.CENTER; setTextColor(col(R.color.accent))
+        background = chip(16f)
+        minHeight = dp(52); isClickable = true
         pressEffect()
         setOnClickListener { d.dismiss() }
-    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply { topMargin = dp(8) })
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(8) })
     d.present(wrap, ViewGroup.LayoutParams.MATCH_PARENT)
 }
 
 /**
- * iOS's pull-down menu for a choice in a list: a glass card that springs out from the row, with a tick
- * beside the chosen option. Tapping outside closes it.
+ * A pull-down menu for a choice in a list: a card that springs out from the row, with a tick beside the
+ * chosen option. Tapping outside closes it.
  */
 fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, onPick: (Int) -> Unit) {
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply { cornerRadius = dpf(22f); setColor(col(R.color.glass_button)); setStroke(maxOf(1, dp(1) / 2), col(R.color.line)) }
+        background = chip(14f)
         elevation = dpf(16f)
         clipToOutline = true
         setPadding(0, dp(6), 0, dp(6))
@@ -1130,7 +1149,7 @@ fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, onP
             val tick = FrameLayout(context)
             if (i == selected) tick.addView(glyphView("checkmark", col(R.color.ink), 17, 2.4f), FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER))
             addView(tick, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) })
-            addView(TextView(context).apply { text = label; textSize = 17f; setTextColor(col(R.color.ink)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END },
+            addView(TextView(context).apply { text = label; textSize = 15f; setTextColor(col(R.color.ink)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             background = pressable(Color.TRANSPARENT, col(R.color.fill), 0f)
             isClickable = true
@@ -1152,7 +1171,7 @@ fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, onP
     android.animation.ObjectAnimator.ofFloat(card, View.ALPHA, 0f, 1f).setDuration(150).start()
 }
 
-/** Choosing a time, with wheels like iOS. */
+/** Choosing a time, with wheels. */
 fun Activity.iosTimePicker(title: String, minute: Int, onPick: (Int) -> Unit) {
     val hours = NumberPicker(this).apply { minValue = 0; maxValue = 23; value = minute / 60; setFormatter { "%02d".format(it) } }
     val mins = NumberPicker(this).apply { minValue = 0; maxValue = 11; value = (minute % 60) / 5; displayedValues = Array(12) { "%02d".format(it * 5) } }
@@ -1163,8 +1182,8 @@ fun Activity.iosTimePicker(title: String, minute: Int, onPick: (Int) -> Unit) {
     val d = IosDialog(this, bottom = false)
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-        background = GradientDrawable().apply { cornerRadius = dpf(16f); setColor(col(R.color.card)) }
-        setPadding(dp(16), dp(18), dp(16), dp(10))
+        background = chip(22f)
+        setPadding(dp(16), dp(18), dp(16), dp(14))
         addView(TextView(this@iosTimePicker).apply { text = title; textSize = 17f; typeface = Fonts.semibold; setTextColor(col(R.color.ink)) })
         addView(wheels)
         addView(capsule("Done") { d.dismiss(); onPick(hours.value * 60 + mins.value * 5) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
@@ -1193,7 +1212,8 @@ class BarChart(context: Context, private val values: List<Int>, private val labe
             val x = i * (bw + gap)
             val h = maxOf(context.dpf(2f), (bottom - top) * v / max)
             bar.color = if (i == today) tint else other
-            canvas.drawRoundRect(x, bottom - h, x + bw, bottom, context.dpf(4f), context.dpf(4f), bar)
+            val r = minOf(context.dpf(6f), bw / 2, h / 2)
+            canvas.drawRoundRect(x, bottom - h, x + bw, bottom, r, r, bar)
             canvas.drawText(labels.getOrElse(i) { "" }, x + bw / 2, height - context.dpf(4f), text)
         }
     }
@@ -1212,7 +1232,7 @@ class CodeBoxes(context: Context, onComplete: (String) -> Unit) : FrameLayout(co
     private val boxes = List(6) {
         TextView(context).apply {
             gravity = Gravity.CENTER; textSize = 28f; typeface = Fonts.semibold; setTextColor(context.col(R.color.ink))
-            background = GradientDrawable().apply { cornerRadius = context.dpf(10f); setColor(context.col(R.color.card)) }
+            background = context.chip(12f)
         }
     }
 
@@ -1253,8 +1273,18 @@ class CodeBoxes(context: Context, onComplete: (String) -> Unit) : FrameLayout(co
  * old one, which drifts left and dims; Back does the reverse. System Back does what the page's Back button
  * does (Android 13+ uses a callback for it).
  */
+/** Light, dark or the phone's setting, as chosen in Settings (light unless changed). */
+object Appearance {
+    /** The night-mode bits to force, or null to follow the phone. */
+    fun night(ctx: Context): Int? = when (com.kindkeys.app.data.Prefs(ctx).theme) {
+        "dark" -> android.content.res.Configuration.UI_MODE_NIGHT_YES
+        "system" -> null
+        else -> android.content.res.Configuration.UI_MODE_NIGHT_NO
+    }
+}
+
 abstract class IosActivity : Activity() {
-    enum class Move { PUSH, POP, NONE }
+    enum class Move { PUSH, POP, NONE, TAB }
 
     private var back: (() -> Unit)? = null
     private var callback: android.window.OnBackInvokedCallback? = null
@@ -1266,6 +1296,15 @@ abstract class IosActivity : Activity() {
     private val running = ArrayList<android.animation.Animator>()
     /** The page sliding in on a push, while it moves. */
     private var slidingIn: View? = null
+
+    // Every screen takes the chosen theme: its colours, status bar and dialogs come from the night resources or not.
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        val night = Appearance.night(base) ?: return
+        applyOverrideConfiguration(android.content.res.Configuration().apply {
+            uiMode = (base.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) or night
+        })
+    }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         Fonts.load(this)
@@ -1304,7 +1343,11 @@ abstract class IosActivity : Activity() {
             old == null -> h.addView(root, match())
             // What a loading page was waiting for: it fades in over the spinner.
             !reduce && old.tag == Page.LOADING && hint != Move.PUSH && hint != Move.POP -> fade(h, old, root)
-            reduce || hint == Move.NONE || (sameTitle && hint != Move.POP) -> { h.removeView(old); h.addView(root, match()) }
+            reduce -> { h.removeView(old); h.addView(root, match()) }
+            // Another tab: the tab bar stays put (its pill slides over) and the new page fades up under it.
+            hint == Move.TAB -> tab(h, old, root)
+            // The same page drawn again, say a switch that shows more rows: a quick crossfade eases in what changed.
+            hint == Move.NONE || (sameTitle && hint != Move.POP) -> fade(h, old, root, 160)
             hint == Move.PUSH -> slide(h, old, root, push = true)
             hint == Move.POP -> slide(h, old, root, push = false)
             else -> fade(h, old, root)
@@ -1352,14 +1395,31 @@ abstract class IosActivity : Activity() {
         anim.start()
     }
 
-    private fun fade(h: FrameLayout, old: View, new: View) {
+    private fun fade(h: FrameLayout, old: View, new: View, ms: Long = 220) {
         new.alpha = 0f
         h.addView(new, match())
         val anim = android.animation.ObjectAnimator.ofFloat(new, View.ALPHA, 0f, 1f).apply {
-            duration = 220
+            duration = ms
             interpolator = Motion.easeOut
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: android.animation.Animator) { running.remove(a); h.removeView(old); new.alpha = 1f }
+            })
+        }
+        running.add(anim)
+        anim.start()
+    }
+
+    private fun tab(h: FrameLayout, old: View, new: View) {
+        h.addView(new, match())
+        h.removeView(old)
+        val body = new.findViewWithTag<View>(Page.BODY) ?: return
+        val anim = android.animation.ObjectAnimator.ofPropertyValuesHolder(body,
+            android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 0f, 1f),
+            android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, dpf(10f), 0f)).apply {
+            duration = 280
+            interpolator = Motion.decelerate
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) { running.remove(a); body.alpha = 1f; body.translationY = 0f }
             })
         }
         running.add(anim)

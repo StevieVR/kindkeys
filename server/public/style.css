@@ -1,103 +1,112 @@
-/* ReThink's parent website, in the style of Apple's own apps: inset grouped lists, large titles, Liquid
-   Glass bars and buttons, in iOS's system colours (blue buttons and links, green switches, red for destructive
-   things, Settings-style icon tiles in one flat grey), light and dark. */
+/* ReThink's parent website, in ReThink's own look (the iPhone app is the one that follows Apple): calm
+   off-white pages, white cards with a fine edge, Inter, grey icon tiles, and black and white: black buttons,
+   switches (plain, no tick) and tab bar, white in dark mode; red only for things that can't be undone. The layout matches the apps': a big title, grouped cards of rows, a tab bar. */
 
-/* Inter (SIL Open Font License, /licenses/Inter-OFL.txt) where Apple's SF Pro isn't on the computer. */
+/* Inter (SIL Open Font License, /licenses/Inter-OFL.txt). */
 @font-face { font-family: "Inter"; src: url("/fonts/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 
 :root {
-  --bg: #f2f2f7; --cell: #fff; --cell2: #e5e5ea; --label: #000; --label2: rgba(60, 60, 67, .6);
-  --label3: rgba(60, 60, 67, .3); --sep: rgba(60, 60, 67, .29); --tint: #007aff; --on-tint: #fff; --red: #ff3b30;
-  --switch-on: #34c759; --switch-off: rgba(120, 120, 128, .43); --fill: rgba(120, 120, 128, .16); --gray3: #c7c7cc;
-  --tile: #8e8e93;
+  --bg: #f4f5f7; --cell: #fff; --cell2: #f0f2f5; --label: #111318; --label2: #5e6573; --label3: #a3a9b4;
+  --sep: #eceef2; --edge: rgba(17, 19, 24, .07); --fill: rgba(17, 19, 24, .06); --fill2: rgba(17, 19, 24, .1);
+  --tint: #111318; --tint-soft: rgba(17, 19, 24, .06); --on-tint: #fff; --red: #e5484d; --red-soft: rgba(229, 72, 77, .1);
+  --switch-on: #111318; --thumb-on: #fff; --switch-off: #d6dae1; --gray3: #dde1e7; --tile: #eef0f3; --tile-ink: #3c424e;
   --face: linear-gradient(#a8a8ad, #85858a);
-  --glass: rgba(255, 255, 255, .72); --glass-edge: rgba(255, 255, 255, .7); --shadow: 0 8px 30px rgba(0, 0, 0, .08);
-  --bg-fade: rgba(242, 242, 247, .85); --sheet: #f2f2f7; --sheet-cell: #fff;
-  --ease: cubic-bezier(.32, .72, 0, 1);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --bar: rgba(255, 255, 255, .9); --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .04);
+  --lift: 0 12px 32px rgba(16, 24, 40, .12), 0 2px 6px rgba(16, 24, 40, .06);
+  --bg-fade: rgba(244, 245, 247, .88); --sheet: #fff; --sheet-cell: #f6f7f9;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  font-family: "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #000; --cell: #1c1c1e; --cell2: #2c2c2e; --label: #fff; --label2: rgba(235, 235, 245, .6);
-    --label3: rgba(235, 235, 245, .3); --sep: rgba(84, 84, 88, .6); --tint: #0a84ff; --on-tint: #fff; --red: #ff453a;
-    --switch-on: #30d158; --switch-off: rgba(120, 120, 128, .32); --fill: rgba(120, 120, 128, .32); --gray3: #48484a;
-    --glass: rgba(44, 44, 46, .72); --glass-edge: rgba(255, 255, 255, .14); --shadow: 0 8px 30px rgba(0, 0, 0, .5);
-    --bg-fade: rgba(0, 0, 0, .8); --sheet: #1c1c1e; --sheet-cell: #2c2c2e;
-  }
+/* Dark: chosen in Settings, or following the device (theme.js sets data-theme). Light is the default. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e0f12; --cell: #17191d; --cell2: #1f2227; --label: #f3f4f6; --label2: #9aa1ad; --label3: #5e6571;
+  --sep: #24272d; --edge: rgba(255, 255, 255, .06); --fill: rgba(255, 255, 255, .07); --fill2: rgba(255, 255, 255, .12);
+  --tint: #f3f4f6; --tint-soft: rgba(255, 255, 255, .1); --on-tint: #0e0f12; --red: #ff6369; --red-soft: rgba(255, 99, 105, .14);
+  --switch-on: #f3f4f6; --thumb-on: #17191d; --switch-off: #3a3f48; --gray3: #30343b; --tile: #262a31; --tile-ink: #cdd2da;
+  --bar: rgba(23, 25, 29, .92); --shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  --lift: 0 12px 32px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .3);
+  --bg-fade: rgba(14, 15, 18, .88); --sheet: #17191d; --sheet-cell: #1f2227;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; background: var(--bg); color: var(--label); font-size: 17px; line-height: 1.3; letter-spacing: -.01em; }
-main { max-width: 720px; margin: 0 auto; padding: 0 16px 120px; }
-button, input, select { font: inherit; color: inherit; }
-a { color: var(--tint); }
+html, body { margin: 0; background: var(--bg); color: var(--label); font-size: 16px; line-height: 1.4; letter-spacing: -.011em; }
+main { max-width: 680px; margin: 0 auto; padding: 0 16px 128px; }
+button, input, select { font: inherit; color: inherit; letter-spacing: inherit; }
+a { color: var(--tint); text-decoration: none; font-weight: 500; }
+a:hover { text-decoration: underline; }
 svg.glyph { display: block; flex: none; }
+:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
 
-/* Navigation bar: glass, sticky, with a back button. */
-/* The bar: clear, with iOS 26's scroll edge effect (the page softly blurs and fades out under it). */
-.nav { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; min-height: 52px;
-  margin: 0 -16px 4px; padding: max(8px, env(safe-area-inset-top)) 16px 22px; background: linear-gradient(var(--bg-fade), transparent);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent); }
-/* iOS 26: a round glass button with just the chevron. */
-.nav .back { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; padding: 0; cursor: pointer; color: var(--label);
-  background: var(--glass); border: .5px solid var(--glass-edge); box-shadow: 0 2px 10px rgba(0, 0, 0, .08);
-  backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); }
+/* The bar at the top of a page further in: a back button on the page's colour, solid once you scroll under it. */
+.nav { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; min-height: 60px;
+  margin: 0 -16px 2px; padding: max(10px, env(safe-area-inset-top)) 16px 10px; background: var(--bg-fade);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.nav .back { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; padding: 0; cursor: pointer; color: var(--label);
+  background: var(--cell); border: 1px solid var(--edge); box-shadow: var(--shadow); transition: background .15s, transform .15s; }
+.nav .back:hover { background: var(--cell2); }
 .nav .spacer { flex: 1; }
-.nav .action { background: var(--glass); border: .5px solid var(--glass-edge); border-radius: 999px; padding: 10px 16px; color: var(--label); font-weight: 600; cursor: pointer; }
-.top { padding-top: max(28px, env(safe-area-inset-top)); }
-h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px 4px 14px; }
-.subtitle { color: var(--label2); margin: -10px 4px 18px; }
+.nav .action { background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; padding: 9px 14px; color: var(--label); font-weight: 600; cursor: pointer; }
+.top { padding-top: max(36px, env(safe-area-inset-top)); }
+h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-height: 1.15; margin: 6px 4px 18px; }
+.subtitle { color: var(--label2); margin: -8px 4px 20px; }
 
-/* Inset grouped lists. */
-.section { margin: 0 0 30px; }
-.section > .header { color: var(--label2); font-size: 13px; text-transform: uppercase; letter-spacing: -.08px; margin: 0 16px 7px; }
-.section > .footer { color: var(--label2); font-size: 13px; margin: 7px 16px 0; }
-.list { background: var(--cell); border-radius: 12px; overflow: hidden; }
-.row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 10px 16px; position: relative; }
-.row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--sep); }
-.row + .row.icon::before { left: 58px; }
+/* Grouped cards of rows. */
+.section { margin: 0 0 28px; }
+.section > .header { color: var(--label2); font-size: 13px; font-weight: 600; letter-spacing: .01em; margin: 0 4px 8px; }
+.section > .footer { color: var(--label2); font-size: 13px; line-height: 1.45; margin: 8px 4px 0; }
+.list { background: var(--cell); border-radius: 16px; overflow: hidden; border: 1px solid var(--edge); box-shadow: var(--shadow); }
+.row { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 12px 16px; position: relative; }
+.row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--sep); }
+.row + .row.icon::before { left: 66px; }
 .row .grow { flex: 1; min-width: 0; }
 .row .value { color: var(--label2); text-align: right; }
-.row .sub { color: var(--label2); font-size: 15px; margin-top: 2px; }
-.row.link { cursor: pointer; }
-.row.link::after { content: "›"; color: var(--label3); font-size: 24px; line-height: 0; margin-left: 2px; }
-.row.link:active, .row.button:active { background: var(--cell2); }
-.row.button { color: var(--tint); cursor: pointer; justify-content: flex-start; }
+.row .sub { color: var(--label2); font-size: 14px; margin-top: 2px; }
+.row.link, .row.button { cursor: pointer; transition: background .12s; }
+.row.link::after { content: ""; flex: none; width: 18px; height: 18px; margin: 0 -2px 0 0; background: var(--label3);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat; } /* Lucide's chevron-right */
+.row.link:hover, .row.button:hover { background: var(--cell2); }
+.row.link:active, .row.button:active { background: var(--fill2); }
+.row.button { color: var(--tint); font-weight: 500; justify-content: flex-start; }
 .row.button.destructive { color: var(--red); }
 .row.center { justify-content: center; text-align: center; }
 .row input[type=text], .row input[type=email], .row input[type=password], .row input[type=number] {
-  flex: 1; border: 0; background: none; outline: none; padding: 2px 0; min-width: 0; }
-.row select { border: 0; background: none; color: var(--label2); text-align: right; outline: none; }
-/* Settings-style icons, as in iOS Settings: a white symbol on a tile of one flat grey (iOS's systemGray, no gradient). */
-.icon-box { width: 30px; height: 30px; border-radius: 7.5px; display: grid; place-items: center; color: #fff; flex: none; background: var(--tile); }
+  flex: 1; border: 0; background: none; outline: none; padding: 4px 0; min-width: 0; }
+.row input::placeholder { color: var(--label3); }
+.row:has(> input:focus) { box-shadow: inset 3px 0 0 var(--tint); }
+.row select { border: 0; background: none; color: var(--label2); text-align: right; outline: none; cursor: pointer; }
+/* Icon tiles: a dark symbol on one soft grey, the same for every row. */
+.icon-box { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--tile-ink); flex: none; background: var(--tile); }
+.row.button .icon-box { color: var(--tint); }
+.row.button.destructive .icon-box { color: var(--red); }
 
-/* iOS 26's switch, measured from the iPhone app: a 63 × 28 track (grey off, green on) and a flat white pill of a
-   knob, 37 × 24, 2 in from the edge, no shadow. While pressed the knob swells into a clear glass lens (47 × 34)
-   that shows the track through it. */
-.switch { appearance: none; -webkit-appearance: none; width: 63px; height: 28px; border-radius: 14px; background: var(--switch-off);
-  position: relative; cursor: pointer; transition: background .25s; flex: none; margin: 0; overflow: visible; }
-.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 37px; height: 24px; border-radius: 12px; background: #fff;
-  transition: transform .35s cubic-bezier(.3, 1.3, .5, 1), top .18s, left .18s, width .18s, height .18s, border-radius .18s, background .18s, box-shadow .18s; }
-.switch:active::after { top: -3px; left: -3px; width: 47px; height: 34px; border-radius: 17px; background: rgba(255, 255, 255, .25);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .92), 0 2px 8px rgba(0, 0, 0, .22); }
+/* Switches: a rounded track, black when on (white in dark mode, with a dark thumb), and a plain thumb. */
+.switch { appearance: none; -webkit-appearance: none; width: 46px; height: 28px; border-radius: 14px; background: var(--switch-off);
+  position: relative; cursor: pointer; transition: background .2s; flex: none; margin: 0; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .18), 0 1px 1px rgba(0, 0, 0, .06); transition: transform .28s var(--ease), width .15s, background .2s; }
 .switch:checked { background: var(--switch-on); }
-.switch:checked::after { transform: translateX(22px); }
+.switch:checked::after { transform: translateX(18px); background: var(--thumb-on); }
+.switch:active::after { width: 25px; }
+.switch:checked:active::after { transform: translateX(15px); }
+.switch:hover { filter: brightness(.97); }
 
-/* Buttons: capsules like iOS 26's glass buttons. */
-.btn { display: block; width: 100%; border: 0; border-radius: 999px; padding: 14px 20px; font-weight: 600; cursor: pointer;
-  background: var(--tint); color: var(--on-tint); box-shadow: var(--shadow);
-  transition: transform .35s cubic-bezier(.3, 1.4, .5, 1), opacity .2s; }
-.btn:active:not(:disabled), .nav .back:active, .nav .action:active, .tabs button:active { transform: scale(.96); opacity: .8; transition-duration: .1s; }
-.btn.secondary { background: var(--glass); color: var(--tint); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-  border: .5px solid var(--sep); box-shadow: none; }
-.btn.small { display: inline-block; width: auto; padding: 7px 16px; font-size: 15px; box-shadow: none; }
+/* Buttons: rounded rectangles; black (white in dark mode), a soft grey for the second choice, red for something that can't be undone. */
+.btn { display: block; width: 100%; border: 0; border-radius: 12px; padding: 13px 18px; font-weight: 600; cursor: pointer;
+  background: var(--tint); color: var(--on-tint); box-shadow: 0 1px 2px rgba(16, 24, 40, .08);
+  transition: transform .15s var(--ease), filter .15s, opacity .2s; }
+.btn:hover:not(:disabled) { filter: brightness(1.06); }
+.btn:active:not(:disabled), .nav .back:active, .nav .action:active { transform: scale(.97); }
+.btn.secondary { background: var(--tint-soft); color: var(--tint); box-shadow: none; }
+.btn.small { display: inline-block; width: auto; padding: 8px 14px; font-size: 14px; border-radius: 10px; box-shadow: none; }
 .btn.danger { background: var(--red); color: #fff; }
-.btn.secondary.destructive { color: var(--red); }
+.btn.secondary.destructive { background: var(--red-soft); color: var(--red); }
 .row > .btn + .btn { margin-top: 0; } /* buttons side by side in a row line up */
 .btn:disabled { opacity: .4; cursor: default; }
-.btn + .btn { margin-top: 12px; }
+.btn + .btn { margin-top: 10px; }
 .buttons { display: flex; gap: 10px; }
 .buttons .btn { margin: 0; }
 
@@ -105,67 +114,72 @@ h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px
 /* The default contact picture: the same grey silhouette for everyone. */
 .avatar { border-radius: 50%; overflow: hidden; flex: none; background: var(--face); }
 .avatar svg { display: block; width: 100%; height: 100%; }
-.hero { text-align: center; margin: 4px 0 26px; }
-.hero .avatar { margin: 0 auto 8px; }
-.hero h2 { margin: 0; font-size: 22px; }
+.hero { text-align: center; margin: 4px 0 28px; }
+.hero .avatar { margin: 0 auto 10px; box-shadow: 0 0 0 4px var(--cell), var(--lift); }
+.hero h2 { margin: 0; font-size: 24px; letter-spacing: -.02em; }
 .hero p { margin: 4px 0 0; color: var(--label2); }
 
 /* Screen time. */
-.big { font-size: 34px; font-weight: 600; letter-spacing: .3px; }
+.big { font-size: 32px; font-weight: 700; letter-spacing: -.02em; }
 .bars { display: flex; align-items: flex-end; gap: 8px; height: 110px; margin: 12px 0 4px; }
-.bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
-.bars span.bar { width: 100%; border-radius: 4px; background: var(--gray3); min-height: 2px; }
+.bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 6px; }
+.bars span.bar { width: 100%; border-radius: 6px; background: var(--gray3); min-height: 3px; }
 .bars span.bar.today { background: var(--label); }
-.bars small { color: var(--label2); font-size: 11px; }
+.bars small { color: var(--label2); font-size: 11px; font-weight: 500; }
 
 /* Days of the week. */
 .days { display: flex; gap: 6px; flex-wrap: wrap; }
-.days button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--fill); cursor: pointer; font-weight: 600; font-size: 14px; }
-.days button { transition: background .2s, color .2s; color: var(--label); }
+.days button { width: 38px; height: 38px; border-radius: 10px; border: 0; background: var(--fill); cursor: pointer; font-weight: 600; font-size: 14px; }
+.days button { transition: background .15s, color .15s; color: var(--label); }
 .days button.on { background: var(--tint); color: var(--on-tint); }
 
-/* Linking a phone: the QR code on a white card, like the iPhone app's. */
-.qr { width: fit-content; margin: 22px auto 0; padding: 8px; background: #fff; border-radius: 26px; box-shadow: 0 0 0 .5px var(--sep), var(--shadow); }
+/* Linking a phone: the QR code on a white card. */
+.qr { width: fit-content; margin: 22px auto 0; padding: 10px; background: #fff; border-radius: 20px; border: 1px solid var(--edge); box-shadow: var(--lift); }
 .qr svg { display: block; width: 212px; height: auto; }
-.code { font-size: 44px; font-weight: 600; letter-spacing: 6px; font-variant-numeric: tabular-nums; text-align: center; padding: 18px 0 6px; }
+.code { font-size: 44px; font-weight: 700; letter-spacing: 6px; font-variant-numeric: tabular-nums; text-align: center; padding: 18px 0 6px; }
 .badge { background: var(--red); color: #fff; border-radius: 999px; font-size: 13px; font-weight: 600; padding: 1px 8px; }
-.error { color: var(--red); font-size: 15px; margin: 8px 4px; }
-.notice { color: var(--label2); font-size: 15px; }
-.key { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 22px; font-weight: 600; text-align: center; padding: 18px; user-select: all; }
+.error { color: var(--red); font-size: 14px; margin: 8px 4px; }
+.notice { color: var(--label2); font-size: 14px; }
+.key { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 22px; font-weight: 600; text-align: center; padding: 18px; user-select: all; }
 
-/* The tab bar: a floating glass capsule, like iOS 26. */
-.tabs { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; gap: 4px;
-  padding: 5px; border-radius: 999px; background: var(--glass); backdrop-filter: saturate(180%) blur(24px);
-  -webkit-backdrop-filter: saturate(180%) blur(24px); box-shadow: var(--shadow); border: .5px solid var(--sep); z-index: 10; }
-.tabs button { border: 0; background: none; border-radius: 999px; padding: 8px 20px; font-size: 13px; font-weight: 500; cursor: pointer;
-  color: var(--label); display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.tabs button { position: relative; z-index: 1; }
-.tabs button.on { font-weight: 600; } /* the tab bar stays black, as on the iPhone */
-/* The selection under the chosen tab (app.js slides it from tab to tab; `color` is its edge while it moves). */
-.tabs .lens { position: absolute; left: 0; top: 5px; bottom: 5px; border-radius: 999px; background: var(--fill); color: var(--sep);
-  pointer-events: none; }
-.tabs button { transition: background .25s, transform .35s cubic-bezier(.3, 1.4, .5, 1); }
+/* The tab bar: a floating card at the bottom, a soft pill behind the chosen tab's icon. */
+.tabs { position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; gap: 2px;
+  padding: 6px; border-radius: 20px; background: var(--bar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--lift); border: 1px solid var(--edge); z-index: 10; }
+.tabs button { position: relative; z-index: 1; border: 0; background: none; border-radius: 14px; padding: 6px 18px 5px; min-width: 88px;
+  font-size: 12px; font-weight: 500; cursor: pointer; color: var(--label2); display: flex; flex-direction: column; align-items: center; gap: 3px;
+  transition: color .2s; }
+.tabs button .glyph { color: var(--label); }
+.tabs button.on { color: var(--label); font-weight: 600; } /* black, as the user chose */
+.tabs button:hover:not(.on) { color: var(--label); }
+/* The pill behind the chosen tab's icon (app.js slides it from tab to tab). */
+.tabs .lens { position: absolute; left: 0; top: 6px; height: 32px; border-radius: 16px; background: var(--fill2); pointer-events: none; }
 
-/* Alerts and forms over the page: iOS 26's rounded card, settling in as it fades in. */
-dialog { border: 0; border-radius: 34px; padding: 0; background: var(--sheet); color: var(--label); width: min(440px, 92vw); box-shadow: var(--shadow); }
-dialog[open] { animation: settle .38s var(--ease); }
-dialog::backdrop { background: rgba(0, 0, 0, .35); animation: fade .25s ease-out; }
-@keyframes settle { from { opacity: 0; transform: scale(1.1); } }
+/* Alerts and forms over the page: a card that rises in. */
+dialog { border: 1px solid var(--edge); border-radius: 22px; padding: 0; background: var(--sheet); color: var(--label); width: min(440px, 92vw); box-shadow: var(--lift); }
+dialog[open] { animation: rise .32s var(--ease); }
+dialog::backdrop { background: rgba(10, 12, 16, .45); animation: fade .2s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(12px) scale(.98); } }
 @keyframes fade { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { dialog[open], dialog::backdrop { animation: none; } }
-dialog .inner { padding: 22px 18px; }
-/* An alert: narrower, its title and message to the left, grey capsules (red words for a destructive one). */
-dialog.alert { width: min(320px, calc(100vw - 56px)); border-radius: 32px; }
-dialog.alert .inner { padding: 22px 16px 16px; }
-dialog.alert h2 { font-size: 17px; font-weight: 600; margin: 0 6px 6px; }
-dialog.alert p { font-size: 15px; line-height: 1.35; margin: 0 6px 18px; color: var(--label); }
-dialog.alert .btn { padding: 13px 14px; font-size: 17px; box-shadow: none; }
-dialog.alert .btn.secondary, dialog.alert .btn.destructive { background: var(--fill); border: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
-dialog.alert .btn.destructive { color: var(--red); }
-dialog.alert .buttons > .btn { flex: 1; }
-dialog.alert .buttons.stacked { flex-direction: column; }
-dialog .list { background: var(--sheet-cell); }
+dialog.closing { animation: sink .16s ease-in forwards; pointer-events: none; }
+dialog.closing::backdrop { animation: fade-out .16s ease-in forwards; }
+@keyframes sink { to { opacity: 0; transform: translateY(6px) scale(.98); } }
+@keyframes fade-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { dialog[open], dialog::backdrop, dialog.closing, dialog.closing::backdrop { animation: none; } }
+dialog .inner { padding: 24px 20px 20px; }
+/* An alert: its title and message on the left, its buttons along the bottom on the right. */
+dialog.alert { width: min(360px, calc(100vw - 48px)); }
+dialog.alert .inner { padding: 22px 20px 18px; }
+dialog.alert h2 { font-size: 18px; font-weight: 650; letter-spacing: -.015em; margin: 0 0 6px; }
+dialog.alert p { font-size: 15px; line-height: 1.45; margin: 0 0 20px; color: var(--label2); }
+dialog.alert .buttons { justify-content: flex-end; }
+dialog.alert .btn { width: auto; padding: 10px 16px; font-size: 15px; border-radius: 10px; box-shadow: none; }
+dialog.alert .btn.destructive { background: var(--red); color: #fff; }
+dialog.alert .buttons.stacked { flex-direction: column; align-items: stretch; }
+dialog.alert .buttons.stacked .btn { width: 100%; }
+dialog .list { background: var(--sheet-cell); box-shadow: none; }
+dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
 .center-page { max-width: 420px; margin: 9vh auto 0; }
-.logo { width: 76px; height: 76px; border-radius: 18px; background: linear-gradient(#3a3a3c, #000); margin: 0 auto 14px; box-shadow: var(--shadow);
-  outline: .5px solid var(--glass-edge); outline-offset: -.5px; overflow: hidden; animation: settle .5s var(--ease); }
+.logo { width: 72px; height: 72px; border-radius: 20px; background: #fff; color: #111318; margin: 0 auto 16px; box-shadow: var(--lift);
+  overflow: hidden; animation: rise .5s var(--ease); }
 .logo svg { display: block; width: 100%; height: 100%; }

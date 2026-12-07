@@ -51,7 +51,13 @@ class ParentActivity : IosActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (token == null) return signOut()
+        // Back from a theme change: the same tab, with what it showed, straight away.
+        intent.getStringExtra("tab")?.let { t ->
+            tab = t
+            shown?.let { (f, a, q) -> family = f; alerts = a; requests = q }
+        }
         render()
+        intent.getIntExtra("scroll", 0).takeIf { it > 0 }?.let { page?.scrollTo(it) }
         if (intent.getBooleanExtra("welcome", false)) setNotifications(true)
     }
 
@@ -80,6 +86,7 @@ class ParentActivity : IosActivity() {
         bg({ Triple(api.get("/v1/family", t), api.get("/v1/alerts?limit=200", t), api.get("/v1/requests", t)) }) { r ->
             r.onSuccess { (f, a, q) ->
                 family = f; alerts = a.optJSONArray("alerts") ?: JSONArray(); requests = q.optJSONArray("requests") ?: JSONArray()
+                shown = Triple(f, alerts, requests)
                 loadError = null
                 if (pushed == null) render(keepScroll = true)
                 then()
@@ -114,7 +121,7 @@ class ParentActivity : IosActivity() {
         if (y > 0) page?.scrollTo(y)
     }
 
-    private fun tabs() = TabBar(this, listOf(Triple("family", "Family", "tab.family"), Triple("alerts", "Alerts", "tab.bell"), Triple("settings", "Settings", "tab.gear")), tab) {
+    private fun tabs() = TabBar(this, listOf(Triple("family", "Family", "person.2"), Triple("alerts", "Alerts", "bell"), Triple("settings", "Settings", "gear")), tab) {
         tab = it
         render()
     }
@@ -357,7 +364,7 @@ class ParentActivity : IosActivity() {
                         contentDescription = day
                         fun paint() {
                             setTextColor(col(if (i in on) R.color.accent_ink else R.color.ink))
-                            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(col(if (i in on) R.color.accent else R.color.fill)) }
+                            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dpf(10f); setColor(col(if (i in on) R.color.accent else R.color.fill)) }
                         }
                         paint()
                         setOnClickListener {
@@ -715,6 +722,15 @@ class ParentActivity : IosActivity() {
         p.section("Notifications", "Your phone checks for alerts, requests and phones waiting for approval about every 15 minutes.") {
             toggle("Alerts and Requests", prefs.parentNotifications, icon("bell")) { setNotifications(it) }
         }
+        p.section("Appearance", "Automatic follows your phone's light or dark setting.") {
+            picker("Theme", listOf("Light" to "light", "Dark" to "dark", "Automatic" to "system"), prefs.theme, icon("moon")) { t ->
+                if (t != prefs.theme) {
+                    prefs.theme = t
+                    // The screen is drawn again in the new theme, crossfading, on the same tab.
+                    replaceWith(Intent(this@ParentActivity, ParentActivity::class.java).putExtra("tab", "settings").putExtra("scroll", page?.scrollY ?: 0))
+                }
+            }
+        }
         p.section("Server", "The parent website has everything here too, on a computer.") {
             row("Address", value = Uri.parse(prefs.serverUrl).host ?: prefs.serverUrl, icon = icon("server"))
             action("Open Parent Website") { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(prefs.serverUrl))) } }
@@ -795,6 +811,7 @@ class ParentActivity : IosActivity() {
         val a = api
         if (remote && t != null) bg({ runCatching { a.post("/v1/auth/signout", t) } }) {}
         ParentFeedWorker.setEnabled(this, false)
+        shown = null
         prefs.clear()
         replaceWith(Intent(this, MainActivity::class.java))
     }
@@ -802,6 +819,8 @@ class ParentActivity : IosActivity() {
     private fun ago(ms: Long): String = if (ms <= 0) "never" else DateUtils.getRelativeTimeSpanString(ms, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
 
     companion object {
+        /** The family, alerts and requests last shown, for drawing the screen again after a theme change. */
+        private var shown: Triple<JSONObject, JSONArray, JSONArray>? = null
         val DAYS = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
         val PROTECTION_NAMES = mapOf(
             "keyboard" to "ReThink Keyboard", "keyboardInUse" to "Keyboard In Use", "fullAccess" to "Full Access", "guard" to "ReThink Protection",

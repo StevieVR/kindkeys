@@ -77,7 +77,7 @@ struct DayPicker: View {
                 Text(Calendar.current.veryShortWeekdaySymbols[i])
                     .font(.subheadline.weight(.semibold))
                     .frame(width: 36, height: 36)
-                    .foregroundStyle(on ? Color.white : Color.primary)
+                    .foregroundStyle(on ? Color.onInk : Color.primary)
                     .background(Circle().fill(on ? Color.accent : Color(.tertiarySystemFill)))
                     .onTapGesture {
                         if on { days.removeAll { $0 == i } } else { days = (days + [i]).sorted() }

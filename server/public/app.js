@@ -21,19 +21,28 @@ function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
-// How the next page arrives: "push" slides in from the right, "pop" from the left, "fade" fades in, null shows it
-// at once (a refresh, a tab). Set just before the page changes, used by the next show().
+// How the next page arrives: "push" slides in from the right, "pop" from the left, "fade" fades in, "tab" fades
+// up under a tab bar that stays put, null shows it at once (a refresh). Set just before the page changes, used by
+// the next show().
 let move = null;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const IOS_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 
 function show(...kids) {
-  $app.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+  const parts = kids.flat().filter((k) => k !== null && k !== undefined && k !== false);
+  $app.replaceChildren(...parts);
   const m = move;
   move = null;
   if (!m || reduceMotion.matches || !$app.animate) return;
   const from = m === "push" ? "translateX(48px)" : m === "pop" ? "translateX(-48px)" : "translateY(10px)";
-  $app.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], { duration: m === "fade" ? 360 : 420, easing: IOS_EASE });
+  const timing = m === "tab" ? { duration: 280, easing: "cubic-bezier(.2, .8, .2, 1)" } : { duration: m === "fade" ? 360 : 420, easing: IOS_EASE };
+  // Each part moves by itself rather than the whole page: moving the page would carry the floating tab bar
+  // off the bottom of the screen with it. The tab bar stays put (on another tab its pill slides instead).
+  for (const el of parts) {
+    if (!(el instanceof Element)) continue;
+    if (el.classList.contains("tabs")) { if (m !== "tab") el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" }); }
+    else el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], timing);
+  }
 }
 
 /** A placeholder while a page loads: shown without using up the page's arrival animation. */
@@ -102,20 +111,6 @@ function glyph(name, size = 20, stroke = 2) {
   svg.innerHTML = ICONS[name] || ICONS.circle; // ICONS is a fixed list in this file, never text from the server
   return svg;
 }
-// ReThink's own solid tab bar symbols (on a 24 × 24 grid; the family is wider than it). The bell's outline is
-// Lucide's "bell" (ISC licence), filled and with a knob.
-const SYMBOLS = {
-  "tab.family": ["M5.2,1.9 C6.65,1.9,7.83,3.08,7.83,4.53 C7.83,5.98,6.65,7.15,5.2,7.15 C3.75,7.15,2.57,5.98,2.57,4.53 C2.57,3.08,3.75,1.9,5.2,1.9 Z", "M2.47,9.17 L3.51,13.62 L6.89,13.62 L7.93,9.17 L7.11,8.57 L3.29,8.57 Z", "M3.24,13.02 L1.71,20.91 C1.6,21.45,1.96,21.98,2.5,22.08 C3.04,22.19,3.57,21.83,3.67,21.29 L5.2,13.4 C5.31,12.86,4.95,12.34,4.41,12.23 C3.87,12.13,3.34,12.48,3.24,13.02 Z", "M5.2,13.4 L6.73,21.29 C6.83,21.83,7.36,22.19,7.9,22.08 C8.44,21.98,8.8,21.45,8.69,20.91 L7.16,13.02 C7.06,12.48,6.53,12.13,5.99,12.23 C5.45,12.34,5.09,12.86,5.2,13.4 Z", "M18.8,1.9 C20.25,1.9,21.43,3.08,21.43,4.53 C21.43,5.98,20.25,7.15,18.8,7.15 C17.35,7.15,16.17,5.98,16.17,4.53 C16.17,3.08,17.35,1.9,18.8,1.9 Z", "M16.07,9.17 L17.11,13.62 L20.49,13.62 L21.53,9.17 L20.71,8.57 L16.89,8.57 Z", "M16.84,13.02 L15.31,20.91 C15.2,21.45,15.56,21.98,16.1,22.08 C16.64,22.19,17.17,21.83,17.27,21.29 L18.8,13.4 C18.91,12.86,18.55,12.34,18.01,12.23 C17.47,12.13,16.94,12.48,16.84,13.02 Z", "M18.8,13.4 L20.33,21.29 C20.43,21.83,20.96,22.19,21.5,22.08 C22.04,21.98,22.4,21.45,22.29,20.91 L20.76,13.02 C20.66,12.48,20.13,12.13,19.59,12.23 C19.05,12.34,18.69,12.86,18.8,13.4 Z", "M12,9 C12.94,9,13.7,9.76,13.7,10.7 C13.7,11.64,12.94,12.41,12,12.41 C11.06,12.41,10.3,11.64,10.3,10.7 C10.3,9.76,11.06,9,12,9 Z", "M10.23,13.72 L10.9,16.6 L13.1,16.6 L13.77,13.72 L13.24,13.32 L10.76,13.32 Z", "M10.53,16.17 L9.54,21.08 C9.45,21.54,9.74,21.99,10.21,22.08 C10.67,22.18,11.11,21.88,11.21,21.42 L12.2,16.5 C12.29,16.04,11.99,15.6,11.53,15.5 C11.07,15.41,10.62,15.71,10.53,16.17 Z", "M11.8,16.5 L12.79,21.42 C12.89,21.88,13.33,22.18,13.79,22.08 C14.26,21.99,14.55,21.54,14.46,21.08 L13.47,16.17 C13.38,15.71,12.93,15.41,12.47,15.5 C12.01,15.6,11.71,16.04,11.8,16.5 Z", "M2.21,9.33 L-1.36,13.55 C-1.72,13.98,-1.67,14.61,-1.25,14.96 C-0.82,15.32,-0.19,15.27,0.16,14.85 L3.74,10.62 C4.09,10.2,4.04,9.57,3.62,9.21 C3.2,8.85,2.57,8.91,2.21,9.33 Z", "M20.26,10.62 L23.84,14.85 C24.19,15.27,24.82,15.32,25.25,14.96 C25.67,14.61,25.72,13.98,25.36,13.55 L21.79,9.33 C21.43,8.91,20.8,8.85,20.38,9.21 C19.96,9.57,19.91,10.2,20.26,10.62 Z", "M6.6,10.54 L7.93,12.47 C8.24,12.92,8.86,13.04,9.32,12.72 C9.77,12.41,9.89,11.79,9.57,11.33 L8.25,9.41 C7.94,8.95,7.32,8.84,6.86,9.15 C6.41,9.46,6.29,10.08,6.6,10.54 Z", "M15.75,9.41 L14.43,11.33 C14.11,11.79,14.23,12.41,14.68,12.72 C15.14,13.04,15.76,12.92,16.07,12.47 L17.4,10.54 C17.71,10.08,17.59,9.46,17.14,9.15 C16.68,8.84,16.06,8.95,15.75,9.41 Z", "M11.28,13.6 L9.4,11.35 C9.1,10.99,8.56,10.95,8.2,11.25 C7.84,11.55,7.8,12.09,8.1,12.45 L9.98,14.69 C10.28,15.05,10.82,15.1,11.18,14.8 C11.54,14.5,11.58,13.96,11.28,13.6 Z", "M14.02,14.69 L15.9,12.45 C16.2,12.09,16.16,11.55,15.8,11.25 C15.44,10.95,14.9,10.99,14.6,11.35 L12.72,13.6 C12.42,13.96,12.46,14.5,12.82,14.8 C13.18,15.1,13.72,15.05,14.02,14.69 Z"],
-  "tab.bell": ["M12,2.05 C12.66,2.05,13.19,2.6,13.19,3.28 C13.19,3.95,12.66,4.5,12,4.5 C11.34,4.5,10.81,3.95,10.81,3.28 C10.81,2.6,11.34,2.05,12,2.05 Z", "M3.7,16.24 C3.45,16.53,3.38,16.94,3.53,17.29 C3.68,17.65,4.02,17.88,4.4,17.88 L19.6,17.88 C19.98,17.88,20.32,17.65,20.47,17.3 C20.62,16.94,20.56,16.53,20.3,16.24 C19.04,14.9,17.7,13.47,17.7,9.06 C17.7,5.81,15.15,3.18,12,3.18 C8.85,3.18,6.3,5.81,6.3,9.06 C6.3,13.47,4.96,14.9,3.7,16.24 Z", "M9.72,19.25 L14.28,19.25 C14.28,20.72,13.24,21.8,12,21.8 C10.76,21.8,9.72,20.72,9.72,19.25 Z"],
-  "tab.gear": ["M12,3.4 C16.75,3.4,20.6,7.25,20.6,12 C20.6,16.75,16.75,20.6,12,20.6 C7.25,20.6,3.4,16.75,3.4,12 C3.4,7.25,7.25,3.4,12,3.4 Z M12,5 C8.13,5,5,8.13,5,12 C5,15.87,8.13,19,12,19 C15.87,19,19,15.87,19,12 C19,8.13,15.87,5,12,5 Z", "M20.28,11.41 L22.34,11.51 L22.34,12.49 L20.28,12.59 Z", "M20.15,13.57 L22.11,14.2 L21.86,15.15 L19.84,14.72 Z", "M19.47,15.63 L21.2,16.75 L20.71,17.59 L18.87,16.65 Z", "M18.27,17.43 L19.66,18.97 L18.97,19.66 L17.43,18.27 Z", "M16.65,18.87 L17.59,20.71 L16.75,21.2 L15.63,19.47 Z", "M14.72,19.84 L15.15,21.86 L14.2,22.11 L13.57,20.15 Z", "M12.59,20.28 L12.49,22.34 L11.51,22.34 L11.41,20.28 Z", "M10.43,20.15 L9.8,22.11 L8.85,21.86 L9.28,19.84 Z", "M8.37,19.47 L7.25,21.2 L6.41,20.71 L7.35,18.87 Z", "M6.57,18.27 L5.03,19.66 L4.34,18.97 L5.73,17.43 Z", "M5.13,16.65 L3.29,17.59 L2.8,16.75 L4.53,15.63 Z", "M4.16,14.72 L2.14,15.15 L1.89,14.2 L3.85,13.57 Z", "M3.72,12.59 L1.66,12.49 L1.66,11.51 L3.72,11.41 Z", "M3.85,10.43 L1.89,9.8 L2.14,8.85 L4.16,9.28 Z", "M4.53,8.37 L2.8,7.25 L3.29,6.41 L5.13,7.35 Z", "M5.73,6.57 L4.34,5.03 L5.03,4.34 L6.57,5.73 Z", "M7.35,5.13 L6.41,3.29 L7.25,2.8 L8.37,4.53 Z", "M9.28,4.16 L8.85,2.14 L9.8,1.89 L10.43,3.85 Z", "M11.41,3.72 L11.51,1.66 L12.49,1.66 L12.59,3.72 Z", "M13.57,3.85 L14.2,1.89 L15.15,2.14 L14.72,4.16 Z", "M15.63,4.53 L16.75,2.8 L17.59,3.29 L16.65,5.13 Z", "M17.43,5.73 L18.97,4.34 L19.66,5.03 L18.27,6.57 Z", "M18.87,7.35 L20.71,6.41 L21.2,7.25 L19.47,8.37 Z", "M19.84,9.28 L21.86,8.85 L22.11,9.8 L20.15,10.43 Z", "M12,12.5 L19.2,12.5 C19.48,12.5,19.7,12.28,19.7,12 C19.7,11.72,19.48,11.5,19.2,11.5 L12,11.5 C11.72,11.5,11.5,11.72,11.5,12 C11.5,12.28,11.72,12.5,12,12.5 Z", "M11.57,11.75 L7.97,17.99 C7.83,18.22,7.91,18.53,8.15,18.67 C8.39,18.81,8.69,18.72,8.83,18.49 L12.43,12.25 C12.57,12.01,12.49,11.71,12.25,11.57 C12.01,11.43,11.71,11.51,11.57,11.75 Z", "M12.43,11.75 L8.83,5.51 C8.69,5.28,8.39,5.19,8.15,5.33 C7.91,5.47,7.83,5.78,7.97,6.01 L11.57,12.25 C11.71,12.49,12.01,12.57,12.25,12.43 C12.49,12.29,12.57,11.99,12.43,11.75 Z", "M12,10.85 C12.64,10.85,13.15,11.36,13.15,12 C13.15,12.64,12.64,13.15,12,13.15 C11.36,13.15,10.85,12.64,10.85,12 C10.85,11.36,11.36,10.85,12,10.85 Z"],
-};
-/** A solid tab bar symbol, 28 px tall as on the iPhone, in a 34 px wide box (the family is wider than it is tall). */
-function symbol(name) {
-  const svg = document.createElementNS(SVG, "svg");
-  for (const [k, v] of Object.entries({ viewBox: "-2.57 0 29.14 24", width: 34, height: 28, fill: "currentColor", "aria-hidden": "true", class: "glyph" })) svg.setAttribute(k, v);
-  for (const d of SYMBOLS[name]) { const p = document.createElementNS(SVG, "path"); p.setAttribute("d", d); svg.append(p); }
-  return svg;
-}
 const minutes = (m) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m / 60} hr`);
 const ago = (ms) => {
   const s = (Date.now() - ms) / 1000;
@@ -143,7 +138,7 @@ function avatar(name, size = 40) {
   svg.innerHTML = '<circle cx="50" cy="40" r="18" fill="#fff"/><ellipse cx="50" cy="96" rx="35" ry="31" fill="#fff"/>';
   return h("div", { class: "avatar", style: `width:${size}px;height:${size}px`, title: name || "" }, svg);
 }
-/** A Settings-style icon: a white symbol on a grey glass tile, like iOS 26's Clear icons. */
+/** A row's icon: a dark symbol on a soft grey tile, the same grey for every row. */
 const icon = (name) => h("div", { class: "icon-box" }, glyph(name, 18, 2.2));
 const section = (header, rows, footer) => h("div", { class: "section" }, header ? h("div", { class: "header" }, header) : null,
   h("div", { class: "list" }, rows), footer ? h("div", { class: "footer" }, footer) : null);
@@ -158,7 +153,20 @@ function row(...kids) {
 const linkRow = (onclick, ...kids) => h("div", { class: "row link" + (kids[0]?.classList?.contains("icon-box") ? " icon" : ""), onclick, tabindex: 0, role: "button" }, kids);
 const buttonRow = (label, onclick, destructive, iconName) => h("div", { class: "row button" + (destructive ? " destructive" : "") + (iconName ? " icon" : ""), onclick, tabindex: 0, role: "button" },
   iconName ? icon(iconName) : null, label);
-const toggle = (checked, onchange) => h("input", { type: "checkbox", role: "switch", class: "switch", checked, onchange: (e) => onchange(e.target.checked) });
+/**
+ * A switch. When flipping it draws the page again (to show more rows, say), the new switch carries on the slide
+ * from where the old one was, rather than appearing already flipped.
+ */
+const toggle = (checked, onchange) => h("input", { type: "checkbox", role: "switch", class: "switch", checked, onchange: (e) => {
+  const was = e.target, label = was.closest(".row")?.textContent;
+  onchange(was.checked);
+  if (was.isConnected || label == null || reduceMotion.matches) return;
+  const now = [...document.querySelectorAll("input.switch")].find((x) => x.checked === was.checked && x.closest(".row")?.textContent === label);
+  if (!now) return;
+  now.checked = !was.checked;
+  getComputedStyle(now, "::after").transform; // drawn the old way first, so the change below slides
+  now.checked = was.checked;
+} });
 const errorBox = () => h("div", { class: "error", hidden: true });
 function showError(box, e) { box.textContent = e.message || String(e); box.hidden = false; }
 
@@ -223,12 +231,11 @@ function authPage(mode = "signin") {
   (mode === "signup" ? name : email).focus();
 }
 
-/** The app's icon: a white key with a heart on it, on black. */
+/** ReThink's logo, as on the app icons: a bold R with a slash through it, black on white. */
 function logo() {
   const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", "26 26 56 56");
-  svg.innerHTML = '<path fill="#fff" d="M38,34h32a6,6 0,0 1,6 6v28a6,6 0,0 1,-6 6h-32a6,6 0,0 1,-6 -6v-28a6,6 0,0 1,6 -6z"/>' +
-    '<path fill="#000" d="M54,64.5l-1.6,-1.45C46.7,57.9 43,54.55 43,50.45c0,-3.35 2.6,-5.95 5.95,-5.95c1.9,0 3.7,0.88 5.05,2.27c1.35,-1.39 3.15,-2.27 5.05,-2.27c3.35,0 5.95,2.6 5.95,5.95c0,4.1 -3.7,7.45 -9.4,12.6z"/>';
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.innerHTML = '<path fill="currentColor" transform="translate(50 50) scale(.66) translate(-55 -50)" d="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z"/>';
   return h("div", { class: "logo", "aria-hidden": "true" }, svg);
 }
 
@@ -272,8 +279,8 @@ let tabWas = null;
 function tabBar() {
   const ids = ["family", "alerts", "settings"];
   const tab = (id, name, label) => h("button", { class: state.tab === id ? "on" : "", "aria-current": state.tab === id ? "page" : null,
-    onclick: () => { if (state.tab !== id) { state.tab = id; render(); } } }, symbol(name), label);
-  const buttons = [tab("family", "tab.family", "Family"), tab("alerts", "tab.bell", "Alerts"), tab("settings", "tab.gear", "Settings")];
+    onclick: () => { if (state.tab !== id) { state.tab = id; move = "tab"; render(); window.scrollTo(0, 0); } } }, glyph(name, 22, state.tab === id ? 2.3 : 1.9), label);
+  const buttons = [tab("family", "users", "Family"), tab("alerts", "bell", "Alerts"), tab("settings", "settings", "Settings")];
   const lens = h("span", { class: "lens", "aria-hidden": "true" });
   const now = ids.indexOf(state.tab), from = tabWas;
   tabWas = now;
@@ -281,30 +288,20 @@ function tabBar() {
   return h("nav", { class: "tabs" }, lens, ...buttons);
 }
 
-/**
- * Puts the selection under the chosen tab. Coming from another tab it slides over on a spring (SwiftUI's
- * response .55, damping .75) and, as on the iPhone, lifts into a clear glass lens while it moves: up to 5 px
- * wider and 4 px taller on each side, the grey clearing and a fine edge showing, then settles back.
- */
+/** Puts the pill behind the chosen tab's icon; coming from another tab, it slides over on a gentle spring. */
 function slideLens(lens, from, to) {
-  const at = (b) => ({ x: b.offsetLeft, w: b.offsetWidth });
-  const b = at(to);
-  Object.assign(lens.style, { width: b.w + "px", transform: `translateX(${b.x}px)` });
+  const PILL = 60;
+  const at = (b) => b.offsetLeft + (b.offsetWidth - PILL) / 2;
+  const x1 = at(to);
+  Object.assign(lens.style, { width: PILL + "px", transform: `translateX(${x1}px)` });
   if (!from || from === to || reduceMotion.matches || !lens.animate) return;
-  const a = at(from);
-  const rgba = (c) => { const v = c.match(/[\d.]+/g).map(Number); return { rgb: v.slice(0, 3).join(","), a: v.length > 3 ? v[3] : 1 }; };
-  const css = getComputedStyle(lens), fill = rgba(css.backgroundColor), edge = rgba(css.color);
-  const w0 = (2 * Math.PI) / 0.55, z = 0.75, wd = w0 * Math.sqrt(1 - z * z), ms = 800, frames = [];
-  for (let i = 0; i <= 48; i++) {
-    const t = (i / 48) * (ms / 1000);
+  const x0 = at(from);
+  const w0 = (2 * Math.PI) / 0.45, z = 0.82, wd = w0 * Math.sqrt(1 - z * z), ms = 600, frames = [];
+  for (let i = 0; i <= 36; i++) {
+    const t = (i / 36) * (ms / 1000);
     const p = 1 - Math.exp(-z * w0 * t) * (Math.cos(wd * t) + ((z * w0) / wd) * Math.sin(wd * t));
-    const swell = Math.sin(Math.PI * Math.min(t / 0.42, 1));
-    frames.push({
-      transform: `translateX(${a.x + (b.x - a.x) * p - 5 * swell}px)`, width: `${a.w + (b.w - a.w) * p + 10 * swell}px`,
-      top: `${5 - 4 * swell}px`, bottom: `${5 - 4 * swell}px`,
-      backgroundColor: `rgba(${fill.rgb},${fill.a * (1 - 0.45 * swell)})`,
-      boxShadow: `inset 0 0 0 1px rgba(${edge.rgb},${edge.a * swell})`,
-    });
+    const stretch = 1 + 0.25 * Math.sin(Math.PI * Math.min(t / 0.3, 1)); // a little longer while it moves
+    frames.push({ transform: `translateX(${x0 + (x1 - x0) * p}px) scaleX(${stretch})` });
   }
   lens.animate(frames, { duration: ms, easing: "linear" });
 }
@@ -358,12 +355,12 @@ function childSummary(c) {
 }
 
 /**
- * An iOS 26 alert: a title, a message and capsule buttons, side by side when there are two. Resolves with the value
+ * An alert: a title, a message and its buttons (side by side when there are two). Resolves with the value
  * of the button chosen, or null if it's dismissed with Escape. Used instead of the browser's own alert and confirm.
  */
 function ask(title, message, buttons) {
   return new Promise((resolve) => {
-    const finish = (value) => { dlg.close(); dlg.remove(); resolve(value); };
+    const finish = (value) => { dismiss(dlg); resolve(value); };
     const dlg = h("dialog", { class: "alert", role: "alertdialog", "aria-labelledby": "alert-title", oncancel: (e) => { e.preventDefault(); finish(null); } },
       h("div", { class: "inner" }, h("h2", { id: "alert-title" }, title), message ? h("p", {}, message) : null,
         h("div", { class: buttons.length === 2 ? "buttons" : "buttons stacked" }, buttons.map((b) =>
@@ -372,6 +369,13 @@ function ask(title, message, buttons) {
     dlg.showModal();
     dlg.querySelector(".btn:not(.destructive)")?.focus();
   });
+}
+/** Closes a dialog with a quick fade, then takes it away. */
+function dismiss(dlg) {
+  if (dlg.classList.contains("closing")) return;
+  if (reduceMotion.matches || !dlg.open) { dlg.close(); dlg.remove(); return; }
+  dlg.classList.add("closing");
+  setTimeout(() => { dlg.close(); dlg.remove(); }, 160);
 }
 const confirmDestructive = (title, message, action) =>
   ask(title, message, [{ label: "Cancel", value: false }, { label: action, value: true, kind: "destructive" }]);
@@ -385,20 +389,20 @@ function addChildDialog() {
   const err = errorBox();
   const name = h("input", { type: "text", placeholder: "First name" });
   const year = h("select", {}, Array.from({ length: 16 }, (_, i) => new Date().getFullYear() - 3 - i).map((y) => h("option", { value: y, selected: y === new Date().getFullYear() - 10 }, y)));
-  const dlg = h("dialog", {}, h("form", {
+  const dlg = h("dialog", { oncancel: (e) => { e.preventDefault(); dismiss(dlg); } }, h("form", {
     class: "inner", method: "dialog",
     onsubmit: async (e) => {
       e.preventDefault();
       try {
         const r = await api("POST", "/v1/children", { name: name.value, birthYear: Number(year.value) });
-        dlg.close(); dlg.remove();
+        dismiss(dlg);
         await refresh();
         open(() => linkPage(r.child));
       } catch (e2) { showError(err, e2); }
     },
   }, h("h1", { class: "large", style: "font-size:28px" }, "Add Child"),
   section(null, [row(name), row(h("div", { class: "grow" }, "Year of birth"), year)]), err,
-  h("div", { class: "buttons" }, h("button", { class: "btn secondary", type: "button", onclick: () => { dlg.close(); dlg.remove(); } }, "Cancel"),
+  h("div", { class: "buttons" }, h("button", { class: "btn secondary", type: "button", onclick: () => { dismiss(dlg); } }, "Cancel"),
     h("button", { class: "btn", type: "submit" }, "Add"))));
   document.body.append(dlg);
   dlg.showModal();
@@ -663,20 +667,24 @@ function settingsPage() {
       inviteBox,
       buttonRow("Join a Family", joinDialog, false, "users"),
     ]),
+    section("Appearance", [row(icon("moon"), h("div", { class: "grow" }, "Theme"),
+      h("select", { "aria-label": "Theme", onchange: (e) => window.theme.set(e.target.value) },
+        [["light", "Light"], ["dark", "Dark"], ["system", "Automatic"]].map(([v, name]) => h("option", { value: v, selected: window.theme.get() === v }, name))))],
+    "Automatic follows this device's light or dark setting."),
     section(null, [buttonRow("Sign Out", signOut), buttonRow("Delete Account", deleteDialog, true)]), err);
 }
 
 function promptDialog(title, text, fields, submitLabel, run, danger) {
   const err = errorBox();
-  const dlg = h("dialog", {}, h("form", {
+  const dlg = h("dialog", { oncancel: (e) => { e.preventDefault(); dismiss(dlg); } }, h("form", {
     class: "inner",
     onsubmit: async (e) => {
       e.preventDefault();
-      try { await run(...fields.map((f) => f.value)); dlg.close(); dlg.remove(); } catch (e2) { showError(err, e2); }
+      try { await run(...fields.map((f) => f.value)); dismiss(dlg); } catch (e2) { showError(err, e2); }
     },
   }, h("h1", { class: "large", style: "font-size:28px" }, title), text ? h("p", { class: "notice" }, text) : null,
   section(null, fields.map((f) => row(f))), err,
-  h("div", { class: "buttons" }, h("button", { class: "btn secondary", type: "button", onclick: () => { dlg.close(); dlg.remove(); } }, "Cancel"),
+  h("div", { class: "buttons" }, h("button", { class: "btn secondary", type: "button", onclick: () => { dismiss(dlg); } }, "Cancel"),
     h("button", { class: "btn" + (danger ? " danger" : ""), type: "submit" }, submitLabel))));
   document.body.append(dlg);
   dlg.showModal();

@@ -1,14 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A keyboard key with a heart on it. -->
+<!-- ReThink's logo: a bold R with a slash through it, black on the icon's white background. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M38,34h32a6,6 0,0 1,6 6v28a6,6 0,0 1,-6 6h-32a6,6 0,0 1,-6 -6v-28a6,6 0,0 1,6 -6z" />
-    <path
-        android:fillColor="#000000"
-        android:pathData="M54,64.5l-1.6,-1.45C46.7,57.9 43,54.55 43,50.45c0,-3.35 2.6,-5.95 5.95,-5.95c1.9,0 3.7,0.88 5.05,2.27c1.35,-1.39 3.15,-2.27 5.05,-2.27c3.35,0 5.95,2.6 5.95,5.95c0,4.1 -3.7,7.45 -9.4,12.6z" />
+    <group android:scaleX="0.6" android:scaleY="0.6" android:translateX="21" android:translateY="24">
+        <path
+            android:fillColor="#111318"
+            android:pathData="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z" />
+    </group>
 </vector>
