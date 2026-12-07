@@ -299,6 +299,30 @@ function childSummary(c) {
   return parts.join(" · ");
 }
 
+/**
+ * An iOS 26 alert: a title, a message and capsule buttons, side by side when there are two. Resolves with the value
+ * of the button chosen, or null if it's dismissed with Escape. Used instead of the browser's own alert and confirm.
+ */
+function ask(title, message, buttons) {
+  return new Promise((resolve) => {
+    const finish = (value) => { dlg.close(); dlg.remove(); resolve(value); };
+    const dlg = h("dialog", { class: "alert", role: "alertdialog", "aria-labelledby": "alert-title", oncancel: (e) => { e.preventDefault(); finish(null); } },
+      h("div", { class: "inner" }, h("h2", { id: "alert-title" }, title), message ? h("p", {}, message) : null,
+        h("div", { class: buttons.length === 2 ? "buttons" : "buttons stacked" }, buttons.map((b) =>
+          h("button", { class: `btn ${b.kind || "secondary"}`, type: "button", onclick: () => finish(b.value) }, b.label)))));
+    document.body.append(dlg);
+    dlg.showModal();
+    dlg.querySelector(".btn:not(.destructive)")?.focus();
+  });
+}
+const confirmDestructive = (title, message, action) =>
+  ask(title, message, [{ label: "Cancel", value: false }, { label: action, value: true, kind: "destructive" }]);
+const tell = (title, message) => ask(title, message, [{ label: "OK", value: true, kind: "" }]);
+/** Runs a button's action, telling the parent if it didn't work. */
+const attempt = (what, run) => async (...args) => {
+  try { await run(...args); } catch (e) { tell(what, e.message); }
+};
+
 function addChildDialog() {
   const err = errorBox();
   const name = h("input", { type: "text", placeholder: "First name" });
@@ -380,7 +404,7 @@ async function linkPage(child) {
     try {
       await api("POST", `/v1/links/${link.id}/${ok ? "approve" : "deny"}`);
       if (ok) { approved = true; clearInterval(timer); draw(); } else start();
-    } catch (e) { alert(e.message); start(); }
+    } catch (e) { tell("Couldn't Reach ReThink", e.message); start(); }
   };
   const current = state.view;
   timer = setInterval(poll, 2000);
@@ -402,7 +426,7 @@ async function childPage(id) {
   let saveTimer;
   const save = () => {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => api("PUT", `/v1/children/${id}/policy`, { policy: p }).catch((e) => alert(e.message)), 500);
+    saveTimer = setTimeout(() => api("PUT", `/v1/children/${id}/policy`, { policy: p }).catch((e) => tell("Couldn't Save the Change", e.message)), 500);
   };
   const set = (fn) => (v) => { fn(v); save(); };
   const draw = () => {
@@ -427,9 +451,11 @@ async function childPage(id) {
           h("div", { class: "grow" }, h("div", {}, dev.name), h("div", { class: "sub" }, [`Seen ${ago(dev.lastSeen)}`,
             dev.status?.battery != null ? `${Math.round(dev.status.battery * 100)}% battery` : null,
             ...Object.entries(dev.status?.protections || {}).filter(([, v]) => !v).map(([k]) => `⚠︎ ${k} off`)].filter(Boolean).join(" · "))),
-          dev.platform === "android" ? h("button", { class: "btn small secondary", onclick: async () => { await api("POST", `/v1/devices/${dev.id}/lock`, { locked: !dev.locked }); dev.locked = !dev.locked; draw(); } }, dev.locked ? "Unlock" : "Lock") : null,
-          h("button", { class: "btn small secondary", onclick: async (e) => { await api("POST", `/v1/devices/${dev.id}/commands`, { kind: "ring" }); e.target.textContent = "Sent"; } }, "Play Sound"),
-          h("button", { class: "btn small danger", onclick: async () => { if (confirm(`Unlink ${dev.name}?`)) { await api("DELETE", `/v1/devices/${dev.id}`); childPage(id); } } }, "Unlink"))),
+          dev.platform === "android" ? h("button", { class: "btn small secondary", onclick: attempt(`Couldn't ${dev.locked ? "Unlock" : "Lock"} the Phone`, async () => { await api("POST", `/v1/devices/${dev.id}/lock`, { locked: !dev.locked }); dev.locked = !dev.locked; draw(); }) }, dev.locked ? "Unlock" : "Lock") : null,
+          h("button", { class: "btn small secondary", onclick: attempt("Couldn't Play a Sound", async (e) => { const b = e.currentTarget; await api("POST", `/v1/devices/${dev.id}/commands`, { kind: "ring" }); b.textContent = "Sent"; }) }, "Play Sound"),
+          h("button", { class: "btn small danger", onclick: attempt("Couldn't Unlink the Phone", async () => {
+            if (await confirmDestructive(`Unlink ${dev.name}?`, `ReThink stops looking after this phone for ${c.name}. You can link it again later with a new code.`, "Unlink")) { await api("DELETE", `/v1/devices/${dev.id}`); childPage(id); }
+          }) }, "Unlink"))),
         buttonRow("Add Phone", () => open(() => linkPage(c)), false, "plus"),
       ]),
       d.requests.length ? section("Requests", requestRows(d.requests.map((r) => ({ ...r, childName: c.name })))) : null,
@@ -472,9 +498,9 @@ async function childPage(id) {
       hasIPhone ? section("Limits on iPhone", [row(h("div", { class: "notice" },
         "On your iPhone: Settings › Screen Time › ", c.name, ". Set Downtime, App Limits, Always Allowed, and in Content & Privacy Restrictions limit adult websites and choose Don't Allow for Keyboard Changes, so ReThink stays on. ",
         h("a", { href: "https://support.apple.com/108806", target: "_blank", rel: "noopener noreferrer" }, "Apple's guide")))]) : null,
-      section(null, [buttonRow(`Remove ${c.name}`, async () => {
-        if (confirm(`Remove ${c.name}? This unlinks their phones and deletes their alerts, screen time and locations.`)) { await api("DELETE", `/v1/children/${id}`); close(); }
-      }, true)]));
+      section(null, [buttonRow(`Remove ${c.name}`, attempt(`Couldn't Remove ${c.name}`, async () => {
+        if (await confirmDestructive(`Remove ${c.name}?`, "This unlinks their phones and deletes their alerts, screen time and locations.", "Remove")) { await api("DELETE", `/v1/children/${id}`); close(); }
+      }), true)]));
   };
   draw();
 }
