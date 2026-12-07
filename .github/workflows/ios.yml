@@ -5,6 +5,10 @@ name: iOS build
 on:
   workflow_dispatch:
 
+# Reads the code only; it can't change the repository.
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: macos-latest

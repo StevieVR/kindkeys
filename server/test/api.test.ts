@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { handle, purge } from "../src/app.ts";
+import { handle, ipKey, purge } from "../src/app.ts";
 import { syncDb } from "../src/db.ts";
 
 const MIN = 60_000, DAY = 86_400_000;
@@ -348,4 +348,38 @@ test("unknown paths and bad bodies", async () => {
   const r = await handle(new Request("https://rethink.test/v1/auth/signin", { method: "POST", body: "{nope" }), { db: s.db });
   assert.equal(r!.status, 400);
   assert.equal(await handle(new Request("https://rethink.test/index.html"), { db: s.db }), null);
+});
+
+test("an IPv6 network counts as one address for rate limits", async () => {
+  assert.equal(ipKey("2001:db8:1:2:aaaa::1"), "2001:db8:1:2::/64");
+  assert.equal(ipKey("2001:0db8:0001:0002:ffff:ffff:ffff:ffff"), "2001:db8:1:2::/64");
+  assert.equal(ipKey("2001:db8::5"), "2001:db8:0:0::/64");
+  assert.equal(ipKey("::ffff:192.0.2.7"), "192.0.2.7");
+  assert.equal(ipKey("192.0.2.7"), "192.0.2.7");
+  // Guessing link codes from a new address in the same network each time is still slowed down.
+  const s = server();
+  for (let i = 0; i < 10; i++) assert.equal((await s.call("POST", "/v1/link/claim", { code: "00000" + i }, undefined, `2001:db8:1:2::${i + 1}`)).status, 404);
+  assert.equal((await s.call("POST", "/v1/link/claim", { code: "123456" }, undefined, "2001:db8:1:2::99")).status, 429);
+  assert.equal((await s.call("POST", "/v1/link/claim", { code: "123456" }, undefined, "2001:db8:1:3::1")).status, 404);
+});
+
+test("a phone can't flood the family with alerts", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  for (let i = 0; i < 120; i++) {
+    assert.equal((await s.call("POST", "/v1/device/alerts", { level: "alert", message: "hi " + i, clientId: "c" + i }, deviceToken)).status, 201);
+  }
+  assert.equal((await s.call("POST", "/v1/device/alerts", { level: "alert", message: "one more", clientId: "x" }, deviceToken)).status, 429);
+  s.clock.now += 61 * MIN; // an hour later it can send again
+  assert.equal((await s.call("POST", "/v1/device/alerts", { level: "alert", message: "later", clientId: "y" }, deviceToken)).status, 201);
+});
+
+test("signing in to an email with no account says the same as a wrong password", async () => {
+  const s = server();
+  await parentWithChild(s);
+  const none = await s.call("POST", "/v1/auth/signin", { email: "nobody@example.com", password: "correct horse" });
+  const wrong = await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "wrong horse" });
+  assert.equal(none.status, 401);
+  assert.deepEqual(none.body, wrong.body);
 });

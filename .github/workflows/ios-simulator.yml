@@ -36,6 +36,10 @@ on:
         type: boolean
         default: false
 
+# Reads the code only; it can't change the repository.
+permissions:
+  contents: read
+
 jobs:
   simulator:
     runs-on: xcode-27

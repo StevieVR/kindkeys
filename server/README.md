@@ -41,9 +41,16 @@ To update later, run `npm run deploy` again. New files in `migrations/` need `np
 - Forgotten password: a recovery key shown once at sign-up (also hashed); it changes each time it's used.
 - Linking a phone: a 6-digit code (or QR code) that works for 10 minutes, then a parent must approve
   the exact phone. Wrong codes are rate-limited, as are sign-ins, sign-ups and recovery.
+  Rate limits count a whole IPv6 network (/64) as one address, so new addresses don't mean new tries.
+- Signing in with an email that has no account answers the same, and takes as long, as a wrong password.
+- A linked phone can send only so much an hour (alerts, screen time, apps, location), so a phone or a
+  stolen phone token can't flood a family or use up the server's free allowance.
 - Families only ever see their own children, phones and alerts (tested in `test/api.test.ts`).
 - Old data is deleted every day: alerts after 30 days, locations after 7, screen time after 35,
   requests after 30, unused sign-ins after 90.
+- The website only runs its own scripts (a strict Content Security Policy), can't be framed, and is
+  HTTPS only. Text from the server is only ever shown as text.
+- The apps only talk unencrypted (http) to a test server on the same computer or home network.
 - A parent can choose not to receive the message text with alerts, and deleting an account deletes
   the family's data if no other parent is in it.
 

@@ -44,14 +44,21 @@ class Api(baseUrl: String) {
     }
 
     companion object {
-        private val LOCAL = Regex("^(localhost|127\\.|10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[01])\\.|[^/]*\\.local(:|/|$))")
+        /** A server on this computer, the emulator's host or the home network: an address, not a name that starts like one. */
+        private val LOCAL = Regex(
+            "^(localhost|127(\\.\\d{1,3}){3}|10(\\.\\d{1,3}){3}|192\\.168(\\.\\d{1,3}){2}|172\\.(1[6-9]|2\\d|3[01])(\\.\\d{1,3}){2}|[a-z0-9-]+\\.local)(:\\d+)?(/|$)",
+            RegexOption.IGNORE_CASE,
+        )
 
-        /** Adds https:// (or http:// for a server on this computer or home network) and drops a trailing /. */
+        /**
+         * Adds https:// (or http:// for a server on this computer or home network) and drops a trailing /.
+         * Unencrypted http only ever goes to such a server, as on iPhone: anywhere else it becomes https.
+         */
         fun normalizeUrl(input: String): String {
-            var s = input.trim().trimEnd('/')
-            if (s.isEmpty()) return s
-            if (!s.startsWith("http://") && !s.startsWith("https://")) s = (if (LOCAL.containsMatchIn(s)) "http://" else "https://") + s
-            return s
+            val s = input.trim().trimEnd('/')
+            if (s.isEmpty() || s.startsWith("https://", ignoreCase = true)) return s
+            val bare = if (s.startsWith("http://", ignoreCase = true)) s.substring(7) else s
+            return (if (LOCAL.containsMatchIn(bare)) "http://" else "https://") + bare
         }
     }
 }

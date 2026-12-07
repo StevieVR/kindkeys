@@ -70,6 +70,27 @@ async function failed(c: Ctx, key: string): Promise<void> {
   await c.db.run("INSERT INTO attempts (key, at) VALUES (?, ?)", key, c.now);
 }
 
+/**
+ * Who is asking, for rate limits. An IPv6 network (/64) is what one home or phone gets, with billions of
+ * addresses in it, so it counts as one: otherwise each guess could come from a new address.
+ */
+export function ipKey(ip: string): string {
+  const a = ip.trim().replace(/^\[|\]$/g, "").replace(/%.*$/, "").toLowerCase();
+  if (!a.includes(":")) return a;
+  if (/^::ffff:\d+\.\d+\.\d+\.\d+$/.test(a)) return a.slice(7); // an IPv4 address written as IPv6
+  const [head, tail] = a.split("::");
+  const h = head ? head.split(":") : [], t = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  return groups.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(":") + "::/64";
+}
+
+/** Limits what one phone can send in an hour, so a phone (or someone with its token) can't flood the family or the server. */
+async function deviceLimit(c: Ctx, dev: Row, what: string, max: number): Promise<void> {
+  const key = `${what}:${dev.id}`;
+  if (await tooMany(c, key, max, HOUR)) throw new HttpError(429, "Too many updates from this phone. It will try again later.");
+  await failed(c, key); // counts every upload, not only failures
+}
+
 function cleanEmail(v: unknown): string {
   const e = text(v, 200).toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new HttpError(400, "Enter a valid email address.");
@@ -199,7 +220,9 @@ async function signIn(c: Ctx): Promise<Result> {
     throw new HttpError(429, "Too many tries. Wait 15 minutes and try again.");
   }
   const p = await c.db.first("SELECT p.*, m.role FROM parents p JOIN members m ON m.parent_id = p.id WHERE p.email = ?", email);
-  if (!p || typeof c.body.password !== "string" || !(await verifyPassword(c.body.password, p.password))) {
+  const password = typeof c.body.password === "string" ? c.body.password : "";
+  // No account: check the password against a made-up one anyway, so the answer takes as long as a wrong password.
+  if (!(await verifyPassword(password, p?.password ?? await (dummyHash ??= hashPassword(randomToken())))) || !p) {
     await failed(c, key);
     await failed(c, "login-ip:" + c.ip);
     throw new HttpError(401, "That email and password don't match.");
@@ -207,6 +230,8 @@ async function signIn(c: Ctx): Promise<Result> {
   const token = await newSession(c, p.id);
   return [200, { token, me: { id: p.id, email: p.email, name: p.name, role: p.role } }];
 }
+
+let dummyHash: Promise<string> | null = null;
 
 async function recover(c: Ctx): Promise<Result> {
   const email = cleanEmail(c.body.email);
@@ -379,7 +404,8 @@ async function updateChild(c: Ctx, who: Parent): Promise<Result> {
   const ch = await childOf(c, who, c.p[0]);
   const name = text(c.body.name, 40) || ch.name;
   const color = COLORS.includes(c.body.color) ? c.body.color : ch.color;
-  const year = c.body.birthYear === null ? null : num(c.body.birthYear) ?? ch.birth_year;
+  const given = num(c.body.birthYear);
+  const year = c.body.birthYear === null ? null : given && given > 1990 && given < 2100 ? Math.round(given) : ch.birth_year;
   await c.db.run("UPDATE children SET name = ?, color = ?, birth_year = ? WHERE id = ?", name, color, year, ch.id);
   return ok;
 }
@@ -721,6 +747,7 @@ async function checkin(c: Ctx, dev: Row): Promise<Result> {
 async function postAlert(c: Ctx, dev: Row): Promise<Result> {
   const a = c.body;
   if (!LEVELS.has(a.level) || typeof a.message !== "string" || !a.message.trim()) throw new HttpError(400, "level and message are required");
+  await deviceLimit(c, dev, "alerts", 120);
   const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
   const policy = readPolicy(ch?.policy ?? null);
   if (a.level === "wellbeing" && !policy.keyboard.wellbeing) return [202, { ignored: true }];
@@ -733,13 +760,14 @@ async function postAlert(c: Ctx, dev: Row): Promise<Result> {
     dev.family_id, dev.child_id, dev.id, text(a.clientId ?? a.client_id, 64) || null, a.level,
     score !== null && score >= 0 && score <= 1 ? score : null, text(a.reason, 100) || null, message,
     text(a.appName ?? a.app_name, 100) || null, text(a.appPackage ?? a.app_package, 200) || null,
-    text(a.recipient, 100) || null, num(a.occurredAt) ?? c.now, c.now);
+    text(a.recipient, 100) || null, Math.min(c.now, num(a.occurredAt) ?? c.now), c.now);
   return [201, { id: r.changes ? r.lastId : null, duplicate: !r.changes }];
 }
 
 async function postUsage(c: Ctx, dev: Row): Promise<Result> {
   const day = text(c.body.day, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Array.isArray(c.body.apps)) throw new HttpError(400, "day and apps are required");
+  await deviceLimit(c, dev, "usage", 120);
   for (const a of c.body.apps.slice(0, 300)) {
     const pkg = text(a?.package, 200), m = num(a?.minutes);
     if (!pkg || m === null) continue;
@@ -753,6 +781,7 @@ async function postUsage(c: Ctx, dev: Row): Promise<Result> {
 
 async function postApps(c: Ctx, dev: Row): Promise<Result> {
   if (!Array.isArray(c.body.apps)) throw new HttpError(400, "apps is required");
+  await deviceLimit(c, dev, "apps", 30);
   const known = new Set((await c.db.all("SELECT package FROM apps WHERE device_id = ?", dev.id)).map((r) => r.package));
   const firstTime = known.size === 0;
   const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
@@ -779,6 +808,7 @@ async function postApps(c: Ctx, dev: Row): Promise<Result> {
 async function postLocation(c: Ctx, dev: Row): Promise<Result> {
   const lat = num(c.body.lat), lon = num(c.body.lon);
   if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new HttpError(400, "lat and lon are required");
+  await deviceLimit(c, dev, "location", 120);
   const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
   if (!readPolicy(ch?.policy ?? null).location.enabled) return [202, { ignored: true }];
   const at = Math.min(c.now, num(c.body.at) ?? c.now);
@@ -893,6 +923,7 @@ export async function handle(req: Request, env: Env): Promise<Response | null> {
   try {
     let body: any = {};
     if (req.method !== "GET") {
+      if (Number(req.headers.get("Content-Length") ?? 0) > MAX_BODY) throw new HttpError(413, "Too large");
       const raw = await req.text();
       if (raw.length > MAX_BODY) throw new HttpError(413, "Too large");
       if (raw) {
@@ -901,7 +932,7 @@ export async function handle(req: Request, env: Env): Promise<Response | null> {
       }
     }
     const c: Ctx = {
-      db: env.db, now: env.now ?? Date.now(), ip: env.ip ?? "unknown", origin: url.origin, req,
+      db: env.db, now: env.now ?? Date.now(), ip: ipKey(env.ip ?? "unknown"), origin: url.origin, req,
       p: url.pathname.match(re)!.slice(1), q: url.searchParams, body,
     };
     const who = auth === "parent" ? await parentFor(c) : auth === "device" ? await deviceFor(c) : null;
@@ -922,6 +953,7 @@ export async function purge(db: Db, now = Date.now()): Promise<void> {
   await db.run("DELETE FROM sessions WHERE last_used < ?", now - KEEP.sessions);
   await db.run("DELETE FROM requests WHERE status != 'pending' AND decided_at < ?", now - KEEP.requests);
   await db.run("DELETE FROM requests WHERE status = 'pending' AND created_at < ?", now - KEEP.requests);
+  await db.run("UPDATE links SET device_token = NULL WHERE device_token IS NOT NULL AND expires_at < ?", now);
   await db.run("DELETE FROM links WHERE expires_at < ?", now - DAY);
   await db.run("DELETE FROM invites WHERE expires_at < ?", now);
   await db.run("DELETE FROM commands WHERE created_at < ?", now - DAY);
