@@ -55,8 +55,7 @@ final class ReThinkFlowTests: XCTestCase {
         shot("linked", app)
 
         // 2. Settings › ReThink › Keyboards: turn on the keyboard and Allow Full Access.
-        openSettings.tap()
-        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20), "Settings didn't open")
+        openInSettings(openSettings)
         // Settings opens on ReThink's own page or on its main page: carry on with whichever comes up,
         // rather than waiting out the first before trying the second.
         let keyboardsRow = row("Keyboards", in: settings)
@@ -204,6 +203,25 @@ final class ReThinkFlowTests: XCTestCase {
             XCTFail("Couldn't find \(what). On screen: \(words)")
         }
         return element
+    }
+
+    /// Taps ReThink's Open Settings button and waits for Settings. On iOS 27 the tap is sometimes delivered
+    /// and nothing opens (the button sits in a List, whose frames iOS 27 can misreport): tap the middle of its
+    /// row instead, then open Settings directly. Settings then starts on its main page, which the walkthrough
+    /// handles (General › Keyboard › Keyboards).
+    private func openInSettings(_ button: XCUIElement) {
+        button.tap()
+        if settings.wait(for: .runningForeground, timeout: 10) { return }
+        let cell = app.cells.containing(NSPredicate(format: "identifier == %@", button.identifier)).firstMatch
+        print("Settings didn't open: button \(button.frame), row \(cell.exists ? "\(cell.frame)" : "none")")
+        if app.state == .runningForeground {
+            let frame = cell.exists && app.frame.contains(cell.frame) ? cell.frame : button.frame
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            if settings.wait(for: .runningForeground, timeout: 10) { return }
+        }
+        print("Opening Settings directly")
+        settings.activate()
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20), "Settings didn't open")
     }
 
     /// A Settings row by its title ("Keyboards" also matches "Keyboards, 3").
