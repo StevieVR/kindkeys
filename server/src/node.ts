@@ -33,6 +33,7 @@ setInterval(() => purge(db).catch(console.error), 3600_000).unref();
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json",
+  ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8",
 };
 // The same headers Cloudflare adds from public/_headers.
 const PAGE_HEADERS = {
@@ -65,7 +66,9 @@ const server = createServer(async (req, res) => {
     const path = decodeURIComponent(new URL(request.url).pathname);
     let file = resolve(publicDir, "." + (path.endsWith("/") ? path + "index.html" : path));
     if (!file.startsWith(publicDir + sep) || !existsSync(file) || !statSync(file).isFile()) file = join(publicDir, "index.html");
-    res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", ...PAGE_HEADERS });
+    // The font never changes, so browsers may keep it (as public/_headers says for Cloudflare).
+    const cache = path.startsWith("/fonts/") ? { "Cache-Control": "public, max-age=31536000, immutable" } : {};
+    res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", ...PAGE_HEADERS, ...cache });
     res.end(readFileSync(file));
   } catch (e) {
     console.error(e);

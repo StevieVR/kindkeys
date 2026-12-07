@@ -21,8 +21,26 @@ function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
+// How the next page arrives: "push" slides in from the right, "pop" from the left, "fade" fades in, null shows it
+// at once (a refresh, a tab). Set just before the page changes, used by the next show().
+let move = null;
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const IOS_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+
 function show(...kids) {
   $app.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+  const m = move;
+  move = null;
+  if (!m || reduceMotion.matches || !$app.animate) return;
+  const from = m === "push" ? "translateX(48px)" : m === "pop" ? "translateX(-48px)" : "translateY(10px)";
+  $app.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], { duration: m === "fade" ? 360 : 420, easing: IOS_EASE });
+}
+
+/** A placeholder while a page loads: shown without using up the page's arrival animation. */
+function showLoading(...kids) {
+  const m = move;
+  show(...kids);
+  move = m;
 }
 
 async function api(method, path, body) {
@@ -37,7 +55,53 @@ async function api(method, path, body) {
   return data;
 }
 
-const COLORS = { blue: "#007aff", purple: "#af52de", pink: "#ff2d55", red: "#ff3b30", orange: "#ff9500", yellow: "#ffcc00", green: "#34c759", teal: "#30b0c7", indigo: "#5856d6" };
+// Outline icons from Lucide (lucide-static 1.88.0, ISC licence, see /licenses/Lucide-LICENSE.txt). Generated; do not edit.
+const ICONS = {
+  "users": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><path d="M16 3.128a4 4 0 0 1 0 7.744" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><circle cx="9" cy="7" r="4" />',
+  "user": '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />',
+  "bell": '<path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />',
+  "settings": '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" />',
+  "hourglass": '<path d="M5 22h14" /><path d="M5 2h14" /><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" /><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" />',
+  "check": '<path d="M20 6 9 17l-5-5" />',
+  "layout-grid": '<rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" />',
+  "triangle-alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" />',
+  "message-square": '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" />',
+  "heart": '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5" />',
+  "navigation": '<path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z" />',
+  "moon": '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" />',
+  "book-open": '<path d="M12 5v16" /><path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z" />',
+  "shield": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />',
+  "shield-check": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" />',
+  "globe": '<circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" />',
+  "smartphone": '<rect x="6" y="2" width="12" height="20" rx="2" ry="2" /><path d="M12 18h.01" />',
+  "plus": '<path d="M5 12h14" /><path d="M12 5v14" />',
+  "chevron-left": '<path d="m15 18-6-6 6-6" />',
+  "chevron-right": '<path d="m9 18 6-6-6-6" />',
+  "chevrons-up-down": '<path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" />',
+  "lock": '<rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />',
+  "key-round": '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />',
+  "server": '<rect width="20" height="8" x="2" y="2" rx="2" ry="2" /><rect width="20" height="8" x="2" y="14" rx="2" ry="2" /><line x1="6" x2="6.01" y1="6" y2="6" /><line x1="6" x2="6.01" y1="18" y2="18" />',
+  "log-out": '<path d="m16 17 5-5-5-5" /><path d="M21 12H9" /><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />',
+  "mail": '<path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" /><rect x="2" y="4" width="20" height="16" rx="2" />',
+  "qr-code": '<rect width="5" height="5" x="3" y="3" rx="1" /><rect width="5" height="5" x="16" y="3" rx="1" /><rect width="5" height="5" x="3" y="16" rx="1" /><path d="M21 16h-3a2 2 0 0 0-2 2v3" /><path d="M21 21v.01" /><path d="M12 7v3a2 2 0 0 1-2 2H7" /><path d="M3 12h.01" /><path d="M12 3h.01" /><path d="M12 16v.01" /><path d="M16 12h1" /><path d="M21 12v.01" /><path d="M12 21v-1" />',
+  "clock": '<circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" />',
+  "trash-2": '<path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />',
+  "map-pin": '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" />',
+  "x": '<path d="M18 6 6 18" /><path d="m6 6 12 12" />',
+  "circle": '<circle cx="12" cy="12" r="10" />',
+  "hand": '<path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2" /><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2" /><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8" /><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />',
+  "volume-2": '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /><path d="M16 9a5 5 0 0 1 0 6" /><path d="M19.364 18.364a9 9 0 0 0 0-12.728" />',
+};
+
+const SVG = "http://www.w3.org/2000/svg";
+/** An outline icon, drawn in the text colour. */
+function glyph(name, size = 20, stroke = 2) {
+  const svg = document.createElementNS(SVG, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor",
+    "stroke-width": stroke, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "glyph" })) svg.setAttribute(k, v);
+  svg.innerHTML = ICONS[name] || ICONS.circle; // ICONS is a fixed list in this file, never text from the server
+  return svg;
+}
 const minutes = (m) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m / 60} hr`);
 const ago = (ms) => {
   const s = (Date.now() - ms) / 1000;
@@ -49,22 +113,36 @@ const ago = (ms) => {
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-function avatar(name, color, size = 40) {
-  return h("div", { class: "avatar", style: `width:${size}px;height:${size}px;font-size:${size * 0.45}px;background:linear-gradient(${COLORS[color] || COLORS.blue}bb,${COLORS[color] || COLORS.blue})` },
-    (name || "?").slice(0, 1).toUpperCase());
+/** A person's picture: the default contact picture, a white silhouette on grey, the same for everyone. */
+function avatar(name, size = 40) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = '<circle cx="50" cy="40" r="18" fill="#fff"/><ellipse cx="50" cy="96" rx="35" ry="31" fill="#fff"/>';
+  return h("div", { class: "avatar", style: `width:${size}px;height:${size}px`, title: name || "" }, svg);
 }
-const icon = (glyph, color) => h("div", { class: "icon-box", style: `background:${color}` }, glyph);
+/** A Settings-style icon: a white symbol on a grey glass tile, like iOS 26's Clear icons. */
+const icon = (name) => h("div", { class: "icon-box" }, glyph(name, 18, 2.2));
 const section = (header, rows, footer) => h("div", { class: "section" }, header ? h("div", { class: "header" }, header) : null,
   h("div", { class: "list" }, rows), footer ? h("div", { class: "footer" }, footer) : null);
-const row = (...kids) => h("div", { class: "row" + (kids[0]?.classList?.contains("icon-box") ? " icon" : "") }, kids);
+function row(...kids) {
+  const r = h("div", { class: "row" + (kids[0]?.classList?.contains("icon-box") ? " icon" : "") }, kids);
+  // A switch is named by its row's words, for screen readers.
+  const sw = r.querySelector("input.switch:not([aria-label])");
+  const words = r.querySelector(".grow");
+  if (sw && words) sw.setAttribute("aria-label", words.textContent);
+  return r;
+}
 const linkRow = (onclick, ...kids) => h("div", { class: "row link" + (kids[0]?.classList?.contains("icon-box") ? " icon" : ""), onclick, tabindex: 0, role: "button" }, kids);
-const buttonRow = (label, onclick, destructive) => h("div", { class: "row button" + (destructive ? " destructive" : ""), onclick, tabindex: 0, role: "button" }, label);
-const toggle = (checked, onchange) => h("input", { type: "checkbox", class: "switch", checked, onchange: (e) => onchange(e.target.checked) });
+const buttonRow = (label, onclick, destructive, iconName) => h("div", { class: "row button" + (destructive ? " destructive" : "") + (iconName ? " icon" : ""), onclick, tabindex: 0, role: "button" },
+  iconName ? icon(iconName) : null, label);
+const toggle = (checked, onchange) => h("input", { type: "checkbox", role: "switch", class: "switch", checked, onchange: (e) => onchange(e.target.checked) });
 const errorBox = () => h("div", { class: "error", hidden: true });
 function showError(box, e) { box.textContent = e.message || String(e); box.hidden = false; }
 
 function nav(title, back, action) {
-  return h("div", { class: "nav" }, back ? h("button", { class: "back", onclick: back }, "Back") : null,
+  return h("div", { class: "nav" },
+    back ? h("button", { class: "back", "aria-label": "Back", title: "Back", onclick: () => { move = "pop"; back(); } }, glyph("chevron-left", 22, 2.4)) : null,
     h("div", { class: "spacer" }), action || null);
 }
 
@@ -111,19 +189,29 @@ function authPage(mode = "signin") {
   section(null, [mode === "signup" ? row(name) : null, row(email), mode === "recover" ? row(key) : null, row(password)].filter(Boolean)),
   err, submit);
   show(h("div", { class: "center-page" },
-    h("div", { class: "logo", "aria-hidden": "true" }, "✎"),
+    logo(),
     h("h1", { class: "large", style: "text-align:center" }, mode === "signup" ? "Create Account" : mode === "recover" ? "Reset Password" : "ReThink"),
     h("p", { class: "subtitle", style: "text-align:center;margin-top:-6px" },
       mode === "recover" ? "Use the recovery key you saved when you created your account." : "Kinder messages, and a family that's looking out for each other."),
     form,
     h("div", { style: "text-align:center;margin-top:20px;display:grid;gap:10px" },
-      mode !== "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("signin"); } }, "Sign in instead") : null,
-      mode !== "signup" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("signup"); } }, "Create an account") : null,
-      mode === "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("recover"); } }, "Forgot password?") : null)));
+      mode !== "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signin"); } }, "Sign in instead") : null,
+      mode !== "signup" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signup"); } }, "Create an account") : null,
+      mode === "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("recover"); } }, "Forgot password?") : null)));
   (mode === "signup" ? name : email).focus();
 }
 
+/** The app's icon: a white key with a heart on it, on black. */
+function logo() {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "26 26 56 56");
+  svg.innerHTML = '<path fill="#fff" d="M38,34h32a6,6 0,0 1,6 6v28a6,6 0,0 1,-6 6h-32a6,6 0,0 1,-6 -6v-28a6,6 0,0 1,6 -6z"/>' +
+    '<path fill="#000" d="M54,64.5l-1.6,-1.45C46.7,57.9 43,54.55 43,50.45c0,-3.35 2.6,-5.95 5.95,-5.95c1.9,0 3.7,0.88 5.05,2.27c1.35,-1.39 3.15,-2.27 5.05,-2.27c3.35,0 5.95,2.6 5.95,5.95c0,4.1 -3.7,7.45 -9.4,12.6z"/>';
+  return h("div", { class: "logo", "aria-hidden": "true" }, svg);
+}
+
 function recoveryPage(key, token) {
+  move = "push";
   const saved = toggle(false, (on) => { cont.disabled = !on; });
   const cont = h("button", { class: "btn", disabled: true, onclick: () => signedIn(token) }, "Continue");
   show(h("div", { class: "center-page" },
@@ -157,13 +245,13 @@ function render() {
 }
 
 function tabBar() {
-  const tab = (id, glyph, label) => h("button", { class: state.tab === id ? "on" : "", onclick: () => { state.tab = id; render(); } },
-    h("span", { class: "glyph", "aria-hidden": "true" }, glyph), label);
-  return h("nav", { class: "tabs" }, tab("family", "◉", "Family"), tab("alerts", "◔", "Alerts"), tab("settings", "⚙", "Settings"));
+  const tab = (id, name, label) => h("button", { class: state.tab === id ? "on" : "", "aria-current": state.tab === id ? "page" : null,
+    onclick: () => { state.tab = id; render(); } }, glyph(name, 24, 1.9), label);
+  return h("nav", { class: "tabs" }, tab("family", "users", "Family"), tab("alerts", "bell", "Alerts"), tab("settings", "settings", "Settings"));
 }
 
-function open(view) { state.view = view; view(); window.scrollTo(0, 0); }
-function close() { state.view = null; refresh(); render(); }
+function open(view) { move = move || "push"; state.view = view; view(); window.scrollTo(0, 0); }
+function close() { move = move || "pop"; state.view = null; refresh(); render(); }
 
 function requestText(r) {
   if (r.kind === "time") return `For ${minutes(r.detail.minutes || 15)} more${r.detail.name ? " on " + r.detail.name : ""}`;
@@ -194,13 +282,13 @@ function familyPage() {
     state.loadError && !f ? h("div", { class: "error" }, state.loadError) : null,
     state.requests.length ? section("Requests", requestRows(state.requests)) : null,
     kids.length ? section(null, kids.map((c) => linkRow(() => open(() => childPage(c.id)),
-      avatar(c.name, c.color, 48),
+      avatar(c.name, 48),
       h("div", { class: "grow" }, h("div", { style: "font-weight:600" }, c.name), h("div", { class: "sub" }, childSummary(c))),
       c.pendingRequests ? h("span", { class: "badge" }, c.pendingRequests) : null)))
       : f ? section(null, [h("div", { class: "row center", style: "flex-direction:column;padding:24px" },
         h("div", { style: "font-weight:600" }, "Add Your First Child"),
         h("div", { class: "notice" }, "Then link their phone, choose their limits and get alerts."))]) : null,
-    section(null, [buttonRow("Add Child", addChildDialog)]));
+    section(null, [buttonRow("Add Child", addChildDialog, false, "plus")]));
 }
 
 function childSummary(c) {
@@ -289,7 +377,7 @@ async function linkPage(child) {
 // One child: like Screen Time's page for a family member.
 async function childPage(id) {
   const current = state.view;
-  show(nav("", close), h("p", { class: "notice" }, "Loading…"));
+  showLoading(nav("", close), h("p", { class: "notice" }, "Loading…"));
   let d, week, apps;
   try {
     [d, week] = await Promise.all([api("GET", `/v1/children/${id}`), api("GET", `/v1/children/${id}/usage?days=7`)]);
@@ -308,7 +396,7 @@ async function childPage(id) {
     const max = Math.max(60, ...week.days.map((x) => x.minutes));
     const st = p.screenTime;
     show(nav("", close),
-      h("div", { class: "hero" }, avatar(c.name, c.color, 80), h("h2", {}, c.name), c.birthYear ? h("p", {}, `Age ${new Date().getFullYear() - c.birthYear}`) : null),
+      h("div", { class: "hero" }, avatar(c.name, 84), h("h2", {}, c.name), c.birthYear ? h("p", {}, `Age ${new Date().getFullYear() - c.birthYear}`) : null),
       section("Screen Time", [
         h("div", { class: "row", style: "display:block" },
           h("div", { class: "notice" }, "Today"), h("div", { class: "big" }, minutes(d.today.minutes)),
@@ -329,44 +417,44 @@ async function childPage(id) {
           dev.platform === "android" ? h("button", { class: "btn small secondary", onclick: async () => { await api("POST", `/v1/devices/${dev.id}/lock`, { locked: !dev.locked }); dev.locked = !dev.locked; draw(); } }, dev.locked ? "Unlock" : "Lock") : null,
           h("button", { class: "btn small secondary", onclick: async (e) => { await api("POST", `/v1/devices/${dev.id}/commands`, { kind: "ring" }); e.target.textContent = "Sent"; } }, "Play Sound"),
           h("button", { class: "btn small danger", onclick: async () => { if (confirm(`Unlink ${dev.name}?`)) { await api("DELETE", `/v1/devices/${dev.id}`); childPage(id); } } }, "Unlink"))),
-        buttonRow("Add Phone", () => open(() => linkPage(c))),
+        buttonRow("Add Phone", () => open(() => linkPage(c)), false, "plus"),
       ]),
       d.requests.length ? section("Requests", requestRows(d.requests.map((r) => ({ ...r, childName: c.name })))) : null,
       section("Daily Limits", [
-        row(icon("⧖", "#5856d6"), h("div", { class: "grow" }, "Daily limits"), toggle(st.enabled, set((v) => { st.enabled = v; draw(); }))),
+        row(icon("hourglass"), h("div", { class: "grow" }, "Daily limits"), toggle(st.enabled, set((v) => { st.enabled = v; draw(); }))),
         ...(st.enabled ? DAYS.map((day, i) => row(h("div", { class: "grow" }, day), h("select", { onchange: (e) => { st.dailyMinutes[i] = e.target.value === "" ? null : Number(e.target.value); save(); } },
           h("option", { value: "", selected: st.dailyMinutes[i] == null }, "No limit"),
           Array.from({ length: 40 }, (_, k) => (k + 1) * 15).map((m) => h("option", { value: m, selected: st.dailyMinutes[i] === m }, minutes(m)))))) : []),
       ], "How long the phones can be used each day. Always-allowed apps don't count."),
-      scheduleSection("Downtime", "☾", "#5856d6", st.downtime, save, draw, "At bedtime, only always-allowed apps and calls work."),
-      scheduleSection("School Time", "✎", "#ff9500", st.schoolTime, save, draw, "During lessons, only always-allowed apps work."),
+      scheduleSection("Downtime", "moon", st.downtime, save, draw, "At bedtime, only always-allowed apps and calls work."),
+      scheduleSection("School Time", "book-open", st.schoolTime, save, draw, "During lessons, only always-allowed apps work."),
       section("Apps", [
-        row(icon("✓", "#34c759"), h("div", { class: "grow" }, "Approve new apps"), toggle(p.apps.approveNew, set((v) => { p.apps.approveNew = v; }))),
+        row(icon("hand"), h("div", { class: "grow" }, "Approve new apps"), toggle(p.apps.approveNew, set((v) => { p.apps.approveNew = v; }))),
         linkRow(async () => { apps = apps || (await api("GET", `/v1/children/${id}/apps`)).apps; open(() => appsPage(c, p, apps, save)); },
-          icon("▦", "#007aff"), h("div", { class: "grow" }, "App limits and blocking"),
+          icon("layout-grid"), h("div", { class: "grow" }, "App limits and blocking"),
           h("div", { class: "value" }, [count(Object.keys(p.apps.limits).length, "limit"), count(p.apps.blocked.length, "blocked", "blocked")].join(" · "))),
       ], hasIPhone ? "Enforced on Android phones. On iPhone, Apple only lets its own Screen Time limit apps." : null),
       section("Websites", [
-        row(h("div", { class: "grow" }, "Block adult websites"), toggle(p.web.blockAdult, set((v) => { p.web.blockAdult = v; }))),
-        row(h("div", { class: "grow" }, "SafeSearch"), toggle(p.web.safeSearch, set((v) => { p.web.safeSearch = v; }))),
-        row(h("div", { class: "grow" }, "Only allowed websites"), toggle(p.web.allowListOnly, set((v) => { p.web.allowListOnly = v; draw(); }))),
+        row(icon("shield"), h("div", { class: "grow" }, "Block adult websites"), toggle(p.web.blockAdult, set((v) => { p.web.blockAdult = v; }))),
+        row(icon("globe"), h("div", { class: "grow" }, "SafeSearch"), toggle(p.web.safeSearch, set((v) => { p.web.safeSearch = v; }))),
+        row(icon("check"), h("div", { class: "grow" }, "Only allowed websites"), toggle(p.web.allowListOnly, set((v) => { p.web.allowListOnly = v; draw(); }))),
         hostRow(p.web.allowListOnly ? "Allowed" : "Always allow", p.web.allowed, save, draw),
         p.web.allowListOnly ? null : hostRow("Never allow", p.web.blocked, save, draw),
       ].filter(Boolean)),
       section("ReThink Keyboard", [
-        row(icon("!", "#ff9500"), h("div", { class: "grow" }, "Hurtful message alerts"), toggle(p.keyboard.alerts, set((v) => { p.keyboard.alerts = v; }))),
-        row(icon("❝", "#30b0c7"), h("div", { class: "grow" }, "Include the message"), toggle(p.keyboard.shareText, set((v) => { p.keyboard.shareText = v; }))),
-        row(icon("♥", "#ff2d55"), h("div", { class: "grow" }, "Wellbeing alerts"), toggle(p.keyboard.wellbeing, set((v) => { p.keyboard.wellbeing = v; }))),
+        row(icon("triangle-alert"), h("div", { class: "grow" }, "Hurtful message alerts"), toggle(p.keyboard.alerts, set((v) => { p.keyboard.alerts = v; }))),
+        row(icon("message-square"), h("div", { class: "grow" }, "Include the message"), toggle(p.keyboard.shareText, set((v) => { p.keyboard.shareText = v; }))),
+        row(icon("heart"), h("div", { class: "grow" }, "Wellbeing alerts"), toggle(p.keyboard.wellbeing, set((v) => { p.keyboard.wellbeing = v; }))),
       ], "You're told when a message ReThink warned about is sent anyway, or a message suggests your child is struggling."),
       section("Location", [
-        row(icon("➤", "#007aff"), h("div", { class: "grow" }, "Share location"), toggle(p.location.enabled, set((v) => { p.location.enabled = v; draw(); }))),
+        row(icon("navigation"), h("div", { class: "grow" }, "Share location"), toggle(p.location.enabled, set((v) => { p.location.enabled = v; draw(); }))),
         p.location.enabled ? (d.location
           ? row(h("div", { class: "grow" }, h("div", {}, `${d.location.deviceName || "Phone"} · ${ago(d.location.at)}`),
             h("div", { class: "sub" }, `${d.location.lat.toFixed(5)}, ${d.location.lon.toFixed(5)} (within ${Math.round(d.location.accuracy || 0)} m)`)),
           h("a", { href: `https://maps.apple.com/?ll=${d.location.lat},${d.location.lon}&q=${encodeURIComponent(c.name)}`, target: "_blank", rel: "noopener noreferrer" }, "Map"))
           : row(h("div", { class: "notice" }, `No location yet. ${c.name}'s phone will ask them to allow it.`))) : null,
       ].filter(Boolean), `${c.name} is asked before their phone shares its location, and can see that it's on.`),
-      section(null, [linkRow(() => open(() => alertsPage(id)), h("div", { class: "grow" }, "Alerts"),
+      section(null, [linkRow(() => open(() => alertsPage(id)), icon("bell"), h("div", { class: "grow" }, "Alerts"),
         h("div", { class: "value" }, String(state.alerts.filter((a) => a.childId === id && a.level !== "info").length)))]),
       hasIPhone ? section("Limits on iPhone", [row(h("div", { class: "notice" },
         "On your iPhone: Settings › Screen Time › ", c.name, ". Set Downtime, App Limits, Always Allowed, and in Content & Privacy Restrictions limit adult websites and choose Don't Allow for Keyboard Changes, so ReThink stays on. ",
@@ -378,10 +466,10 @@ async function childPage(id) {
   draw();
 }
 
-function scheduleSection(title, glyph, color, s, save, draw, footer) {
+function scheduleSection(title, symbol, s, save, draw, footer) {
   const time = (key) => h("input", { type: "time", value: s[key], style: "border:0;background:none;color:inherit", onchange: (e) => { s[key] = e.target.value; save(); } });
   return section(title, [
-    row(icon(glyph, color), h("div", { class: "grow" }, title), toggle(s.enabled, (v) => { s.enabled = v; save(); draw(); })),
+    row(icon(symbol), h("div", { class: "grow" }, title), toggle(s.enabled, (v) => { s.enabled = v; save(); draw(); })),
     ...(s.enabled ? [
       row(h("div", { class: "grow" }, "From"), time("start")),
       row(h("div", { class: "grow" }, "To"), time("end")),
@@ -441,7 +529,7 @@ function alertsPage(childId) {
   }
   const page = h("div", { class: childId ? "" : "top" }, childId ? nav("", () => open(() => childPage(childId))) : null, h("h1", { class: "large" }, "Alerts"),
     list.length ? groups.map((g) => section(g.label, g.items.map((a) => row(
-      h("div", { class: "icon-box", style: `background:${a.level === "wellbeing" ? "#ff2d55" : a.level === "info" ? "#8e8e93" : "#ff9500"}` }, a.level === "wellbeing" ? "♥" : a.level === "info" ? "i" : "!"),
+      icon(a.level === "wellbeing" ? "heart" : a.level === "info" ? "shield" : "triangle-alert"),
       h("div", { class: "grow" },
         h("div", { style: "display:flex;gap:8px" }, h("strong", { class: "grow" }, a.childName || "ReThink"), h("span", { class: "notice" }, new Date(a.occurredAt || a.receivedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))),
         h("div", {}, a.message),
@@ -457,7 +545,7 @@ function settingsPage() {
   const err = errorBox();
   const inviteBox = h("div", { class: "row", hidden: true, style: "display:block" });
   return h("div", { class: "top" }, h("h1", { class: "large" }, "Settings"),
-    f ? section(null, [row(avatar(f.me.name, "indigo", 56), h("div", { class: "grow" }, h("div", { style: "font-weight:600;font-size:20px" }, f.me.name), h("div", { class: "sub" }, f.me.email))),
+    f ? section(null, [row(avatar(f.me.name, 56), h("div", { class: "grow" }, h("div", { style: "font-weight:600;font-size:20px" }, f.me.name), h("div", { class: "sub" }, f.me.email))),
       buttonRow("Change Password", changePasswordDialog)]) : null,
     section(f?.family?.name || "Family", [
       ...(f?.parents || []).map((p) => row(h("div", { class: "grow" }, p.name), h("div", { class: "value" }, p.role === "organiser" ? "Organiser" : "Parent"))),
@@ -466,9 +554,9 @@ function settingsPage() {
         inviteBox.hidden = false;
         inviteBox.replaceChildren(h("div", { class: "key" }, r.code),
           h("p", { class: "notice", style: "text-align:center;margin:0 16px 12px" }, "They create a ReThink account, then enter this code under Settings › Join a Family. It works once, for 7 days."));
-      }),
+      }, false, "plus"),
       inviteBox,
-      buttonRow("Join a Family", joinDialog),
+      buttonRow("Join a Family", joinDialog, false, "users"),
     ]),
     section(null, [buttonRow("Sign Out", signOut), buttonRow("Delete Account", deleteDialog, true)]), err);
 }

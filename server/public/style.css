@@ -1,36 +1,50 @@
-/* ReThink's parent website, in the style of Apple's own apps (inset grouped lists, large titles,
-   glass bars), light and dark. */
+/* ReThink's parent website, in the style of Apple's own apps: inset grouped lists, large titles, Liquid
+   Glass bars and buttons, in black and white (red only for destructive things), light and dark. */
+
+/* Inter (SIL Open Font License, /licenses/Inter-OFL.txt) where Apple's SF Pro isn't on the computer. */
+@font-face { font-family: "Inter"; src: url("/fonts/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+
 :root {
   --bg: #f2f2f7; --cell: #fff; --cell2: #e5e5ea; --label: #000; --label2: rgba(60, 60, 67, .6);
-  --label3: rgba(60, 60, 67, .3); --sep: rgba(60, 60, 67, .29); --tint: #2f6f5e; --red: #ff3b30;
-  --orange: #ff9500; --green: #34c759; --blue: #007aff; --fill: rgba(120, 120, 128, .16);
-  --glass: rgba(255, 255, 255, .72); --shadow: 0 8px 30px rgba(0, 0, 0, .08);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --label3: rgba(60, 60, 67, .3); --sep: rgba(60, 60, 67, .29); --tint: #000; --on-tint: #fff; --red: #ff3b30;
+  --switch-on: #000; --fill: rgba(120, 120, 128, .16);
+  --tile: linear-gradient(#9e9e9e, #757575); --face: linear-gradient(#a8a8ad, #85858a);
+  --glass: rgba(255, 255, 255, .72); --glass-edge: rgba(255, 255, 255, .7); --shadow: 0 8px 30px rgba(0, 0, 0, .08);
+  --bg-fade: rgba(242, 242, 247, .85); --sheet: #f2f2f7; --sheet-cell: #fff;
+  --ease: cubic-bezier(.32, .72, 0, 1);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #000; --cell: #1c1c1e; --cell2: #2c2c2e; --label: #fff; --label2: rgba(235, 235, 245, .6);
-    --label3: rgba(235, 235, 245, .3); --sep: rgba(84, 84, 88, .6); --tint: #4fb394; --red: #ff453a;
-    --orange: #ff9f0a; --green: #30d158; --blue: #0a84ff; --fill: rgba(120, 120, 128, .32);
-    --glass: rgba(30, 30, 30, .7); --shadow: 0 8px 30px rgba(0, 0, 0, .5);
+    --label3: rgba(235, 235, 245, .3); --sep: rgba(84, 84, 88, .6); --tint: #fff; --on-tint: #000; --red: #ff453a;
+    --switch-on: #8e8e93; --fill: rgba(120, 120, 128, .32);
+    --tile: linear-gradient(#5c5c5c, #3d3d3d);
+    --glass: rgba(44, 44, 46, .72); --glass-edge: rgba(255, 255, 255, .14); --shadow: 0 8px 30px rgba(0, 0, 0, .5);
+    --bg-fade: rgba(0, 0, 0, .8); --sheet: #1c1c1e; --sheet-cell: #2c2c2e;
   }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; background: var(--bg); color: var(--label); font-size: 17px; line-height: 1.3; }
+html, body { margin: 0; background: var(--bg); color: var(--label); font-size: 17px; line-height: 1.3; letter-spacing: -.01em; }
 main { max-width: 720px; margin: 0 auto; padding: 0 16px 120px; }
 button, input, select { font: inherit; color: inherit; }
 a { color: var(--tint); }
+svg.glyph { display: block; flex: none; }
 
 /* Navigation bar: glass, sticky, with a back button. */
+/* The bar: clear, with iOS 26's scroll edge effect (the page softly blurs and fades out under it). */
 .nav { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; min-height: 52px;
-  margin: 0 -16px; padding: 8px 16px; backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
-  background: var(--glass); }
-.nav .back { background: none; border: 0; color: var(--tint); font-size: 17px; padding: 6px 0; cursor: pointer; }
-.nav .back::before { content: "‹"; font-size: 28px; line-height: 0; margin-right: 4px; position: relative; top: 2px; }
+  margin: 0 -16px 4px; padding: max(8px, env(safe-area-inset-top)) 16px 22px; background: linear-gradient(var(--bg-fade), transparent);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent); }
+/* iOS 26: a round glass button with just the chevron. */
+.nav .back { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; padding: 0; cursor: pointer; color: var(--label);
+  background: var(--glass); border: .5px solid var(--glass-edge); box-shadow: 0 2px 10px rgba(0, 0, 0, .08);
+  backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); }
 .nav .spacer { flex: 1; }
-.nav .action { background: none; border: 0; color: var(--tint); font-weight: 600; cursor: pointer; }
+.nav .action { background: var(--glass); border: .5px solid var(--glass-edge); border-radius: 999px; padding: 10px 16px; color: var(--label); font-weight: 600; cursor: pointer; }
 .top { padding-top: max(28px, env(safe-area-inset-top)); }
 h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px 4px 14px; }
 .subtitle { color: var(--label2); margin: -10px 4px 18px; }
@@ -42,43 +56,51 @@ h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px
 .list { background: var(--cell); border-radius: 12px; overflow: hidden; }
 .row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 10px 16px; position: relative; }
 .row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--sep); }
-.row + .row.icon::before { left: 57px; }
+.row + .row.icon::before { left: 58px; }
 .row .grow { flex: 1; min-width: 0; }
 .row .value { color: var(--label2); text-align: right; }
 .row .sub { color: var(--label2); font-size: 15px; margin-top: 2px; }
 .row.link { cursor: pointer; }
 .row.link::after { content: "›"; color: var(--label3); font-size: 24px; line-height: 0; margin-left: 2px; }
-.row.link:active { background: var(--cell2); }
+.row.link:active, .row.button:active { background: var(--cell2); }
 .row.button { color: var(--tint); cursor: pointer; justify-content: flex-start; }
 .row.button.destructive { color: var(--red); }
 .row.center { justify-content: center; text-align: center; }
 .row input[type=text], .row input[type=email], .row input[type=password], .row input[type=number] {
   flex: 1; border: 0; background: none; outline: none; padding: 2px 0; min-width: 0; }
 .row select { border: 0; background: none; color: var(--label2); text-align: right; outline: none; }
-.icon-box { width: 29px; height: 29px; border-radius: 7px; display: grid; place-items: center; color: #fff; font-size: 15px; flex: none; }
+/* Settings-style icons like iOS 26's Clear icons: a white symbol on a grey glass tile. */
+.icon-box { width: 30px; height: 30px; border-radius: 7.5px; display: grid; place-items: center; color: #fff; flex: none;
+  background: var(--tile); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .35); }
 
 /* iOS switches. */
 .switch { appearance: none; -webkit-appearance: none; width: 51px; height: 31px; border-radius: 16px; background: var(--fill);
-  position: relative; cursor: pointer; transition: background .2s; flex: none; margin: 0; }
+  position: relative; cursor: pointer; transition: background .25s; flex: none; margin: 0; }
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, .15), 0 1px 1px rgba(0, 0, 0, .16); transition: transform .2s; }
-.switch:checked { background: var(--green); }
+  box-shadow: 0 3px 8px rgba(0, 0, 0, .15), 0 1px 1px rgba(0, 0, 0, .16); transition: transform .35s cubic-bezier(.3, 1.3, .5, 1), width .2s; }
+.switch:active::after { width: 33px; }
+.switch:checked:active::after { transform: translateX(14px); }
+.switch:checked { background: var(--switch-on); }
 .switch:checked::after { transform: translateX(20px); }
 
 /* Buttons: capsules like iOS 26's glass buttons. */
 .btn { display: block; width: 100%; border: 0; border-radius: 999px; padding: 14px 20px; font-weight: 600; cursor: pointer;
-  background: var(--tint); color: #fff; box-shadow: var(--shadow); }
+  background: var(--tint); color: var(--on-tint); box-shadow: var(--shadow);
+  transition: transform .35s cubic-bezier(.3, 1.4, .5, 1), opacity .2s; }
+.btn:active:not(:disabled), .nav .back:active, .nav .action:active, .tabs button:active { transform: scale(.96); opacity: .8; transition-duration: .1s; }
 .btn.secondary { background: var(--glass); color: var(--label); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
   border: .5px solid var(--sep); box-shadow: none; }
 .btn.small { display: inline-block; width: auto; padding: 7px 16px; font-size: 15px; box-shadow: none; }
-.btn.danger { background: var(--red); }
+.btn.danger { background: var(--red); color: #fff; }
 .btn:disabled { opacity: .4; cursor: default; }
 .btn + .btn { margin-top: 12px; }
 .buttons { display: flex; gap: 10px; }
 .buttons .btn { margin: 0; }
 
 /* Avatars and the big header of a child's page. */
-.avatar { border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 600; flex: none; }
+/* The default contact picture: the same grey silhouette for everyone. */
+.avatar { border-radius: 50%; overflow: hidden; flex: none; background: var(--face); }
+.avatar svg { display: block; width: 100%; height: 100%; }
 .hero { text-align: center; margin: 4px 0 26px; }
 .hero .avatar { margin: 0 auto 8px; }
 .hero h2 { margin: 0; font-size: 22px; }
@@ -88,14 +110,15 @@ h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px
 .big { font-size: 34px; font-weight: 600; letter-spacing: .3px; }
 .bars { display: flex; align-items: flex-end; gap: 8px; height: 110px; margin: 12px 0 4px; }
 .bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
-.bars span.bar { width: 100%; border-radius: 4px; background: var(--tint); opacity: .35; min-height: 2px; }
+.bars span.bar { width: 100%; border-radius: 4px; background: var(--tint); opacity: .3; min-height: 2px; }
 .bars span.bar.today { opacity: 1; }
 .bars small { color: var(--label2); font-size: 11px; }
 
 /* Days of the week. */
 .days { display: flex; gap: 6px; flex-wrap: wrap; }
 .days button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--fill); cursor: pointer; font-weight: 600; font-size: 14px; }
-.days button.on { background: var(--tint); color: #fff; }
+.days button { transition: background .2s, color .2s; color: var(--label); }
+.days button.on { background: var(--tint); color: var(--on-tint); }
 
 /* Linking a phone. */
 .code { font-size: 44px; font-weight: 600; letter-spacing: 6px; font-variant-numeric: tabular-nums; text-align: center; padding: 18px 0 6px; }
@@ -110,12 +133,19 @@ h1.large { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 8px
   -webkit-backdrop-filter: saturate(180%) blur(24px); box-shadow: var(--shadow); border: .5px solid var(--sep); z-index: 10; }
 .tabs button { border: 0; background: none; border-radius: 999px; padding: 8px 20px; font-size: 13px; font-weight: 600; cursor: pointer;
   color: var(--label); display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.tabs button .glyph { font-size: 20px; line-height: 1; }
-.tabs button.on { background: var(--fill); color: var(--tint); }
+.tabs button.on { background: var(--fill); }
+.tabs button { transition: background .25s, transform .35s cubic-bezier(.3, 1.4, .5, 1); }
 
-dialog { border: 0; border-radius: 22px; padding: 0; background: var(--bg); color: var(--label); width: min(440px, 92vw); box-shadow: var(--shadow); }
-dialog::backdrop { background: rgba(0, 0, 0, .35); }
-dialog .inner { padding: 20px 16px; }
+/* Alerts and forms over the page: iOS 26's rounded card, settling in as it fades in. */
+dialog { border: 0; border-radius: 34px; padding: 0; background: var(--sheet); color: var(--label); width: min(440px, 92vw); box-shadow: var(--shadow); }
+dialog[open] { animation: settle .38s var(--ease); }
+dialog::backdrop { background: rgba(0, 0, 0, .35); animation: fade .25s ease-out; }
+@keyframes settle { from { opacity: 0; transform: scale(1.1); } }
+@keyframes fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { dialog[open], dialog::backdrop { animation: none; } }
+dialog .inner { padding: 22px 18px; }
+dialog .list { background: var(--sheet-cell); }
 .center-page { max-width: 420px; margin: 9vh auto 0; }
-.logo { width: 72px; height: 72px; border-radius: 18px; background: linear-gradient(#3b8a74, #2f6f5e); display: grid; place-items: center;
-  color: #fff; font-size: 36px; margin: 0 auto 14px; box-shadow: var(--shadow); }
+.logo { width: 76px; height: 76px; border-radius: 18px; background: linear-gradient(#3a3a3c, #000); margin: 0 auto 14px; box-shadow: var(--shadow);
+  outline: .5px solid var(--glass-edge); outline-offset: -.5px; overflow: hidden; animation: settle .5s var(--ease); }
+.logo svg { display: block; width: 100%; height: 100%; }
