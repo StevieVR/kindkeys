@@ -19,10 +19,17 @@
     <color name="accent_ink">#0E0E0E</color>
     <color name="switch_on">#F3F4F6</color>
     <color name="switch_thumb_on">#171717</color>  <!-- a dark thumb on the white track -->
-    <color name="switch_off">#3A3F48</color>
+    <color name="switch_off">#33363C</color>
     <color name="gray3">#30343B</color>
     <color name="tile">#262A31</color>
     <color name="tile_ink">#CDD2DA</color>
     <color name="danger">#FF6369</color>
     <color name="danger_soft">#24FF6369</color>
+    <color name="icon">#C4C7CF</color>
+    <color name="outline">#8E9199</color>
+    <color name="ripple">#29FFFFFF</color>
+    <color name="indicator">#3A3D43</color>
+    <color name="nav">#1A1A1A</color>
+    <color name="bar_scrolled">#1C1C1C</color>
+    <color name="dialog">#232323</color>
 </resources>

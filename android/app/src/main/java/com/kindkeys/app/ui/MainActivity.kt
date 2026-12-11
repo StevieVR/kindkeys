@@ -110,7 +110,7 @@ class MainActivity : IosActivity() {
             setImageResource(R.drawable.logo_mark)
             contentDescription = null
         }.also { it.layoutParams = LinearLayout.LayoutParams(dp(54), dp(56)) }, bottom = 10, width = dp(54), gravity = Gravity.CENTER_HORIZONTAL)
-        p.text("ReThink", 34f, weight = 700, center = true, bottom = 4)
+        p.text("ReThink", 36f, weight = 400, center = true, bottom = 4)
         p.subtitle("Keeping parents updated and kids safer online.", center = true)
         feature(p, "exclamationmark.triangle", "Think Before Sending", "A gentle warning when a message might hurt someone.")
         feature(p, "hourglass", "Healthy Screen Time", "Daily limits, downtime and app limits your family agrees on.")
@@ -122,9 +122,9 @@ class MainActivity : IosActivity() {
 
     private fun feature(p: Page, symbol: String, title: String, body: String) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), 0, dp(8), 0) }
-        row.addView(glyphView(symbol, col(R.color.ink), 34, 1.6f).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(16) })
+        row.addView(glyphView(symbol, col(R.color.ink), 32).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(16) })
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(TextView(this).apply { text = title; textSize = 16f; typeface = Fonts.semibold; setTextColor(col(R.color.ink)) })
+        texts.addView(TextView(this).apply { text = title; textSize = 16f; typeface = Fonts.medium; setTextColor(col(R.color.ink)) })
         texts.addView(TextView(this).apply { text = body; textSize = 15f; setTextColor(col(R.color.muted)) })
         row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         p.add(row, bottom = 18)
@@ -361,6 +361,10 @@ class MainActivity : IosActivity() {
         val y = if (screen == "setup") page?.scrollY ?: 0 else 0
         screen = "setup"
         val rules = prefs.rules
+        // Fresh rules from the server: a step your parent has just turned off goes, one just turned on appears.
+        bg({ runCatching { Sync.run(this) }; prefs.rules.uninstallProtection }) { r ->
+            if (screen == "setup" && r.getOrNull()?.let { it != rules.uninstallProtection } == true) setup()
+        }
         val guard = Protections.guard(this)
         val usage = Usage.hasAccess(this)
         val admin = Protections.admin(this)
@@ -416,7 +420,7 @@ class MainActivity : IosActivity() {
 
     private fun step(s: Section, done: Boolean, title: String, body: String, symbol: String, turnOn: () -> Unit) {
         val r = s.row(title, sub = body, icon = s.icon(symbol))
-        r.addView(if (done) glyphView("checkmark", col(R.color.ink), 22, 2.4f).apply { contentDescription = "$title is on" }
+        r.addView(if (done) glyphView("checkmark", col(R.color.ink), 24).apply { contentDescription = "$title is on" }
         else capsule("Turn On", small = true) { turnOn() }.apply { contentDescription = "Turn on $title" })
     }
 
@@ -510,6 +514,7 @@ class MainActivity : IosActivity() {
         screen = "home"
         if (!prefs.isLinkedChild) return welcome()
         val rules = prefs.rules
+        val shown = prefs.policy.toString()
         val ready = Protections.guard(this) && Usage.hasAccess(this)
         val today = LocalDate.now()
         val day = today.dayOfWeek.value % 7
@@ -595,10 +600,14 @@ class MainActivity : IosActivity() {
         val token = prefs.deviceToken
         bg({
             runCatching { Sync.run(this) }
-            prefs.api.get("/v1/device/requests", token).optJSONArray("requests") ?: JSONArray()
+            val changed = prefs.policy.toString() != shown
+            changed to (prefs.api.get("/v1/device/requests", token).optJSONArray("requests") ?: JSONArray())
         }) { r ->
-            r.onSuccess { list ->
-                if (screen != "home" || requests == null) return@onSuccess
+            r.onSuccess { (changed, list) ->
+                if (screen != "home") return@onSuccess
+                // Your parent changed the rules (turned SOS or requests on or off, say): the page is drawn again with them.
+                if (changed) { childHome(); return@onSuccess }
+                if (requests == null) return@onSuccess
                 for (i in 0 until minOf(list.length(), 5)) {
                     val q = list.getJSONObject(i)
                     val state = when (q.optString("status")) { "approved" -> "Allowed"; "denied" -> "Not allowed"; else -> "Waiting" }

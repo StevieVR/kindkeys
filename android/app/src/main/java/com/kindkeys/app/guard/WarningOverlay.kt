@@ -91,7 +91,7 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val symbol = if (wellbeing) "heart" else "exclamationmark.triangle"
         val symbolColor = ctx.col(R.color.ink)
-        top.addView(android.widget.ImageView(ctx).apply { setImageDrawable(Glyph(symbol, symbolColor, 1.8f)) },
+        top.addView(android.widget.ImageView(ctx).apply { setImageDrawable(Glyph(ctx, symbol, symbolColor)) },
             LinearLayout.LayoutParams(ctx.dp(24), ctx.dp(24)).apply { marginEnd = ctx.dp(10); topMargin = ctx.dp(1) })
         val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(TextView(ctx).apply {

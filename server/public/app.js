@@ -29,6 +29,8 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 // Safari on iPhone only shows :active (a button sinking as you press it) on pages that listen for touches.
 document.addEventListener("touchstart", () => {}, { passive: true });
 const IOS_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+/** A computer's screen: a sidebar on the left instead of the tab bar, an overview, and child pages in two columns. */
+const wide = matchMedia("(min-width: 1000px)");
 
 function show(...kids) {
   let parts = kids.flat().filter((k) => k !== null && k !== undefined && k !== false);
@@ -41,6 +43,7 @@ function show(...kids) {
   const animate = m && !reduceMotion.matches && !!$app.animate;
   if (animate) leave(m);
   $app.replaceChildren(...parts);
+  sidebar();
   if (bar) {
     const appears = withTabs && bar.nav.hidden;
     bar.nav.hidden = !withTabs;
@@ -600,6 +603,7 @@ setInterval(() => { if (state.token && !state.view && document.visibilityState =
 function render() {
   if (!state.token) return authPage();
   if (state.view) return state.view();
+  state.childId = null;
   const page = state.tab === "alerts" ? alertsPage(null) : state.tab === "settings" ? settingsPage() : familyPage();
   show(page, tabBar());
 }
@@ -688,6 +692,7 @@ async function decide(r, approve) {
 }
 
 function familyPage() {
+  if (wide.matches) return familyDashboard();
   const f = state.family;
   const kids = f?.children || [];
   return h("div", { class: "top" },
@@ -703,6 +708,132 @@ function familyPage() {
         h("div", { class: "notice" }, "Then link their phone, choose their limits and get alerts."))]) : null,
     section(null, [buttonRow("Add Child", addChildDialog, false, "plus")]));
 }
+
+// ---- a computer's screen: the sidebar and the overview -----------------------------------------------
+
+/** Today's alerts worth a look (not ReThink's own notices). */
+const alertsToday = () => state.alerts.filter((a) => a.level !== "info" && new Date(a.occurredAt || a.receivedAt).toDateString() === new Date().toDateString());
+
+/**
+ * The sidebar on a computer, drawn again with every page: ReThink, the three places the tab bar goes, each child
+ * (with today's screen time), Add Child, and who's signed in. CSS shows it only on a wide screen once signed in.
+ */
+let side = null;
+function sidebar() {
+  document.body.classList.toggle("signed-in", !!state.token);
+  if (!side) { side = h("aside", { class: "sidebar" }); document.body.prepend(side); }
+  if (!state.token) { side.replaceChildren(); return; }
+  const f = state.family;
+  const here = state.view ? (state.childId ? "child:" + state.childId : "") : state.tab;
+  const item = (key, mark, label, onclick, extra) => h("button", { type: "button", class: "side-item" + (here === key ? " on" : ""),
+    "aria-current": here === key ? "page" : null, onclick }, mark, h("span", { class: "grow" }, label), extra || null);
+  const today = alertsToday().length;
+  side.replaceChildren(
+    h("div", { class: "brand" }, logo(), "ReThink"),
+    h("nav", { class: "side-nav", "aria-label": "ReThink" },
+      item("family", glyph("users", 18, 2), "Family", () => sideGo("family")),
+      item("alerts", glyph("bell", 18, 2), "Alerts", () => sideGo("alerts"), today ? h("span", { class: "count", "aria-label": `${today} today` }, String(today)) : null),
+      item("settings", glyph("settings", 18, 2), "Settings", () => sideGo("settings"))),
+    h("div", { class: "side-label" }, "Children"),
+    h("nav", { class: "side-nav", "aria-label": "Children" },
+      ...(f?.children || []).map((c) => item("child:" + c.id, avatar(c.name, 22), c.name, () => sideChild(c.id),
+        c.todayMinutes ? h("small", { "aria-label": `${minutes(c.todayMinutes)} today` }, short(c.todayMinutes)) : null)),
+      item("add", glyph("plus", 18, 2), "Add Child", addChildDialog)),
+    f?.me ? h("div", { class: "side-foot" }, avatar(f.me.name, 32),
+      h("div", { class: "grow" }, h("div", { class: "who" }, f.me.name), h("div", { class: "sub" }, f.me.email))) : null);
+}
+
+/** One of the three main pages, from the sidebar: from a child's page too. */
+function sideGo(id) {
+  if (!state.view && state.tab === id) return;
+  if (!state.view) scrolls[state.tab] = window.scrollY;
+  state.view = null;
+  state.tab = id;
+  move = "tab";
+  render();
+  window.scrollTo(0, scrolls[id] || 0);
+  refresh();
+}
+
+/** A child's page, from the sidebar. */
+function sideChild(id) {
+  if (state.view && state.childId === id) return;
+  move = "tab";
+  open(() => childPage(id));
+}
+
+/** Each child's last 7 days, kept for 5 minutes so the overview can draw them again without asking each time. */
+const weeks = {};
+function week(id) {
+  const w = weeks[id];
+  if (w && Date.now() - w.at < 300_000) return Promise.resolve(w.days);
+  return api("GET", `/v1/children/${id}/usage?days=7`).then((r) => { weeks[id] = { at: Date.now(), days: r.days }; return r.days; });
+}
+
+/** A child's week as small bars, today's in the text colour. */
+function miniBars(id) {
+  const el = h("div", { class: "mini", "aria-hidden": "true" });
+  const fill = (days) => {
+    const max = Math.max(60, ...days.map((d) => d.minutes));
+    el.replaceChildren(...days.map((d, i) => h("i", { class: i === days.length - 1 ? "today" : "", style: `height:${Math.max(6, (d.minutes / max) * 100)}%` })));
+  };
+  if (weeks[id]) fill(weeks[id].days);
+  week(id).then(fill).catch(() => {});
+  return el;
+}
+
+/** A child on the overview: their phones and today's alerts, today's screen time and their week. */
+function childCard(c) {
+  const n = (c.devices || []).length;
+  const about = [n === 1 ? "1 phone" : `${n} phones`, c.alertsToday ? count(c.alertsToday, "alert") + " today" : "No alerts today"];
+  return h("button", { type: "button", class: "child-card", onclick: () => open(() => childPage(c.id)) },
+    h("div", { class: "head" }, avatar(c.name, 40),
+      h("div", { class: "grow" }, h("div", { class: "name" }, c.name), h("div", { class: "sub" }, n ? about.join(" · ") : "No phone linked"))),
+    n ? h("div", { class: "foot" },
+      h("div", {}, h("div", { class: "num" }, minutes(c.todayMinutes || 0)), h("div", { class: "sub" }, "Today")), miniBars(c.id))
+      : h("div", { class: "foot" }, h("div", { class: "sub" }, `Link ${c.name}'s phone to see their screen time.`)));
+}
+
+/**
+ * The Family page on a computer: the day at a glance (screen time, alerts and requests), then each child as a
+ * card with their week, and on the right what's waiting for you: requests and the latest alerts.
+ */
+function familyDashboard() {
+  const f = state.family;
+  const kids = f?.children || [];
+  const today = alertsToday();
+  const total = kids.reduce((sum, c) => sum + (c.todayMinutes || 0), 0);
+  const stat = (mark, label, num, sub, onclick) => h(onclick ? "button" : "div", { class: "stat", type: onclick ? "button" : null, onclick },
+    h("div", { class: "label" }, glyph(mark, 16, 2.2), label), h("div", { class: "num" }, num), h("div", { class: "sub" }, sub));
+  const when = (a) => a.occurredAt || a.receivedAt;
+  const recent = state.alerts.filter((a) => a.level !== "info").sort((a, b) => when(b) - when(a)).slice(0, 5);
+  return h("div", { class: "top wide-page" },
+    h("h1", { class: "large" }, f?.family?.name || "Family"),
+    h("p", { class: "subtitle" }, new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })),
+    state.loadError && !f ? h("div", { class: "error" }, state.loadError) : null,
+    h("div", { class: "stats" },
+      stat("hourglass", "Screen Time Today", minutes(total), kids.length ? `Across ${count(kids.length, "child", "children")}` : "No children yet"),
+      stat("bell", "Alerts Today", String(today.length), today.length ? "See them in Alerts" : "Nothing worrying today", () => sideGo("alerts")),
+      stat("message-square", "Requests", String(state.requests.length), state.requests.length ? "Waiting for you" : "None waiting")),
+    sosSection(),
+    h("div", { class: "dash" },
+      h("div", { class: "section" }, h("div", { class: "header" }, "Children"),
+        h("div", { class: "cards" }, ...kids.map(childCard),
+          h("button", { type: "button", class: "child-card add", onclick: addChildDialog }, glyph("plus", 20, 2.2), kids.length ? "Add Child" : "Add Your First Child"))),
+      h("div", {},
+        state.requests.length ? section("Requests", requestRows(state.requests)) : null,
+        section("Latest Alerts", [
+          ...(recent.length ? recent.map((a) => row(icon(alertKind(a)[0]),
+            h("div", { class: "grow" },
+              h("div", { style: "display:flex;gap:8px" }, h("strong", { class: "grow" + (a.level === "sos" ? " sos-title" : "") }, a.childName || "ReThink"), h("span", { class: "notice" }, ago(when(a)))),
+              h("div", { class: "clamp" }, a.message))))
+            : [row(h("div", { class: "notice" }, "No alerts. You'll see one here if a hurtful message is sent, or one suggests your child is struggling."))]),
+          recent.length ? linkRow(() => sideGo("alerts"), h("div", { class: "grow" }, "See All Alerts")) : null,
+        ].filter(Boolean)))));
+}
+
+// A window made wider or narrower: the page is drawn again for its new size.
+wide.addEventListener("change", () => { if (state.token) { if (state.view) state.view(); else render(); } });
 
 /** An SOS from the last day, at the top of the Family tab until it's deleted from Alerts. */
 function sosSection() {
@@ -781,6 +912,7 @@ function addChildDialog() {
 
 /** Straight after Add Child: everything ReThink can do on the child's phone, on or off, before a phone is linked. */
 function choosePage(child) {
+  state.childId = child.id;
   const p = child.policy, n = child.name, err = errorBox();
   p.phone = p.phone || {};
   const sw = (glyphName, title, sub, value, change) => row(icon(glyphName),
@@ -839,6 +971,7 @@ function qrCard(text, label) {
 
 // Linking a phone: a code for the child's phone, then approving it.
 async function linkPage(child) {
+  state.childId = child.id;
   let offer, link, approved = false, timer, shown = "", countdown = null;
   const back = () => { clearInterval(timer); close(); };
   const left = () => (offer ? Math.max(0, Math.round((offer.expiresAt - Date.now()) / 1000)) : 0);
@@ -891,6 +1024,7 @@ async function linkPage(child) {
 // One child: like Screen Time's page for a family member.
 async function childPage(id) {
   const current = state.view;
+  state.childId = id;
   showLoading(nav("", close), h("p", { class: "notice" }, "Loading…"));
   let d, week, apps;
   try {
@@ -941,7 +1075,9 @@ async function childPage(id) {
     const screenTime = section("Screen Time", [summary, giveRow], hasIPhone ? `Screen time is counted on Android phones. For iPhones, see Apple's Screen Time on your own iPhone (Settings › Screen Time › ${c.name}).` : null);
     showDay(picked, false);
     show(nav("", close),
-      h("div", { class: "hero" }, avatar(c.name, 84), h("h2", {}, c.name), c.birthYear ? h("p", {}, `Age ${new Date().getFullYear() - c.birthYear}`) : null),
+      h("div", { class: "hero wide-page" }, avatar(c.name, 84), h("div", {}, h("h2", {}, c.name), c.birthYear ? h("p", {}, `Age ${new Date().getFullYear() - c.birthYear}`) : null)),
+      // Two columns on a computer: screen time and limits on the left, everything else on the right.
+      h("div", { class: "cols wide-page" }, h("div", { class: "col" },
       screenTime,
       section("Phones", [
         ...(c.devices || []).map((dev) => row(
@@ -964,7 +1100,8 @@ async function childPage(id) {
             { say: minutes, mark: (m) => (m % 60 ? null : short(m)), none: "No limit", start: 120, gap: 12 }))) : []),
       ], "How long the phones can be used each day. Always-allowed apps don't count."),
       scheduleSection("Downtime", "moon", st.downtime, save, draw, "At bedtime, only always-allowed apps and calls work."),
-      scheduleSection("School Time", "book-open", st.schoolTime, save, draw, "During lessons, only always-allowed apps work."),
+      scheduleSection("School Time", "book-open", st.schoolTime, save, draw, "During lessons, only always-allowed apps work.")),
+      h("div", { class: "col" },
       section("Apps", [
         row(icon("badge-check"), h("div", { class: "grow" }, "Approve New Apps"), toggle(p.apps.approveNew, set((v) => { p.apps.approveNew = v; }))),
         linkRow(async () => { apps = apps || (await api("GET", `/v1/children/${id}/apps`)).apps; open(() => appsPage(c, p, apps, save)); },
@@ -1018,7 +1155,7 @@ async function childPage(id) {
         h("a", { href: "https://support.apple.com/108806", target: "_blank", rel: "noopener noreferrer" }, "Apple's guide")))]) : null,
       section(null, [buttonRow(`Remove ${c.name}`, attempt(`Couldn't Remove ${c.name}`, async () => {
         if (await confirmDestructive(`Remove ${c.name}?`, "This unlinks their phones and deletes their alerts, screen time and locations.", "Remove")) { await api("DELETE", `/v1/children/${id}`); close(); }
-      }), true)]));
+      }), true)]))));
   };
   draw();
   risen = true;

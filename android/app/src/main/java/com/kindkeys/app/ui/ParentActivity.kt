@@ -189,7 +189,7 @@ class ParentActivity : IosActivity() {
     private fun requestRow(s: Section, r: JSONObject, childName: String? = null) {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(TextView(this).apply {
-            text = "${childName ?: r.optString("childName").ifEmpty { "Your child" }} is asking"; textSize = 17f; typeface = Fonts.semibold; setTextColor(col(R.color.ink))
+            text = "${childName ?: r.optString("childName").ifEmpty { "Your child" }} is asking"; textSize = 16f; typeface = Fonts.medium; setTextColor(col(R.color.ink))
         })
         box.addView(TextView(this).apply { text = Notifier.requestText(r); textSize = 15f; setTextColor(col(R.color.muted)); setPadding(0, dp(2), 0, dp(10)) })
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -303,7 +303,7 @@ class ParentActivity : IosActivity() {
 
         // Header
         p.add(avatar(name, 84), bottom = 8, width = dp(84), gravity = Gravity.CENTER_HORIZONTAL)
-        p.titleAfter(p.text(name, 24f, weight = 700, center = true, bottom = 2))
+        p.titleAfter(p.text(name, 28f, weight = 400, center = true, bottom = 2))
         if (!c.isNull("birthYear")) p.text("Age ${LocalDate.now().year - c.optInt("birthYear")}", 15f, R.color.muted, center = true, bottom = 22) else p.space(18)
 
         // Screen time
@@ -314,7 +314,7 @@ class ParentActivity : IosActivity() {
             // The week's last day is today. Tapping another day's bar shows that day's total and top apps here.
             val box = LinearLayout(this@ParentActivity).apply { orientation = LinearLayout.VERTICAL }
             val dayName = TextView(this@ParentActivity).apply { textSize = 15f; setTextColor(col(R.color.muted)) }
-            val total = TextView(this@ParentActivity).apply { textSize = 32f; typeface = Fonts.semibold; setTextColor(col(R.color.ink)) }
+            val total = TextView(this@ParentActivity).apply { textSize = 34f; typeface = Fonts.regular; setTextColor(col(R.color.ink)) }
             val extra = TextView(this@ParentActivity).apply { textSize = 15f; setTextColor(col(R.color.muted)) }
             box.addView(dayName); box.addView(total); box.addView(extra)
             val values = (0 until days.length()).map { days.getJSONObject(it).optInt("minutes") }
@@ -672,7 +672,7 @@ class ParentActivity : IosActivity() {
             for (k in pr.keys()) {
                 val on = pr.optBoolean(k)
                 val r = row(PROTECTION_NAMES[k] ?: k, sub = if (on) null else if (k == "keyboardInUse") "Not used for a day" else "Turned off")
-                r.addView(glyphView(if (on) "checkmark" else "xmark", col(if (on) R.color.ink else R.color.danger), 20, 2.4f))
+                r.addView(glyphView(if (on) "checkmark" else "xmark", col(if (on) R.color.ink else R.color.danger), 20))
             }
         }
         p.section(footer = if (android) "Locking pauses every app except calls and always-allowed apps until you unlock it." else null) {
@@ -745,7 +745,7 @@ class ParentActivity : IosActivity() {
                         ?.let { p.add(it, bottom = 8, width = ViewGroup.LayoutParams.WRAP_CONTENT, gravity = Gravity.CENTER_HORIZONTAL) }
                     val code = offer!!.optString("code")
                     p.add(TextView(this).apply {
-                        text = code.take(3) + " " + code.drop(3); textSize = 46f; typeface = Fonts.semibold; gravity = Gravity.CENTER
+                        text = code.take(3) + " " + code.drop(3); textSize = 46f; typeface = Fonts.regular; gravity = Gravity.CENTER
                         letterSpacing = 0.12f; setTextColor(col(R.color.ink)); contentDescription = "Code $code"; setTextIsSelectable(true)
                     })
                     if (left() > 0) countdown = p.text(clock(), 15f, R.color.muted, center = true, bottom = 24)

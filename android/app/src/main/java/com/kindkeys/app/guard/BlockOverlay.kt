@@ -63,10 +63,10 @@ class BlockOverlay(private val service: AccessibilityService) {
             BlockKind.BLOCKED_APP, BlockKind.NEW_APP -> "hand"
             else -> "hourglass"
         }
-        page.addView(ImageView(ctx).apply { setImageDrawable(Glyph(symbol, ctx.col(R.color.ink), 1.5f)) },
+        page.addView(ImageView(ctx).apply { setImageDrawable(Glyph(ctx, symbol, ctx.col(R.color.ink))) },
             LinearLayout.LayoutParams(ctx.dp(72), ctx.dp(72)).apply { bottomMargin = ctx.dp(18) })
         page.addView(TextView(ctx).apply {
-            text = block.title; textSize = 28f; typeface = Fonts.bold; gravity = Gravity.CENTER; setTextColor(ctx.col(R.color.ink))
+            text = block.title; textSize = 28f; typeface = Fonts.regular; gravity = Gravity.CENTER; setTextColor(ctx.col(R.color.ink))
         })
         val message = TextView(ctx).apply {
             text = block.message; textSize = 17f; gravity = Gravity.CENTER; setTextColor(ctx.col(R.color.muted)); setPadding(0, ctx.dp(8), 0, ctx.dp(32))

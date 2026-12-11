@@ -21,11 +21,19 @@
     <color name="accent_ink">#FFFFFF</color>  <!-- words on the accent -->
     <color name="switch_on">#111111</color>
     <color name="switch_thumb_on">#FFFFFF</color>
-    <color name="switch_off">#D6DAE1</color>
+    <color name="switch_off">#E2E4E9</color>
     <color name="gray3">#DDE1E7</color>       <!-- the other days in the screen time chart -->
     <color name="tile">#EEF0F3</color>        <!-- row icon tiles: one soft grey -->
     <color name="tile_ink">#3C424E</color>    <!-- the symbol on a tile -->
     <color name="danger">#E5484D</color>
     <color name="danger_soft">#1AE5484D</color>
     <color name="icon_bg">#FFFFFF</color>  <!-- the app icon: a black R on white -->
+    <!-- Material 3's roles, in black and white. -->
+    <color name="icon">#4A4F57</color>        <!-- a row's leading icon -->
+    <color name="outline">#74777F</color>     <!-- outlines: an off switch, text fields, the sheet's handle -->
+    <color name="ripple">#1F111111</color>    <!-- the ripple under a finger -->
+    <color name="indicator">#DFE2E7</color>   <!-- the chosen tab's pill, a chosen menu item, a picture with no photo -->
+    <color name="nav">#ECEEF1</color>         <!-- the navigation bar along the bottom -->
+    <color name="bar_scrolled">#E9EBEF</color>  <!-- the top bar once the page is under it -->
+    <color name="dialog">#F3F4F7</color>      <!-- dialogs, sheets and menus -->
 </resources>
