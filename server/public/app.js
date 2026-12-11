@@ -807,6 +807,7 @@ async function childPage(id) {
     saveTimer = setTimeout(() => api("PUT", `/v1/children/${id}/policy`, { policy: p }).catch((e) => tell("Couldn't Save the Change", e.message)), 500);
   };
   const set = (fn) => (v) => { fn(v); save(); };
+  let risen = false; // the bars rise from the bottom when the page opens, not each time it's drawn again
   const draw = () => {
     const max = Math.max(60, ...week.days.map((x) => x.minutes));
     const st = p.screenTime;
@@ -816,7 +817,7 @@ async function childPage(id) {
         h("div", { class: "row", style: "display:block" },
           h("div", { class: "notice" }, "Today"), h("div", { class: "big" }, minutes(d.today.minutes)),
           d.today.bonusMinutes ? h("div", { class: "notice" }, `Includes ${minutes(d.today.bonusMinutes)} of extra time`) : null,
-          week.days.some((x) => x.minutes > 0) ? h("div", { class: "bars" }, week.days.map((x) => h("div", {},
+          week.days.some((x) => x.minutes > 0) ? h("div", { class: "bars" + (risen ? "" : " rise") }, week.days.map((x) => h("div", {},
             h("span", { class: "bar" + (x.day === d.today.day ? " today" : ""), style: `height:${(x.minutes / max) * 90}%`, title: minutes(x.minutes) }),
             h("small", {}, DAYS[new Date(x.day + "T12:00:00").getDay()].slice(0, 1))))) : null),
         ...(week.days.at(-1)?.apps || []).slice(0, 3).map((a) => row(h("div", { class: "grow" }, a.name), h("div", { class: "value" }, minutes(a.minutes)))),
@@ -884,6 +885,7 @@ async function childPage(id) {
       }), true)]));
   };
   draw();
+  risen = true;
 }
 
 function scheduleSection(title, symbol, s, save, draw, footer) {
@@ -895,7 +897,15 @@ function scheduleSection(title, symbol, s, save, draw, footer) {
       row(h("div", { class: "grow" }, "To"), time("end")),
       row(h("div", { class: "days" }, DAYS.map((d, i) => h("button", {
         class: s.days.includes(i) ? "on" : "", title: d, "aria-pressed": String(s.days.includes(i)),
-        onclick: () => { s.days = s.days.includes(i) ? s.days.filter((x) => x !== i) : [...s.days, i].sort(); save(); draw(); },
+        // Flipped where it is rather than drawing the page again, so its colour fades over and it springs back.
+        onclick: (e) => {
+          const b = e.currentTarget, on = !s.days.includes(i);
+          s.days = on ? [...s.days, i].sort() : s.days.filter((x) => x !== i);
+          save();
+          b.classList.toggle("on", on);
+          b.setAttribute("aria-pressed", String(on));
+          if (!reduceMotion.matches) b.animate([{ transform: "scale(.88)" }, { transform: "scale(1.06)", offset: .55 }, { transform: "scale(1)" }], { duration: 380, easing: "ease-out" });
+        },
       }, d.slice(0, 1))))),
     ] : []),
   ], footer);

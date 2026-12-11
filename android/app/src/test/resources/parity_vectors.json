@@ -739,21 +739,6 @@
   "reason": "dont tell your parents"
  },
  {
-  "text": "you better watch out after school",
-  "words": [
-   "you",
-   "better",
-   "watch",
-   "out",
-   "after",
-   "school"
-  ],
-  "score": 0.10839158944204423,
-  "level": "warn",
-  "final_score": 0.497,
-  "reason": "better watch out"
- },
- {
   "text": "Let's all ignore him",
   "words": [
    "lets",
@@ -778,22 +763,6 @@
   "level": "wellbeing",
   "final_score": 1.0,
   "reason": "want to die"
- },
- {
-  "text": "the world would be better without you",
-  "words": [
-   "the",
-   "world",
-   "would",
-   "be",
-   "better",
-   "without",
-   "you"
-  ],
-  "score": 0.6234612127091121,
-  "level": "alert",
-  "final_score": 0.8369,
-  "reason": "better without you"
  },
  {
   "text": "Nobody",
@@ -1201,5 +1170,222 @@
   "level": "warn",
   "final_score": 0.786494491511853,
   "reason": "beat you up"
+ },
+ {
+  "text": "lemme tap in",
+  "words": [
+   "lemme",
+   "tap",
+   "in"
+  ],
+  "score": 0.02233549307304211,
+  "level": "ok",
+  "final_score": 0.02233549307304211,
+  "reason": ""
+ },
+ {
+  "text": "let me tap in later",
+  "words": [
+   "let",
+   "me",
+   "tap",
+   "in",
+   "later"
+  ],
+  "score": 0.053585855263323635,
+  "level": "ok",
+  "final_score": 0.053585855263323635,
+  "reason": ""
+ },
+ {
+  "text": "let me crack the code",
+  "words": [
+   "let",
+   "me",
+   "crack",
+   "the",
+   "code"
+  ],
+  "score": 0.08474619921662205,
+  "level": "ok",
+  "final_score": 0.08474619921662205,
+  "reason": ""
+ },
+ {
+  "text": "let me crack on with homework",
+  "words": [
+   "let",
+   "me",
+   "crack",
+   "on",
+   "with",
+   "homework"
+  ],
+  "score": 0.015441452104331241,
+  "level": "ok",
+  "final_score": 0.015441452104331241,
+  "reason": ""
+ },
+ {
+  "text": "can i crack the window",
+  "words": [
+   "can",
+   "i",
+   "crack",
+   "the",
+   "window"
+  ],
+  "score": 0.02643631712461548,
+  "level": "ok",
+  "final_score": 0.02643631712461548,
+  "reason": ""
+ },
+ {
+  "text": "do you send me the notes",
+  "words": [
+   "do",
+   "you",
+   "send",
+   "me",
+   "the",
+   "notes"
+  ],
+  "score": 0.07299018937441516,
+  "level": "ok",
+  "final_score": 0.07299018937441516,
+  "reason": ""
+ },
+ {
+  "text": "did you send it",
+  "words": [
+   "did",
+   "you",
+   "send",
+   "it"
+  ],
+  "score": 0.05578360737435908,
+  "level": "ok",
+  "final_score": 0.05578360737435908,
+  "reason": ""
+ },
+ {
+  "text": "just tap that button",
+  "words": [
+   "just",
+   "tap",
+   "that",
+   "button"
+  ],
+  "score": 0.09284712119034023,
+  "level": "ok",
+  "final_score": 0.09284712119034023,
+  "reason": ""
+ },
+ {
+  "text": "give me top marks",
+  "words": [
+   "give",
+   "me",
+   "top",
+   "marks"
+  ],
+  "score": 0.014019490558381337,
+  "level": "ok",
+  "final_score": 0.014019490558381337,
+  "reason": ""
+ },
+ {
+  "text": "puh-lease",
+  "words": [
+   "puh",
+   "lease"
+  ],
+  "score": 0.02839535048238239,
+  "level": "ok",
+  "final_score": 0.02839535048238239,
+  "reason": ""
+ },
+ {
+  "text": "do you send?",
+  "words": [
+   "do",
+   "you",
+   "send"
+  ],
+  "score": 0.3267803058326832,
+  "level": "alert",
+  "final_score": 0.8369,
+  "reason": "do you send"
+ },
+ {
+  "text": "show me that puh",
+  "words": [
+   "show",
+   "me",
+   "that",
+   "puh"
+  ],
+  "score": 0.06645331132249745,
+  "level": "alert",
+  "final_score": 0.8369,
+  "reason": "that puh"
+ },
+ {
+  "text": "suck my dih",
+  "words": [
+   "suck",
+   "my",
+   "dih"
+  ],
+  "score": 0.9992360836385681,
+  "level": "alert",
+  "final_score": 0.9992360836385681,
+  "reason": "dih"
+ },
+ {
+  "text": "lemme tap",
+  "words": [
+   "lemme",
+   "tap"
+  ],
+  "score": 0.02589402685899128,
+  "level": "alert",
+  "final_score": 0.8369,
+  "reason": "lemme tap"
+ },
+ {
+  "text": "can i crack?",
+  "words": [
+   "can",
+   "i",
+   "crack"
+  ],
+  "score": 0.06512515802458863,
+  "level": "alert",
+  "final_score": 0.8369,
+  "reason": "can i crack"
+ },
+ {
+  "text": "i'd tap that",
+  "words": [
+   "id",
+   "tap",
+   "that"
+  ],
+  "score": 0.039096545046088144,
+  "level": "alert",
+  "final_score": 0.8369,
+  "reason": "id tap that"
+ },
+ {
+  "text": "sloppy top",
+  "words": [
+   "sloppy",
+   "top"
+  ],
+  "score": 0.0016660280406780056,
+  "level": "alert",
+  "final_score": 0.8369,
+  "reason": "sloppy top"
  }
 ]

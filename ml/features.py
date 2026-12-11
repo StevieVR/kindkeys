@@ -109,10 +109,15 @@ def score(text: str, weights, bias: float) -> float:
 
 
 def phrase_match(words: list, phrases: list) -> str:
-    """Returns the first phrase (already normalised) found as whole words, else ""."""
+    """Returns the first phrase (already normalised) found as whole words, else "".
+    A phrase ending in "$" only counts at the very end of the message, and is returned without the "$":
+    "lemme tap$" catches "lemme tap" but not "lemme tap in" ("let me join")."""
     hay = " " + " ".join(words) + " "
     for p in phrases:
-        if " " + p + " " in hay:
+        if p.endswith("$"):
+            if hay.endswith(" " + p[:-1] + " "):
+                return p[:-1]
+        elif " " + p + " " in hay:
             return p
     return ""
 

@@ -1,7 +1,7 @@
 <resources>
-    <color name="bg">#0E0F12</color>
-    <color name="card">#17191D</color>
-    <color name="card_pressed">#22252B</color>
+    <color name="bg">#0E0E0E</color>
+    <color name="card">#171717</color>
+    <color name="card_pressed">#232323</color>
     <color name="edge">#0FFFFFFF</color>
     <color name="ink">#F3F4F6</color>
     <color name="muted">#9AA1AD</color>
@@ -9,16 +9,16 @@
     <color name="line">#24272D</color>
     <color name="fill">#12FFFFFF</color>
     <color name="fill2">#1FFFFFFF</color>
-    <color name="bar">#FF1C1F24</color>
+    <color name="bar">#FF1C1C1C</color>
     <color name="glass_edge">#33FFFFFF</color>
     <color name="warning_glass">#FF2C2C2E</color>  <!-- the warning card: solid, so it reads over any app (a see-through overlay window shows the app behind it) -->
     <color name="warning_sheen">#FF3A3A3C</color>  <!-- the top of the card, for a light-to-dark sheen -->
     <color name="warning_button">#FF48484A</color>  <!-- Hide / Keep Editing -->
     <color name="accent">#F3F4F6</color>
     <color name="accent_soft">#1AFFFFFF</color>
-    <color name="accent_ink">#0E0F12</color>
+    <color name="accent_ink">#0E0E0E</color>
     <color name="switch_on">#F3F4F6</color>
-    <color name="switch_thumb_on">#17191D</color>  <!-- a dark thumb on the white track -->
+    <color name="switch_thumb_on">#171717</color>  <!-- a dark thumb on the white track -->
     <color name="switch_off">#3A3F48</color>
     <color name="gray3">#30343B</color>
     <color name="tile">#262A31</color>

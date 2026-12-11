@@ -1184,13 +1184,69 @@ fun Activity.iosTimePicker(title: String, minute: Int, onPick: (Int) -> Unit) {
     d.present(card, dp(300))
 }
 
+// ---- days of the week ------------------------------------------------------------------------------------
+
+/**
+ * A day's letter for Downtime and School Time: black when chosen (white in dark mode), soft grey when not. It dips
+ * under a finger, its colour fades over when tapped, and it springs back a little past its size.
+ */
+class DayButton(context: Context, day: String, private var picked: Boolean, onPick: (Boolean) -> Unit) : TextView(context) {
+    private val shape = GradientDrawable().apply { cornerRadius = context.dpf(10f) }
+    private var fading: ValueAnimator? = null
+
+    init {
+        text = day.take(1); gravity = Gravity.CENTER; textSize = 14f; typeface = Fonts.semibold
+        contentDescription = day
+        background = shape
+        paint(if (picked) 1f else 0f)
+        stateDescription()
+        setOnClickListener {
+            picked = !picked
+            stateDescription()
+            onPick(picked)
+            fading?.cancel()
+            if (Motion.reduced(context)) { paint(if (picked) 1f else 0f); return@setOnClickListener }
+            fading = ValueAnimator.ofFloat(if (picked) 0f else 1f, if (picked) 1f else 0f).apply {
+                duration = 200; interpolator = Motion.easeOut
+                addUpdateListener { paint(it.animatedValue as Float) }
+                start()
+            }
+        }
+        setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> if (!Motion.reduced(context)) v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(90).setInterpolator(Motion.easeOut).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(Motion.release.ms).setInterpolator(Motion.release).start()
+            }
+            false
+        }
+    }
+
+    /** 0 is not chosen, 1 chosen; in between while the colour fades over. */
+    private fun paint(t: Float) {
+        shape.setColor(blendColors(context.col(R.color.fill), context.col(R.color.accent), t))
+        setTextColor(blendColors(context.col(R.color.ink), context.col(R.color.accent_ink), t))
+    }
+
+    private fun stateDescription() { if (Build.VERSION.SDK_INT >= 30) stateDescription = if (picked) "On" else "Off" }
+}
+
+/** Mixes two colours, alpha included: [t] 0 is [a], 1 is [b]. */
+fun blendColors(a: Int, b: Int, t: Float): Int {
+    fun ch(s: Int) = (((a ushr s) and 0xFF) * (1 - t) + ((b ushr s) and 0xFF) * t).toInt().coerceIn(0, 255) shl s
+    return ch(24) or ch(16) or ch(8) or ch(0)
+}
+
 // ---- a week of screen time ---------------------------------------------------------------------------------
 
-class BarChart(context: Context, private val values: List<Int>, private val labels: List<String>, private val today: Int) : View(context) {
+/** The week's screen time, a bar a day, today in black. With [rise], the bars grow up from the bottom one after another when first shown. */
+class BarChart(context: Context, private val values: List<Int>, private val labels: List<String>, private val today: Int, rise: Boolean = false) : View(context) {
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = context.dpf(11f); color = context.col(R.color.muted); textAlign = Paint.Align.CENTER }
     private val tint = context.col(R.color.ink)
     private val other = context.col(R.color.gray3)
+    /** When the bars started rising (the first frame drawn), or -1 once they're up or if they don't rise. */
+    private var risingSince = if (rise && !Motion.reduced(context)) 0L else -1L
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), context.dp(130))
 
@@ -1201,14 +1257,24 @@ class BarChart(context: Context, private val values: List<Int>, private val labe
         val top = context.dpf(6f)
         val bottom = height - context.dpf(20f)
         val max = maxOf(60, values.maxOrNull() ?: 0).toFloat()
+        val now = android.os.SystemClock.uptimeMillis()
+        if (risingSince == 0L) risingSince = now
+        var rising = false
         values.forEachIndexed { i, v ->
             val x = i * (bw + gap)
-            val h = maxOf(context.dpf(2f), (bottom - top) * v / max)
+            // Each bar 40 ms after the one before, over 650 ms, fast at first and settling.
+            val grown = if (risingSince < 0) 1f else {
+                val t = ((now - risingSince - 120 - 40 * i) / 650f).coerceIn(0f, 1f)
+                if (t < 1f) rising = true
+                Motion.decelerate.getInterpolation(t)
+            }
+            val h = maxOf(context.dpf(2f), (bottom - top) * v / max * grown)
             bar.color = if (i == today) tint else other
             val r = minOf(context.dpf(6f), bw / 2, h / 2)
             canvas.drawRoundRect(x, bottom - h, x + bw, bottom, r, r, bar)
             canvas.drawText(labels.getOrElse(i) { "" }, x + bw / 2, height - context.dpf(4f), text)
         }
+        if (rising) postInvalidateOnAnimation() else risingSince = -1L
     }
 }
 

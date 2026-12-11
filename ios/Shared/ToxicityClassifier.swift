@@ -193,9 +193,18 @@ final class ToxicityClassifier {
         return feats
     }
 
+    /// The first phrase found as whole words. One ending in "$" only counts at the very end of the message.
     static func phraseMatch(_ words: [String], _ phrases: [String]) -> String? {
         let hay = " " + words.joined(separator: " ") + " "
-        return phrases.first { hay.contains(" " + $0 + " ") }
+        for p in phrases {
+            if p.hasSuffix("$") {
+                let body = String(p.dropLast())
+                if hay.hasSuffix(" " + body + " ") { return body }
+            } else if hay.contains(" " + p + " ") {
+                return p
+            }
+        }
+        return nil
     }
 }
 

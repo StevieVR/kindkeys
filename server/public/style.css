@@ -6,10 +6,10 @@
 @font-face { font-family: "Inter"; src: url("/fonts/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 
 :root {
-  --bg: #f4f5f7; --cell: #fff; --cell2: #f0f2f5; --label: #111318; --label2: #5e6573; --label3: #a3a9b4;
-  --sep: #eceef2; --edge: rgba(17, 19, 24, .07); --fill: rgba(17, 19, 24, .06); --fill2: rgba(17, 19, 24, .1);
-  --tint: #111318; --tint-soft: rgba(17, 19, 24, .06); --on-tint: #fff; --red: #e5484d; --red-soft: rgba(229, 72, 77, .1);
-  --switch-on: #111318; --thumb-on: #fff; --switch-off: #d6dae1; --gray3: #dde1e7; --tile: #eef0f3; --tile-ink: #3c424e;
+  --bg: #f4f5f7; --cell: #fff; --cell2: #f0f2f5; --label: #111111; --label2: #5e6573; --label3: #a3a9b4;
+  --sep: #eceef2; --edge: rgba(17, 17, 17, .07); --fill: rgba(17, 17, 17, .06); --fill2: rgba(17, 17, 17, .1);
+  --tint: #111111; --tint-soft: rgba(17, 17, 17, .06); --on-tint: #fff; --red: #e5484d; --red-soft: rgba(229, 72, 77, .1);
+  --switch-on: #111111; --thumb-on: #fff; --switch-off: #d6dae1; --gray3: #dde1e7; --tile: #eef0f3; --tile-ink: #3c424e;
   --face: linear-gradient(#a8a8ad, #85858a);
   --bar: rgba(255, 255, 255, .9); --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .04);
   --lift: 0 12px 32px rgba(16, 24, 40, .12), 0 2px 6px rgba(16, 24, 40, .06);
@@ -23,13 +23,13 @@
 /* Dark: chosen in Settings, or following the device (theme.js sets data-theme). Light is the default. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0e0f12; --cell: #17191d; --cell2: #1f2227; --label: #f3f4f6; --label2: #9aa1ad; --label3: #5e6571;
+  --bg: #0e0e0e; --cell: #171717; --cell2: #202020; --label: #f3f4f6; --label2: #9aa1ad; --label3: #5e6571;
   --sep: #24272d; --edge: rgba(255, 255, 255, .06); --fill: rgba(255, 255, 255, .07); --fill2: rgba(255, 255, 255, .12);
-  --tint: #f3f4f6; --tint-soft: rgba(255, 255, 255, .1); --on-tint: #0e0f12; --red: #ff6369; --red-soft: rgba(255, 99, 105, .14);
-  --switch-on: #f3f4f6; --thumb-on: #17191d; --switch-off: #3a3f48; --gray3: #30343b; --tile: #262a31; --tile-ink: #cdd2da;
-  --bar: rgba(23, 25, 29, .92); --shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  --tint: #f3f4f6; --tint-soft: rgba(255, 255, 255, .1); --on-tint: #0e0e0e; --red: #ff6369; --red-soft: rgba(255, 99, 105, .14);
+  --switch-on: #f3f4f6; --thumb-on: #171717; --switch-off: #3a3f48; --gray3: #30343b; --tile: #262a31; --tile-ink: #cdd2da;
+  --bar: rgba(24, 24, 24, .92); --shadow: 0 1px 2px rgba(0, 0, 0, .3);
   --lift: 0 12px 32px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .3);
-  --bg-fade: rgba(14, 15, 18, .88); --sheet: #17191d; --sheet-cell: #1f2227;
+  --bg-fade: rgba(14, 14, 14, .88); --sheet: #171717; --sheet-cell: #202020;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -165,11 +165,22 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .bars span.bar { width: 100%; border-radius: 6px; background: var(--gray3); min-height: 3px; }
 .bars span.bar.today { background: var(--label); }
 .bars small { color: var(--label2); font-size: 11px; font-weight: 500; }
+/* When a child's page opens, the week's bars rise from the bottom one after another. */
+.bars.rise span.bar { animation: bar-rise .75s cubic-bezier(.2, .8, .2, 1) .12s backwards; }
+.bars.rise div:nth-child(2) span.bar { animation-delay: .16s; }
+.bars.rise div:nth-child(3) span.bar { animation-delay: .2s; }
+.bars.rise div:nth-child(4) span.bar { animation-delay: .24s; }
+.bars.rise div:nth-child(5) span.bar { animation-delay: .28s; }
+.bars.rise div:nth-child(6) span.bar { animation-delay: .32s; }
+.bars.rise div:nth-child(7) span.bar { animation-delay: .36s; }
+@keyframes bar-rise { from { height: 0; } }
+@media (prefers-reduced-motion: reduce) { .bars.rise span.bar { animation: none; } }
 
 /* Days of the week. */
 .days { display: flex; gap: 6px; flex-wrap: wrap; }
 .days button { width: 38px; height: 38px; border-radius: 10px; border: 0; background: var(--fill); cursor: pointer; font-weight: 600; font-size: 14px; }
-.days button { transition: background .15s, color .15s; color: var(--label); }
+.days button { transition: background .2s, color .2s, transform .15s var(--ease); color: var(--label); }
+.days button:active { transform: scale(.9); }
 .days button.on { background: var(--tint); color: var(--on-tint); }
 
 /* Linking a phone: the QR code on a white card. */

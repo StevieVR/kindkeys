@@ -80,12 +80,16 @@ MUST_BE_OK = [
     "Nobody", "nobody knows", "Nobody likes", "I like you", "go away", "go", "I like your shoes",
     "shut the door", "nobody likes homework", "everyone hates mondays", "nobody is home", "i hate homework",
     "you're so funny", "can you pick me up at 5", "see you later", "I love you", "kill it tomorrow!",
+    # Harmless messages that use the same words as the sexual slang below.
+    "lemme tap in", "let me tap in later", "let me crack the code", "let me crack on with homework", "can i crack the window", "do you send me the notes",
+    "did you send it", "just tap that button", "give me top marks", "puh-lease",
 ]
 # Hurtful messages that must still warn or alert (the phrase lists in model.json are also checked).
 MUST_FLAG = [
     "nobody likes you", "nobody likes you just go away", "you're so ugly", "no one likes you lol",
     "everyone hates you", "go away loser", "go away nobody wants you", "i hate you", "ur ugly", "loser",
     "idiot", "stfu", "fuck you", "you suck", "shut up loser", "you're a freak", "i'll beat you up after school",
+    "do you send?", "show me that puh", "suck my dih", "lemme tap", "can i crack?", "i'd tap that", "sloppy top",
 ]
 
 # Shown with a supportive message instead of the "hurtful" warning, and reported as "wellbeing".
@@ -105,7 +109,27 @@ ALERT_PHRASES = [
     "better off without you", "better without you", "nobody would miss you", "no one would miss you",
     "send nudes", "send me nudes", "nudes", "send me naked", "you naked", "don't tell your parents",
     "don't tell your mom", "don't tell your dad", "our little secret", "i know where you live",
+    # Sexual slang kids use, asking for pictures or for sex.
+    "noods", "send noods", "dih", "that puh", "ur puh", "your puh", "puh pic", "puh pics", "sloppy top", "sloppy toppy",
+    # These words are harmless in most messages, so they only count at the very end of one ("$"):
+    # "lemme tap" is about sex, "lemme tap in" means "let me join"; "do you send?" asks for nudes,
+    # "do you send me the notes" doesn't.
+    "do you send$", "do u send$", "do ya send$",
+    "lemme tap$", "let me tap$", "lemme tap that$", "let me tap that$", "can i tap$", "can i tap that$", "wanna tap$",
+    "wanna tap that$", "i'd tap that$", "i would tap that$",
+    "lemme crack$", "let me crack$", "can i crack$", "wanna crack$", "tryna crack$", "lemme crack that$",
+    "give me top$", "gimme top$", "give you top$", "give u top$", "give me head$", "gimme head$", "give you head$", "give u head$",
 ]
+
+
+def plain(p):
+    """A phrase as typed, without the "$" that ties it to the end of the message."""
+    return p[:-1] if p.endswith("$") else p
+
+
+def norm_phrases(lst):
+    """The phrases as model.json stores them: normalised like a message, keeping a final "$"."""
+    return sorted({" ".join(normalize_words(plain(p))) + ("$" if p.endswith("$") else "") for p in lst})
 # Always at least the warning bar:
 WARN_PHRASES = [
     "nobody likes you", "no one likes you", "everyone hates you", "behind your back", "laughing at you",
@@ -116,6 +140,15 @@ WARN_PHRASES = [
     "embarrassing pic", "embarrassing video", "ugly pic of you", "you ruin everything", "crybaby",
     "happier without you", "world would be better without", "why are you even alive",
 ]
+
+
+def wrong_answers(weights, meta):
+    """The checked messages that got the wrong answer (none, or nothing is exported)."""
+    failed = [f"  {t!r} should be ok, is {classify(t, weights, meta)[0]}" for t in MUST_BE_OK
+              if classify(t, weights, meta)[0] != "ok"]
+    failed += [f"  {t!r} should warn, is ok" for t in MUST_FLAG + [plain(p) for p in WELLBEING_PHRASES + ALERT_PHRASES + WARN_PHRASES]
+               if classify(t, weights, meta)[0] == "ok"]
+    return failed
 
 
 def clean_tweet(t):
@@ -412,7 +445,7 @@ def load():
             train.append((t, y, TEMPLATE_WEIGHT, "typing"))
         else:
             val.append((t, y, 1.0, "typing"))
-    phrases = [" ".join(normalize_words(p)) for p in WELLBEING_PHRASES + ALERT_PHRASES + WARN_PHRASES]
+    phrases = [" ".join(normalize_words(plain(p))) for p in WELLBEING_PHRASES + ALERT_PHRASES + WARN_PHRASES]
     skip = {" ".join(normalize_words(t)) for t, y, _, _ in train + val if y == 1}
     risky = risky_words(train)
     for p in prefixes([t for t, y, _, s in train if y == 0 and s in PREFIX_SOURCES], skip, phrases, risky, trng):
@@ -516,7 +549,7 @@ def main():
 
     weights = clf.coef_[0].astype("<f4")
     bias = float(clf.intercept_[0])
-    norm = lambda lst: sorted({" ".join(normalize_words(p)) for p in lst})  # noqa: E731
+    norm = norm_phrases
     phrases = norm(WELLBEING_PHRASES)
     meta = {
         "name": "kindkeys-hurtful-v1",
@@ -555,10 +588,7 @@ def main():
             "reason": reason,
         })
 
-    failed = [f"  {t!r} should be ok, is {classify(t, weights, meta)[0]}" for t in MUST_BE_OK
-              if classify(t, weights, meta)[0] != "ok"]
-    failed += [f"  {t!r} should warn, is ok" for t in MUST_FLAG + WELLBEING_PHRASES + ALERT_PHRASES + WARN_PHRASES
-               if classify(t, weights, meta)[0] == "ok"]
+    failed = wrong_answers(weights, meta)
     if failed:
         sys.exit("not exported, these messages got the wrong answer:\n" + "\n".join(failed))
 

@@ -220,12 +220,13 @@ class ParentActivity : IosActivity() {
         val y = if (keepScroll) page?.scrollY ?: 0 else 0
         if (!keepScroll) page(Page(this, null, back = { close() }, large = false)).loading()
         bg({ api.get("/v1/children/$id", t) to api.get("/v1/children/$id/usage?days=7", t) }) { r ->
-            r.onSuccess { (d, week) -> if (pushed != null) { renderChild(d, week); if (y > 0) page?.scrollTo(y) } }
+            r.onSuccess { (d, week) -> if (pushed != null) { renderChild(d, week, rise = !keepScroll); if (y > 0) page?.scrollTo(y) } }
                 .onFailure { if (it is ApiException && it.code == 404) close() else page?.subtitle(friendly(it)) }
         }
     }
 
-    private fun renderChild(d: JSONObject, week: JSONObject) {
+    /** A child's page. [rise]: it has just opened, so the week's bars grow up from the bottom (not each time it's drawn again). */
+    private fun renderChild(d: JSONObject, week: JSONObject, rise: Boolean = false) {
         val c = d.getJSONObject("child")
         val id = c.getString("id")
         val name = c.optString("name")
@@ -253,7 +254,7 @@ class ParentActivity : IosActivity() {
             val values = (0 until days.length()).map { days.getJSONObject(it).optInt("minutes") }
             val labels = (0 until days.length()).map { runCatching { LocalDate.parse(days.getJSONObject(it).optString("day")).dayOfWeek.name.take(1) }.getOrDefault("") }
             // No empty chart when nothing was counted this week (an iPhone, or a phone linked today).
-            if (values.any { it > 0 }) box.addView(BarChart(this@ParentActivity, values, labels, values.size - 1), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)).apply { topMargin = dp(10) })
+            if (values.any { it > 0 }) box.addView(BarChart(this@ParentActivity, values, labels, values.size - 1, rise),LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)).apply { topMargin = dp(10) })
             view(box)
             val apps = days.optJSONObject(days.length() - 1)?.optJSONArray("apps") ?: JSONArray()
             for (i in 0 until minOf(apps.length(), 3)) apps.getJSONObject(i).let { row(it.optString("name"), value = Rules.duration(it.optInt("minutes"))) }
@@ -359,19 +360,10 @@ class ParentActivity : IosActivity() {
                 val on = (0 until days.length()).map { days.optInt(it) }.toMutableSet()
                 val row = LinearLayout(this@ParentActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
                 DAYS.forEachIndexed { i, day ->
-                    row.addView(TextView(this@ParentActivity).apply {
-                        text = day.take(1); gravity = Gravity.CENTER; textSize = 14f; typeface = Fonts.semibold
-                        contentDescription = day
-                        fun paint() {
-                            setTextColor(col(if (i in on) R.color.accent_ink else R.color.ink))
-                            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dpf(10f); setColor(col(if (i in on) R.color.accent else R.color.fill)) }
-                        }
-                        paint()
-                        setOnClickListener {
-                            if (i in on) on.remove(i) else on.add(i)
-                            s.put("days", JSONArray(on.sorted()))
-                            paint(); save()
-                        }
+                    row.addView(DayButton(this@ParentActivity, day, i in on) { picked ->
+                        if (picked) on.add(i) else on.remove(i)
+                        s.put("days", JSONArray(on.sorted()))
+                        save()
                     }, LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginStart = dp(3); marginEnd = dp(3) })
                 }
                 view(row)

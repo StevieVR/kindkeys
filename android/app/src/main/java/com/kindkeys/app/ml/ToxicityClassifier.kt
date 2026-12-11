@@ -140,9 +140,16 @@ class ToxicityClassifier(
             return feats
         }
 
+        /** The first phrase found as whole words. One ending in '$' only counts at the very end of the message. */
         fun phraseMatch(words: List<String>, phrases: List<String>): String? {
             val hay = " " + words.joinToString(" ") + " "
-            return phrases.firstOrNull { hay.contains(" $it ") }
+            for (p in phrases) {
+                if (p.endsWith('$')) {
+                    val body = p.dropLast(1)
+                    if (hay.endsWith(" $body ")) return body
+                } else if (hay.contains(" $p ")) return p
+            }
+            return null
         }
 
         fun fromBytes(bin: ByteArray, json: String): ToxicityClassifier {
