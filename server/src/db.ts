@@ -36,6 +36,17 @@ interface SyncStatement {
 }
 export interface SyncDatabase { prepare(sql: string): SyncStatement }
 
+export const MIGRATIONS = ["0001_initial.sql", "0002_alert_kinds.sql"];
+
+/** Brings a test database up to date: each statement once (D1 keeps its own list of what it ran). */
+export function migrate(db: SyncDatabase & { exec(sql: string): void }, read: (name: string) => string): void {
+  for (const name of MIGRATIONS) {
+    for (const sql of read(name).replace(/--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean)) {
+      try { db.exec(sql) } catch (e) { if (!/duplicate column/i.test(String(e))) throw e }
+    }
+  }
+}
+
 export function syncDb(db: SyncDatabase): Db {
   return {
     async all(sql, ...p) { return db.prepare(sql).all(...p) as Row[] },

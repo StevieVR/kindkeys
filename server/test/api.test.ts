@@ -4,14 +4,14 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { handle, ipKey, purge } from "../src/app.ts";
-import { syncDb } from "../src/db.ts";
+import { migrate, syncDb } from "../src/db.ts";
 
 const MIN = 60_000, DAY = 86_400_000;
 
 function server() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
-  sqlite.exec(readFileSync(new URL("../migrations/0001_initial.sql", import.meta.url), "utf8"));
+  migrate(sqlite, (name) => readFileSync(new URL("../migrations/" + name, import.meta.url), "utf8"));
   const db = syncDb(sqlite);
   const clock = { now: Date.UTC(2026, 11, 6, 12) };
   async function call(method: string, path: string, body?: unknown, token?: string, ip = "10.0.0.1") {
@@ -382,4 +382,86 @@ test("signing in to an email with no account says the same as a wrong password",
   const wrong = await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "wrong horse" });
   assert.equal(none.status, 401);
   assert.deepEqual(none.body, wrong.body);
+});
+
+test("incoming messages and searches follow their own switches", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId, "qr");
+  // Incoming messages are off until the parent turns them on.
+  const off = await s.call("POST", "/v1/device/alerts", { kind: "incoming", level: "alert", message: "nobody likes you", recipient: "Jordan", clientId: "i1" }, deviceToken);
+  assert.equal(off.body.ignored, true);
+  await s.call("PUT", `/v1/children/${childId}/policy`, { keyboard: { incoming: true, shareText: false } }, token);
+  await s.call("POST", "/v1/device/alerts", { kind: "incoming", level: "alert", message: "nobody likes you", recipient: "Jordan", appName: "WhatsApp", clientId: "i2" }, deviceToken);
+  // A search shows what was searched, even with "Include the Message" off.
+  await s.call("POST", "/v1/device/alerts", { kind: "search", level: "wellbeing", message: "how to kill myself", appName: "YouTube", clientId: "s1" }, deviceToken);
+  const list = (await s.call("GET", "/v1/alerts", undefined, token)).body.alerts;
+  assert.deepEqual(list.map((a: any) => [a.kind, a.message]), [["search", "how to kill myself"], ["incoming", "(The message itself isn't shared.)"]]);
+  assert.equal(list[1].recipient, "Jordan");
+  await s.call("PUT", `/v1/children/${childId}/policy`, { web: { searchAlerts: false } }, token);
+  assert.equal((await s.call("POST", "/v1/device/alerts", { kind: "search", level: "alert", message: "x", clientId: "s2" }, deviceToken)).body.ignored, true);
+  assert.equal((await s.call("POST", "/v1/device/alerts", { kind: "sos", level: "alert", message: "x" }, deviceToken)).status, 400);
+});
+
+test("SOS tells every parent at once, with where the phone is", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId, "qr");
+  const sos = await s.call("POST", "/v1/device/sos", { lat: 53.35, lon: -6.26, accuracy: 12 }, deviceToken);
+  assert.equal(sos.status, 201);
+  const feed = (await s.call("GET", "/v1/feed?after=0", undefined, token)).body.alerts;
+  assert.equal(feed[0].level, "sos");
+  assert.equal(feed[0].kind, "sos");
+  assert.equal(feed[0].message, "Alex pressed SOS on Alex's Pixel.");
+  assert.deepEqual([feed[0].lat, feed[0].lon], [53.35, -6.26]);
+  // Without a location it still goes.
+  assert.equal((await s.call("POST", "/v1/device/sos", {}, deviceToken)).status, 201);
+});
+
+test("arriving at and leaving places", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId, "qr");
+  const school = { id: "school", name: "School", lat: 53.3500, lon: -6.2600, radius: 200 };
+  const rules = await s.call("PUT", `/v1/children/${childId}/policy`, { location: { enabled: true, places: [school, { name: "", lat: 1, lon: 1 }, { name: "Far", lat: 200, lon: 0 }] } }, token);
+  assert.deepEqual(rules.body.policy.location.places, [school]);
+  const at = (lat: number, lon: number, accuracy = 20) => { s.clock.now += 5 * MIN; return s.call("POST", "/v1/device/location", { lat, lon, accuracy }, deviceToken); };
+  await at(53.3600, -6.2600);       // 1.1 km away
+  await at(53.3505, -6.2601);       // inside
+  await at(53.3506, -6.2602);       // still inside: nothing new
+  await at(53.3700, -6.2600, 900);  // a vague fix doesn't count
+  await at(53.3600, -6.2600);       // left
+  const places = (await s.call("GET", "/v1/alerts", undefined, token)).body.alerts.filter((a: any) => a.kind === "place");
+  assert.deepEqual(places.map((a: any) => a.message), ["Alex left School.", "Alex arrived at School."]);
+  assert.equal(places[0].level, "info");
+});
+
+test("category limits are checked", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const r = await s.call("PUT", `/v1/children/${childId}/policy`, { apps: { categoryLimits: { game: 30, social: 5000, toys: 10, video: "x" } } }, token);
+  assert.deepEqual(r.body.policy.apps.categoryLimits, { game: 30, social: 1440 });
+});
+
+test("a parent can download the family's data, without secrets", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId, "qr");
+  await s.call("POST", "/v1/device/alerts", { level: "alert", message: "you are awful", clientId: "m1" }, deviceToken);
+  await s.call("PUT", `/v1/children/${childId}/policy`, { location: { enabled: true } }, token);
+  await s.call("POST", "/v1/device/location", { lat: 51.5, lon: -0.12, accuracy: 20 }, deviceToken);
+  const r = await s.call("GET", "/v1/me/export", undefined, token);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.you.email, "parent@example.com");
+  assert.equal(r.body.children[0].name, "Alex");
+  assert.equal(r.body.phones[0].name, "Alex's Pixel");
+  assert.equal(r.body.alerts[0].message, "you are awful");
+  assert.equal(r.body.locations[0].lat, 51.5);
+  const raw = JSON.stringify(r.body);
+  for (const secret of ["pbkdf2", "token_hash", "recovery", deviceToken, token]) assert.ok(!raw.includes(secret), secret);
+  // Another family's parent gets their own data only.
+  const other = await parentWithChild(s, "other@example.com");
+  const theirs = await s.call("GET", "/v1/me/export", undefined, other.token);
+  assert.equal(theirs.body.alerts.length, 0);
+  assert.equal(theirs.body.phones.length, 0);
 });

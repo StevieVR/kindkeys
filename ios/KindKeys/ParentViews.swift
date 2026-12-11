@@ -43,6 +43,18 @@ struct FamilyTab: View {
                 if let error = model.loadError, model.family == nil {
                     Section { ErrorText(message: error) }
                 }
+                let sos = model.alerts.filter { $0.isSOS && $0.receivedAt > (Date().timeIntervalSince1970 - 86400) * 1000 }
+                if !sos.isEmpty {
+                    Section {
+                        ForEach(sos) { a in
+                            NavigationLink { AlertDetailView(alert: a) } label: { SOSRow(alert: a) }
+                        }
+                    } header: {
+                        Text("SOS")
+                    } footer: {
+                        Text("If they may be in danger, call the emergency services (112 or 999).")
+                    }
+                }
                 if !model.requests.isEmpty {
                     Section("Requests") {
                         ForEach(model.requests) { RequestRow(request: $0) }
@@ -101,6 +113,22 @@ struct ChildRow: View {
         if let m = child.todayMinutes, m > 0 { parts.append("\(minutesText(m)) today") }
         if let a = child.alertsToday, a > 0 { parts.append(a == 1 ? "1 alert" : "\(a) alerts") }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// A child asking for help: on top of the Family tab for a day.
+struct SOSRow: View {
+    let alert: AlertItem
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sos.circle.fill").font(.title2).foregroundStyle(.red).frame(width: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(alert.message).font(.headline)
+                Text(agoText(ms: alert.receivedAt) + (alert.lat == nil ? " · location unknown" : ""))
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -315,6 +343,7 @@ struct ChildDetailView: View {
     @State private var error: String?
     @State private var addingPhone = false
     @State private var confirmRemove = false
+    @State private var addingPlace = false
     @State private var saving: Task<Void, Never>?
 
     var body: some View {
@@ -360,6 +389,12 @@ struct ChildDetailView: View {
         }
         .sheet(isPresented: $addingPhone, onDismiss: { Task { await load() } }) {
             if let child = detail?.child { NavigationStack { LinkPhoneView(child: child) } }
+        }
+        .sheet(isPresented: $addingPlace) {
+            AddPlaceView(childName: detail?.child.name ?? "your child",
+                         start: detail?.location.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }) { place in
+                policy?.location.places = (policy?.location.places ?? []) + [place]
+            }
         }
         .confirmationDialog("Remove \(detail?.child.name ?? "this child")?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { Task { await remove() } }
@@ -449,6 +484,10 @@ struct ChildDetailView: View {
                             value: policy.wrappedValue.apps.blocked.isEmpty && policy.wrappedValue.apps.limits.isEmpty ? nil
                                 : "\(policy.wrappedValue.apps.limits.count) limits · \(policy.wrappedValue.apps.blocked.count) blocked")
             }
+            NavigationLink { CategoryLimitsEditor(childId: childId, policy: policy) } label: {
+                let n = policy.wrappedValue.apps.categoryLimits?.count ?? 0
+                SettingsRow(symbol: "square.stack.3d.up.fill", title: "Category Limits", value: n == 0 ? nil : n == 1 ? "1 limit" : "\(n) limits")
+            }
             Toggle(isOn: policy.apps.approveNew) {
                 SettingsRow(symbol: "checkmark.seal.fill", title: "Approve New Apps")
             }
@@ -480,10 +519,13 @@ struct ChildDetailView: View {
             Toggle(isOn: policy.keyboard.wellbeing) {
                 SettingsRow(symbol: "heart.fill", title: "Wellbeing Alerts")
             }
+            Toggle(isOn: Binding(get: { policy.wrappedValue.keyboard.incoming ?? false }, set: { policy.wrappedValue.keyboard.incoming = $0 })) {
+                SettingsRow(symbol: "tray.and.arrow.down.fill", title: "Incoming Messages", value: "Android")
+            }
         } header: {
-            Text("ReThink Keyboard")
+            Text("Messages")
         } footer: {
-            Text("You're told when a message ReThink warned about is sent anyway, or a message suggests your child is struggling. Turn off “Include the Message” to be told only that one was sent.")
+            Text("You're told when a message ReThink warned about is sent anyway, or a message suggests your child is struggling. Turn off “Include the Message” to be told only that one was sent. “Incoming Messages” checks messages your child gets on Android phones, to catch bullying.")
         }
     }
 
@@ -506,11 +548,25 @@ struct ChildDetailView: View {
                     Text("No location yet. \(d.child.name)'s phone will ask them to allow it.").foregroundStyle(.secondary)
                 }
                 Button { Task { await locate(d) } } label: { Label("Update Location Now", systemImage: "location.magnifyingglass") }
+                Toggle(isOn: Binding(get: { policy.wrappedValue.location.placeAlerts ?? true }, set: { policy.wrappedValue.location.placeAlerts = $0 })) {
+                    SettingsRow(symbol: "mappin.and.ellipse", title: "Arrive & Leave Alerts")
+                }
+                ForEach(policy.wrappedValue.location.places ?? []) { place in
+                    Link(destination: mapsURL(lat: place.lat, lon: place.lon, name: place.name)) {
+                        SettingsRow(symbol: place.name.lowercased() == "home" ? "house.fill" : "mappin",
+                                    title: place.name, value: place.radius >= 1000 ? "Within 1 km" : "Within \(Int(place.radius)) m")
+                            .foregroundStyle(Color.primary)
+                    }
+                }
+                .onDelete { policy.wrappedValue.location.places?.remove(atOffsets: $0) }
+                if (policy.wrappedValue.location.places?.count ?? 0) < 20 {
+                    Button { addingPlace = true } label: { Label("Add Place", systemImage: "plus.circle.fill") }
+                }
             }
         } header: {
             Text("Location")
         } footer: {
-            Text("\(d.child.name) is asked before their phone shares its location, and can see that it's on.")
+            Text("\(d.child.name) is asked before their phone shares its location, and can see that it's on. Add places like Home or School to be told when they arrive or leave; swipe left on one to remove it.")
         }
     }
 
@@ -604,6 +660,7 @@ struct DeviceDetailView: View {
     private let labels: [String: String] = [
         "keyboard": "ReThink Keyboard", "keyboardInUse": "Keyboard In Use", "fullAccess": "Keyboard Full Access", "guard": "Message Check",
         "usageAccess": "Screen Time Access", "deviceAdmin": "Uninstall Protection", "location": "Location Access",
+        "notifications": "Notifications", "webFilter": "Website Filter", "incoming": "Incoming Message Check",
     ]
 
     var body: some View {
@@ -716,7 +773,7 @@ struct AlertsList: View {
         .overlay {
             if items.isEmpty {
                 ContentUnavailableView("No Alerts", systemImage: "bell.slash",
-                                       description: Text("You'll see a message here if a hurtful one is sent, or one suggests your child is struggling."))
+                                       description: Text("You'll see a message here if a hurtful one is sent, one suggests your child is struggling, or they press SOS."))
             }
         }
         .navigationTitle(title)
@@ -741,9 +798,9 @@ struct AlertRow: View {
     let alert: AlertItem
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: alert.isWellbeing ? "heart" : alert.isInfo ? "info.circle" : "exclamationmark.bubble")
+            Image(systemName: Self.symbol(alert))
                 .font(.title3)
-                .foregroundStyle(alert.isInfo ? Color.secondary : Color.ink)
+                .foregroundStyle(alert.isSOS ? Color.red : alert.isInfo ? Color.secondary : Color.ink)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
@@ -751,41 +808,102 @@ struct AlertRow: View {
                     Spacer()
                     Text(dateFrom(ms: alert.receivedAt).formatted(date: .omitted, time: .shortened)).font(.footnote).foregroundStyle(.secondary)
                 }
+                if let what = Self.what(alert) { Text(what).font(.footnote).foregroundStyle(.secondary) }
                 Text(alert.message).font(.subheadline).lineLimit(3)
             }
         }
         .padding(.vertical, 3)
     }
+
+    static func symbol(_ a: AlertItem) -> String {
+        if a.isSOS { return "sos.circle.fill" }
+        switch a.kind {
+        case "place": return "mappin.and.ellipse"
+        case "search": return "magnifyingglass"
+        case "incoming": return "tray.and.arrow.down"
+        default: return a.isWellbeing ? "heart" : a.isInfo ? "info.circle" : "exclamationmark.bubble"
+        }
+    }
+
+    /// What kind of alert, when it isn't a message the child sent.
+    static func what(_ a: AlertItem) -> String? {
+        if a.isSOS { return "SOS: needs help now" }
+        switch a.kind {
+        case "search": return "Searched" + (a.appName.flatMap { $0.isEmpty ? nil : " in \($0)" } ?? "")
+        case "incoming": return "Received" + (a.recipient.flatMap { $0.isEmpty ? nil : " from \($0)" } ?? "")
+        default: return nil
+        }
+    }
 }
 
 struct AlertDetailView: View {
     let alert: AlertItem
+
     var body: some View {
+        let who = alert.childName ?? "your child"
         List {
             Section {
                 Text(alert.message).font(.body).textSelection(.enabled)
+                if let lat = alert.lat, let lon = alert.lon {
+                    let pin = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+                    Map(initialPosition: .region(MKCoordinateRegion(center: pin, latitudinalMeters: 800, longitudinalMeters: 800))) {
+                        Marker(alert.childName ?? "Here", coordinate: pin).tint(alert.isSOS ? Color.red : Color.ink)
+                    }
+                    .frame(height: 180)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                    Link(destination: mapsURL(lat: lat, lon: lon, name: alert.childName)) { Label("Open in Maps", systemImage: "map") }
+                }
             } header: {
-                Text(alert.isWellbeing ? "May Be Struggling" : alert.isInfo ? "Notice" : "Sent After a Warning")
+                Text(title)
+            } footer: {
+                if let text = about(who) { Text(text) }
             }
             Section {
                 if let c = alert.childName { LabeledContent("Child", value: c) }
                 if let d = alert.deviceName { LabeledContent("Phone", value: d) }
                 if let app = alert.appName, !app.isEmpty { LabeledContent("App", value: app) }
-                if let r = alert.recipient, !r.isEmpty { LabeledContent("Sent To", value: r) }
+                if let r = alert.recipient, !r.isEmpty { LabeledContent(alert.kind == "incoming" ? "From" : "Sent To", value: r) }
                 LabeledContent("When", value: dateFrom(ms: alert.occurredAt ?? alert.receivedAt).formatted(date: .abbreviated, time: .shortened))
-                if let reason = alert.reason, !reason.isEmpty, !alert.isInfo { LabeledContent("Why", value: reason) }
+                if let reason = alert.reason, !reason.isEmpty, !alert.isInfo, !alert.isSOS { LabeledContent("Why", value: reason) }
             }
-            if alert.isWellbeing {
-                Section("What You Can Do") {
-                    Text("Check in with them gently and listen. In the US you can call or text 988 any time for advice; elsewhere, your local helpline can help.")
-                }
-            } else if !alert.isInfo {
-                Section("What You Can Do") {
-                    Text("Talk about how the message might feel to the person who got it. ReThink asked them to think again first, so they already know it was flagged.")
-                }
+            if let text = help(who) {
+                Section("What You Can Do") { Text(text) }
             }
         }
         .navigationTitle(alert.childName ?? "Alert")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var title: String {
+        if alert.isSOS { return "SOS" }
+        switch alert.kind {
+        case "place": return "Places"
+        case "search": return "Search"
+        case "incoming": return "Received Message"
+        default: return alert.isWellbeing ? "May Be Struggling" : alert.isInfo ? "Notice" : "Sent After a Warning"
+        }
+    }
+
+    private func about(_ who: String) -> String? {
+        if alert.isSOS { return "\(who) pressed SOS on their phone." }
+        switch alert.kind {
+        case "search": return "\(who) searched for this. Only worrying searches are sent to you."
+        case "incoming": return "Someone sent \(who) this message. ReThink found it may be hurtful or worrying."
+        default: return nil
+        }
+    }
+
+    private func help(_ who: String) -> String? {
+        if alert.isSOS { return "Call or message \(who) now. If they may be in danger, call the emergency services (112 or 999)." }
+        if alert.isInfo { return nil }
+        if alert.isWellbeing {
+            return "Check in with them gently and listen. In the US you can call or text 988 any time for advice; elsewhere, your local helpline can help."
+        }
+        switch alert.kind {
+        case "incoming": return "Ask how they're doing, and keep a screenshot if it's bullying. Most apps let them block and report the sender."
+        case "search": return "A calm talk about what they were looking for usually helps more than a telling-off."
+        default: return "Talk about how the message might feel to the person who got it. ReThink asked them to think again first, so they already know it was flagged."
+        }
     }
 }

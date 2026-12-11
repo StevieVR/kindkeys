@@ -59,12 +59,23 @@ struct Device: Codable, Identifiable, Hashable {
 
 struct Schedule: Codable, Hashable { var enabled: Bool; var start: String; var end: String; var days: [Int] }
 
+/// The family's rules for one child. Settings added later are optional, so rules saved by an older
+/// server or app still read; left out (nil) when saving, the server keeps what it has.
 struct Policy: Codable, Hashable {
-    struct Keyboard: Codable, Hashable { var alerts: Bool; var shareText: Bool; var wellbeing: Bool }
+    /// incoming: check messages the child receives (Android).
+    struct Keyboard: Codable, Hashable { var alerts: Bool; var shareText: Bool; var wellbeing: Bool; var incoming: Bool? }
     struct ScreenTime: Codable, Hashable { var enabled: Bool; var dailyMinutes: [Int?]; var downtime: Schedule; var schoolTime: Schedule }
-    struct Apps: Codable, Hashable { var limits: [String: Int]; var blocked: [String]; var alwaysAllowed: [String]; var approveNew: Bool }
-    struct Web: Codable, Hashable { var safeSearch: Bool; var blockAdult: Bool; var allowListOnly: Bool; var allowed: [String]; var blocked: [String] }
-    struct Location: Codable, Hashable { var enabled: Bool }
+    /// categoryLimits: minutes a day for all the apps in a category together, like "game" (Android).
+    struct Apps: Codable, Hashable {
+        var limits: [String: Int]; var blocked: [String]; var alwaysAllowed: [String]; var approveNew: Bool; var categoryLimits: [String: Int]?
+    }
+    /// searchAlerts: the parent is told about worrying searches.
+    struct Web: Codable, Hashable {
+        var safeSearch: Bool; var blockAdult: Bool; var allowListOnly: Bool; var allowed: [String]; var blocked: [String]; var searchAlerts: Bool?
+    }
+    /// A place the parent is told about the child arriving at or leaving. radius is in metres.
+    struct SavedPlace: Codable, Hashable, Identifiable { var id: String; var name: String; var lat: Double; var lon: Double; var radius: Double }
+    struct Location: Codable, Hashable { var enabled: Bool; var places: [SavedPlace]?; var placeAlerts: Bool? }
     var keyboard: Keyboard
     var screenTime: ScreenTime
     var apps: Apps
@@ -95,8 +106,14 @@ struct AlertItem: Codable, Identifiable, Hashable {
     let childId: String?
     let childName: String?
     let deviceName: String?
+    /// nil for a message sent, or "incoming", "search", "place" or "sos".
+    let kind: String?
+    /// Where the phone was, for SOS.
+    let lat: Double?
+    let lon: Double?
     var isWellbeing: Bool { level == "wellbeing" }
     var isInfo: Bool { level == "info" }
+    var isSOS: Bool { level == "sos" }
 }
 
 struct RequestItem: Codable, Identifiable, Hashable {
@@ -138,6 +155,8 @@ struct ChildApp: Codable, Hashable, Identifiable {
     let blocked: Bool
     let alwaysAllowed: Bool
     let waitingForApproval: Bool
+    /// What the app says it is, like "game" (Android).
+    let category: String?
     var id: String { package }
 }
 
@@ -225,6 +244,11 @@ struct Api {
     /// For replies whose content isn't needed.
     func call(_ method: String, _ path: String, token: String?, json: [String: Any] = [:]) async throws {
         _ = try await send(method, path, token: token, body: try JSONSerialization.data(withJSONObject: json))
+    }
+
+    /// The reply as it came, for a file the parent saves.
+    func data(_ path: String, token: String?) async throws -> Data {
+        try await send("GET", path, token: token, body: nil)
     }
 
     func put<E: Encodable>(_ path: String, token: String?, value: E) async throws {

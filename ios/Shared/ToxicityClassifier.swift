@@ -44,6 +44,8 @@ final class ToxicityClassifier {
     private let warnPhrases: [String]
     private let maxWords: Int
     private let charGramCap: Int
+    /// Everyday exaggerations ("want to die of embarrassment") taken out before looking for wellbeing phrases.
+    private let wellbeingExcept: [String]
 
     init(modelBin: Data, modelJSON: Data) throws {
         guard let meta = try JSONSerialization.jsonObject(with: modelJSON) as? [String: Any],
@@ -67,6 +69,7 @@ final class ToxicityClassifier {
         self.warnPhrases = warnPhrases
         self.maxWords = meta["max_words"] as? Int ?? 200
         self.charGramCap = meta["char_gram_word_cap"] as? Int ?? 20
+        self.wellbeingExcept = meta["wellbeing_except"] as? [String] ?? []
     }
 
     static func load(from bundle: Bundle) throws -> ToxicityClassifier {
@@ -78,10 +81,12 @@ final class ToxicityClassifier {
     func classify(_ text: String) -> Verdict {
         let words = Self.normalizeWords(text, maxWords: maxWords)
         if words.isEmpty { return .ok }
-        if let p = Self.phraseMatch(words, wellbeingPhrases) {
+        let kept = Self.stripPhrases(words, wellbeingExcept)
+        if let p = Self.phraseMatch(kept, wellbeingPhrases) {
             return Verdict(level: .wellbeing, score: 1, reason: p)
         }
-        var s = score(words: words)
+        // An exaggeration ("dying of embarrassment") is left out of the score too, so the model's "die" doesn't warn.
+        var s = score(words: kept == words ? words : kept.filter { $0 != "|" })
         var reason = Self.phraseMatch(words, alertPhrases)
         if reason != nil {
             s = max(s, alertThreshold)
@@ -191,6 +196,24 @@ final class ToxicityClassifier {
             }
         }
         return feats
+    }
+
+    /// The words with each of `phrases` (whole words, the first listed that fits wins) replaced by "|".
+    static func stripPhrases(_ words: [String], _ phrases: [String]) -> [String] {
+        if phrases.isEmpty { return words }
+        let split = phrases.map { $0.split(separator: " ").map(String.init) }
+        var out = [String]()
+        var i = 0
+        while i < words.count {
+            if let p = split.first(where: { p in i + p.count <= words.count && Array(words[i..<(i + p.count)]) == p }) {
+                out.append("|")
+                i += p.count
+            } else {
+                out.append(words[i])
+                i += 1
+            }
+        }
+        return out
     }
 
     /// The first phrase found as whole words. One ending in "$" only counts at the very end of the message.

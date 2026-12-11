@@ -10,7 +10,7 @@ import { networkInterfaces } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handle, purge } from "./app.ts";
-import { syncDb } from "./db.ts";
+import { migrate, syncDb } from "./db.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name: string, d: string) => {
@@ -25,7 +25,7 @@ const logRequests = process.argv.includes("--log");
 if (dbPath !== ":memory:") mkdirSync(dirname(resolve(dbPath)), { recursive: true });
 const sqlite = new DatabaseSync(dbPath);
 sqlite.exec("PRAGMA foreign_keys = ON");
-sqlite.exec(readFileSync(join(root, "migrations", "0001_initial.sql"), "utf8"));
+migrate(sqlite, (name) => readFileSync(join(root, "migrations", name), "utf8"));
 const db = syncDb(sqlite);
 await purge(db);
 setInterval(() => purge(db).catch(console.error), 3600_000).unref();
@@ -40,7 +40,7 @@ const PAGE_HEADERS = {
   "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
-  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(self), payment=(), usb=()",
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cache-Control": "no-store",
 };

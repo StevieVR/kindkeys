@@ -32,7 +32,7 @@ class Schedule(val enabled: Boolean, val start: Int, val end: Int, val days: Set
     }
 }
 
-enum class BlockKind { LOCKED, DOWNTIME, SCHOOL, BLOCKED_APP, NEW_APP, DAILY_LIMIT, APP_LIMIT, WEBSITE, SAFE_SEARCH }
+enum class BlockKind { LOCKED, DOWNTIME, SCHOOL, BLOCKED_APP, NEW_APP, DAILY_LIMIT, APP_LIMIT, CATEGORY_LIMIT, WEBSITE, SAFE_SEARCH }
 
 /** Why something can't be used right now, in the words the child sees. */
 data class Block(val kind: BlockKind, val title: String, val message: String, val ask: String? = null)
@@ -52,14 +52,18 @@ class Rules(json: JSONObject) {
     val blockedApps = set(apps?.optJSONArray("blocked"))
     val alwaysAllowed = set(apps?.optJSONArray("alwaysAllowed"))
     val approveNew = apps?.optBoolean("approveNew", false) ?: false
+    /** Minutes a day for all the apps in a category together (Usage.App.category). */
+    val categoryLimits: Map<String, Int> = apps?.optJSONObject("categoryLimits")?.let { o -> o.keys().asSequence().associateWith { o.optInt(it) } } ?: emptyMap()
     val safeSearch = web?.optBoolean("safeSearch", true) ?: true
     val blockAdult = web?.optBoolean("blockAdult", true) ?: true
     val allowListOnly = web?.optBoolean("allowListOnly", false) ?: false
     val allowedSites = set(web?.optJSONArray("allowed"))
     val blockedSites = set(web?.optJSONArray("blocked"))
+    val searchAlerts = web?.optBoolean("searchAlerts", true) ?: true
     val locationOn = json.optJSONObject("location")?.optBoolean("enabled", false) ?: false
     val keyboardAlerts = keyboard?.optBoolean("alerts", true) ?: true
     val wellbeingAlerts = keyboard?.optBoolean("wellbeing", true) ?: true
+    val incomingOn = keyboard?.optBoolean("incoming", false) ?: false
 
     fun dailyLimit(day: Int): Int? = if (screenTimeOn) dailyMinutes.getOrNull(day) else null
 
@@ -72,7 +76,7 @@ class Rules(json: JSONObject) {
      */
     fun appBlock(
         pkg: String, name: String, day: Int, minute: Int, used: Map<String, Int>, bonus: Int,
-        locked: Boolean, waiting: Set<String>,
+        locked: Boolean, waiting: Set<String>, categoryOf: (String) -> String? = { null },
     ): Block? {
         if (pkg in alwaysAllowed) return null
         if (locked) return Block(BlockKind.LOCKED, "This Phone Is Locked", "Your parent locked this phone for now. Calls and always-allowed apps still work.")
@@ -92,7 +96,38 @@ class Rules(json: JSONObject) {
         if (appLimit != null && (used[pkg] ?: 0) >= appLimit + bonus) {
             return Block(BlockKind.APP_LIMIT, "Time Limit", "You've reached your ${duration(appLimit + bonus)} limit on $name today.", "Ask for More Time")
         }
+        val category = if (categoryLimits.isEmpty()) null else categoryOf(pkg)
+        val categoryLimit = category?.let { categoryLimits[it] }
+        if (categoryLimit != null && used.filterKeys { it !in alwaysAllowed && categoryOf(it) == category }.values.sum() >= categoryLimit + bonus) {
+            return Block(BlockKind.CATEGORY_LIMIT, "Time Limit", "You've used your ${duration(categoryLimit + bonus)} for ${CATEGORY_WORDS[category] ?: "these apps"} today.", "Ask for More Time")
+        }
         return null
+    }
+
+    /** Should the website filter say [host] doesn't exist? Websites on the never-allow list, and adult ones. */
+    fun dnsBlocked(host: String): Boolean {
+        val h = host.lowercase().trimEnd('.').removePrefix("www.")
+        if (!h.contains('.')) return false
+        fun inList(list: Set<String>) = list.any { h == it || h.endsWith(".$it") }
+        if (inList(allowedSites)) return false
+        return inList(blockedSites) || (blockAdult && ADULT.any { h.contains(it) })
+    }
+
+    /** What was searched for, if [address] is a search results page (Google, Bing, DuckDuckGo, YouTube...). */
+    fun searchQuery(address: String): String? {
+        val a = address.trim().removePrefix("https://").removePrefix("http://")
+        val host = a.substringBefore('/').lowercase().removePrefix("www.").removePrefix("m.")
+        val path = a.substringAfter('/', "").substringBefore('?')
+        val key = when {
+            Regex("^google\\.[a-z.]+$").matches(host) && path == "search" -> "q"
+            host == "bing.com" && path == "search" -> "q"
+            host == "duckduckgo.com" -> "q"
+            host == "youtube.com" && path == "results" -> "search_query"
+            host == "search.yahoo.com" -> "p"
+            else -> return null
+        }
+        val raw = a.substringAfter('?', "").split('&').firstOrNull { it.startsWith("$key=") }?.substringAfter('=') ?: return null
+        return runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     /** Can [host] be opened in a browser? */
@@ -131,6 +166,12 @@ class Rules(json: JSONObject) {
         val ADULT = listOf(
             "porn", "xxx", "xvideos", "xnxx", "xhamster", "redtube", "youporn", "brazzers", "onlyfans", "hentai",
             "rule34", "chaturbate", "stripchat", "livejasmin", "camsoda", "nsfw", "spankbang", "eporner", "motherless",
+        )
+
+        /** Category names as the child reads them: "You've used your 1 hr for games today." */
+        val CATEGORY_WORDS = mapOf(
+            "game" to "games", "social" to "social apps", "video" to "video apps", "audio" to "music and audio apps",
+            "image" to "photo apps", "news" to "news apps",
         )
 
         private fun set(a: JSONArray?): Set<String> = a?.let { (0 until it.length()).map { i -> it.optString(i) }.filter { s -> s.isNotEmpty() }.toSet() } ?: emptySet()

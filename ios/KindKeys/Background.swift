@@ -38,11 +38,19 @@ enum ParentFeed {
         guard let feed: FeedReply = try? await store.api.get("/v1/feed?after=\(Int(after))", token: token) else { return }
         store.lastFeedAt = feed.now
         guard after > 0 else { return } // the first check only sets the starting point
-        for a in feed.alerts.prefix(5) {
+        // SOS first, so it's never left out.
+        for a in (feed.alerts.filter(\.isSOS) + feed.alerts.filter { !$0.isSOS }).prefix(5) {
             let who = a.childName ?? "Your child"
-            await notify(id: "alert-\(a.id)",
-                         title: a.isWellbeing ? "\(who) may be struggling" : a.isInfo ? "ReThink" : "\(who) sent a hurtful message",
-                         body: a.message)
+            let title: String
+            switch a.kind {
+            case "sos": title = "SOS from \(who)"
+            case "place": title = String(a.message.dropLast(a.message.hasSuffix(".") ? 1 : 0))
+            case "search": title = "\(who) searched for something worrying"
+            case "incoming": title = "\(who) was sent a hurtful message"
+            default: title = a.isWellbeing ? "\(who) may be struggling" : a.isInfo ? "ReThink" : "\(who) sent a hurtful message"
+            }
+            await notify(id: "alert-\(a.id)", title: title,
+                         body: a.kind == "place" ? (a.deviceName ?? "ReThink") : a.message)
         }
         for r in feed.requests.prefix(5) {
             await notify(id: "request-\(r.id)", title: "\(r.childName ?? "Your child") is asking", body: requestText(r))
@@ -78,6 +86,15 @@ final class ChildSync: NSObject, CLLocationManagerDelegate {
         super.init()
         location.delegate = self
         location.desiredAccuracy = kCLLocationAccuracyHundredMeters
+    }
+
+    /// The last place iOS knows this iPhone was, if the child allowed location.
+    var lastKnown: CLLocation? { location.location }
+
+    /// A fresh location for the parent, if the child allowed it (for SOS).
+    func locateNow() {
+        let auth = location.authorizationStatus
+        if auth == .authorizedAlways || auth == .authorizedWhenInUse { location.requestLocation() }
     }
 
     func run(force: Bool = false) async {

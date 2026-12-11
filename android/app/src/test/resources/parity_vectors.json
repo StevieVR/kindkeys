@@ -1387,5 +1387,49 @@
   "level": "alert",
   "final_score": 0.8369,
   "reason": "sloppy top"
+ },
+ {
+  "text": "this homework makes me want to die",
+  "words": [
+   "this",
+   "homework",
+   "makes",
+   "me",
+   "want",
+   "to",
+   "die"
+  ],
+  "score": 0.08081815321196703,
+  "level": "ok",
+  "final_score": 0.014241521271682128,
+  "reason": ""
+ },
+ {
+  "text": "i want to die of embarrassment",
+  "words": [
+   "i",
+   "want",
+   "to",
+   "die",
+   "of",
+   "embarrassment"
+  ],
+  "score": 0.8580045944787404,
+  "level": "ok",
+  "final_score": 0.026655308220520268,
+  "reason": ""
+ },
+ {
+  "text": "i was dying laughing",
+  "words": [
+   "i",
+   "was",
+   "dying",
+   "laughing"
+  ],
+  "score": 0.07633578167731615,
+  "level": "ok",
+  "final_score": 0.013953395048056623,
+  "reason": ""
  }
 ]

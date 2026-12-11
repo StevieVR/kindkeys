@@ -38,6 +38,8 @@ class ParentActivity : IosActivity() {
     private var family: JSONObject? = null
     private var alerts = JSONArray()
     private var requests = JSONArray()
+    /** The family's data, waiting for the parent to choose where to save it. */
+    private var exportJson: String? = null
     private var loadError: String? = null
     private var tab = "family"
     private var pushed: (() -> Unit)? = null
@@ -152,6 +154,12 @@ class ParentActivity : IosActivity() {
         if (f == null) {
             loadError?.let { p.subtitle(it) } ?: p.loading()
             return
+        }
+        val sos = (0 until alerts.length()).map { alerts.getJSONObject(it) }
+            .filter { it.optString("level") == "sos" && System.currentTimeMillis() - it.optLong("receivedAt") < 86_400_000L }
+        if (sos.isNotEmpty()) p.section("SOS", "If they may be in danger, call the emergency services (112 or 999).") {
+            for (a in sos) row(a.optString("message"), sub = ago(a.optLong("receivedAt")) + if (a.isNull("lat")) " · location unknown" else " · Open in Maps",
+                icon = icon("sos"), chevron = true, bold = true) { if (!a.isNull("lat")) openMap(a.optDouble("lat"), a.optDouble("lon"), a.optString("childName")) else open { alertDetail(a, null) } }
         }
         if (requests.length() > 0) p.section("Requests") { for (i in 0 until requests.length()) requestRow(this, requests.getJSONObject(i)) }
         val kids = f.optJSONArray("children") ?: JSONArray()
@@ -283,7 +291,7 @@ class ParentActivity : IosActivity() {
             toggle("Daily Limits", st.optBoolean("enabled"), icon("hourglass")) { st.put("enabled", it); save(); redraw() }
             if (st.optBoolean("enabled")) {
                 val limits = st.getJSONArray("dailyMinutes")
-                val options = listOf("No Limit" to -1) + (listOf(15, 30, 45) + (1..20).map { it * 30 }).map { Rules.duration(it) to it }
+                val options = listOf("No Limit" to -1) + (listOf(15, 30, 45) + (2..20).map { it * 30 }).map { Rules.duration(it) to it }
                 DAYS.forEachIndexed { i, day ->
                     picker(day, options, if (limits.isNull(i)) -1 else limits.optInt(i)) { m -> limits.put(i, if (m < 0) JSONObject.NULL else m); save() }
                 }
@@ -299,10 +307,12 @@ class ParentActivity : IosActivity() {
                 apps.optJSONObject("limits")?.length()?.takeIf { it > 0 }?.let { "$it limited" },
                 apps.optJSONArray("blocked")?.length()?.takeIf { it > 0 }?.let { "$it blocked" },
             ).joinToString(" · "), icon = icon("square.grid"), chevron = true) { open { appsPage(c, policy) } }
+            val cats = apps.optJSONObject("categoryLimits")?.length() ?: 0
+            row("Category Limits", value = if (cats > 0) "$cats limited" else "None", icon = icon("shapes"), chevron = true) { open { categoryPage(c, policy) } }
         }
 
         val web = policy.getJSONObject("web")
-        p.section("Websites", "On Android, ReThink checks the address in web browsers. SafeSearch keeps Google, Bing and DuckDuckGo results family-friendly.") {
+        p.section("Websites", "On Android, adult websites are blocked in every app and SafeSearch keeps Google, YouTube and Bing family-friendly. You're told about worrying searches (never everything searched), on Android and when typed with ReThink Keyboard on iPhone.") {
             toggle("Block Adult Websites", web.optBoolean("blockAdult"), icon("shield")) { web.put("blockAdult", it); save() }
             toggle("SafeSearch", web.optBoolean("safeSearch"), icon("globe")) { web.put("safeSearch", it); save() }
             toggle("Only Allowed Websites", web.optBoolean("allowListOnly"), icon("checkmark")) { web.put("allowListOnly", it); save(); redraw() }
@@ -310,25 +320,40 @@ class ParentActivity : IosActivity() {
                 open { hostsPage(c, policy, "allowed") }
             }
             if (!web.optBoolean("allowListOnly")) row("Never Allow", value = web.optJSONArray("blocked")?.length()?.toString(), chevron = true) { open { hostsPage(c, policy, "blocked") } }
+            toggle("Worrying Searches", web.optBoolean("searchAlerts", true), icon("magnifyingglass")) { web.put("searchAlerts", it); save() }
         }
 
         val kb = policy.getJSONObject("keyboard")
-        p.section("Messages", "You're told when a message ReThink warned about is sent anyway, or a message suggests $name is struggling.") {
+        p.section("Messages", "You're told when a message ReThink warned about is sent anyway, or a message suggests $name is struggling. With Incoming Messages on, $name's Android phone also checks messages they receive, and tells you only about hurtful or worrying ones.") {
             toggle("Hurtful Message Alerts", kb.optBoolean("alerts"), icon("exclamationmark.triangle")) { kb.put("alerts", it); save() }
             toggle("Include the Message", kb.optBoolean("shareText"), icon("bubble")) { kb.put("shareText", it); save() }
             toggle("Wellbeing Alerts", kb.optBoolean("wellbeing"), icon("heart")) { kb.put("wellbeing", it); save() }
+            toggle("Incoming Messages", kb.optBoolean("incoming"), icon("tray"), sub = "Android") { kb.put("incoming", it); save() }
         }
 
         val loc = policy.getJSONObject("location")
-        p.section("Location", "$name is asked before their phone shares its location, and can see that it's on.") {
+        p.section("Location", "$name is asked before their phone shares its location, and can see that it's on. Add places like Home or School to be told when they arrive or leave.") {
             toggle("Share Location", loc.optBoolean("enabled"), icon("location")) { loc.put("enabled", it); save(); redraw() }
             if (loc.optBoolean("enabled")) {
                 val l = d.optJSONObject("location")
                 if (l == null) row("No location yet", sub = "$name's phone will ask them to allow it.")
                 else row("${l.optString("deviceName").ifEmpty { "Phone" }} · ${ago(l.optLong("at"))}", sub = "Within ${l.optInt("accuracy")} m · Open in Maps", chevron = true) {
-                    val lat = l.optDouble("lat"); val lon = l.optDouble("lon")
-                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(name)})"))) }
+                    openMap(l.optDouble("lat"), l.optDouble("lon"), name)
                 }
+                toggle("Arrive & Leave Alerts", loc.optBoolean("placeAlerts", true), icon("mappin")) { loc.put("placeAlerts", it); save() }
+                val places = loc.optJSONArray("places") ?: JSONArray().also { loc.put("places", it) }
+                for (i in 0 until places.length()) {
+                    val pl = places.getJSONObject(i)
+                    val r = pl.optInt("radius", 150)
+                    row(pl.optString("name"), sub = "Within " + (if (r < 1000) "$r m" else "${r / 1000.0} km".replace(".0 ", " ")),
+                        icon = icon(if (pl.optString("name").contains("home", true)) "house" else "mappin"), chevron = true) {
+                        iosMenu(pl.optString("name"), listOf("Open in Maps", "Remove")) { k ->
+                            if (k == 0) openMap(pl.optDouble("lat"), pl.optDouble("lon"), pl.optString("name"))
+                            else { places.remove(i); save(); redraw() }
+                        }
+                    }
+                }
+                if (places.length() < 20) action("Add Place", icon = icon("plus")) { addPlace(name, l, places) { save(); redraw() } }
             }
         }
 
@@ -441,6 +466,57 @@ class ParentActivity : IosActivity() {
             }
         }
         if (y > 0) p.scrollTo(y)
+    }
+
+    private fun categoryPage(child: JSONObject, policy: JSONObject) {
+        val id = child.getString("id")
+        val p = page(Page(this, "Category Limits", back = { flushSave(); open { childPage(id) } }))
+        p.loading()
+        call({ a, t -> a.get("/v1/children/$id/apps", t) }) { j -> if (pushed != null) renderCategories(child, policy, j.optJSONArray("apps") ?: JSONArray()) }
+    }
+
+    private fun renderCategories(child: JSONObject, policy: JSONObject, list: JSONArray) {
+        val id = child.getString("id")
+        val apps = policy.getJSONObject("apps")
+        val limits = apps.optJSONObject("categoryLimits") ?: JSONObject().also { apps.put("categoryLimits", it) }
+        val p = page(Page(this, "Category Limits", back = { flushSave(); open { childPage(id) } }))
+        val options = listOf("No Limit" to -1) + (listOf(15, 30, 45) + (2..20).map { it * 30 }).map { Rules.duration(it) to it }
+        p.section(footer = "How long all the apps in a category can be used together each day, on Android phones. Apps say which category they're in; always-allowed apps don't count.") {
+            for ((cat, title) in CATEGORIES) {
+                val inIt = (0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("category") == cat }.map { it.optString("name") }
+                picker(title, options, if (limits.has(cat)) limits.optInt(cat) else -1,
+                    sub = if (inIt.isEmpty()) "No apps yet" else inIt.take(3).joinToString(", ") + if (inIt.size > 3) " and ${inIt.size - 3} more" else "") { m ->
+                    if (m < 0) limits.remove(cat) else limits.put(cat, m)
+                    queueSave(id, policy)
+                }
+            }
+        }
+    }
+
+    /** Adds a place where the child is now, after asking its name and size. */
+    private fun addPlace(childName: String, where: JSONObject?, places: JSONArray, done: () -> Unit) {
+        if (where == null) {
+            iosAlert("Add Place", "Places can be added once $childName's location is known, or on the parent website, where you can use your own location.", listOf(AlertButton("OK")))
+            return
+        }
+        val field = EditText(this).apply { hint = "Name, like Home or School"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS }
+        iosAlert("Add Place", "Where $childName is now (${ago(where.optLong("at"))}). You'll be told when they arrive or leave.", listOf(
+            AlertButton("Cancel", AlertButton.CANCEL),
+            AlertButton("Next") {
+                val placeName = field.text.toString().trim().take(40)
+                if (placeName.isEmpty()) return@AlertButton
+                val sizes = listOf(100, 150, 250, 500, 1000)
+                iosMenu("How big is $placeName?", sizes.map { if (it < 1000) "$it m" else "1 km" }) { k ->
+                    places.put(JSONObject().put("id", "p" + java.util.UUID.randomUUID().toString().take(8)).put("name", placeName)
+                        .put("lat", where.optDouble("lat")).put("lon", where.optDouble("lon")).put("radius", sizes[k]))
+                    done()
+                }
+            },
+        ), listOf(field))
+    }
+
+    private fun openMap(lat: Double, lon: Double, label: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(label)})"))) }
     }
 
     private fun hostsPage(child: JSONObject, policy: JSONObject, key: String) {
@@ -645,12 +721,27 @@ class ParentActivity : IosActivity() {
             val header = when (day) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) }
             p.section(header) {
                 for (a in items) {
-                    val level = a.optString("level")
-                    val symbol = when (level) { "wellbeing" -> "heart"; "info" -> "shield"; else -> "exclamationmark.triangle" }
+                    val symbol = kindOf(a).first
                     val title = "${a.optString("childName").ifEmpty { "ReThink" }} · ${Instant.ofEpochMilli(whenOf(a)).atZone(zone).toLocalTime().format(time)}"
                     row(title, sub = a.optString("message").take(160), icon = icon(symbol), chevron = true) { open { alertDetail(a, childId) } }
                 }
             }
+        }
+    }
+
+    /** An alert's icon and where it came from, in words. */
+    private fun kindOf(a: JSONObject): Pair<String, String> {
+        val level = a.optString("level")
+        val app = a.optString("appName").takeIf { it.isNotEmpty() && !a.isNull("appName") }?.let { " in $it" } ?: ""
+        val from = a.optString("recipient").takeIf { it.isNotEmpty() && !a.isNull("recipient") }?.let { " from $it" } ?: ""
+        return when {
+            level == "sos" -> "sos" to "SOS: needs help now"
+            a.optString("kind") == "place" -> "mappin" to "Places"
+            a.optString("kind") == "search" -> "magnifyingglass" to "Searched$app"
+            a.optString("kind") == "incoming" -> "tray" to "Received$from$app"
+            level == "wellbeing" -> "heart" to "May be struggling"
+            level == "info" -> "shield" to "Notice"
+            else -> "exclamationmark.triangle" to "Sent after a warning"
         }
     }
 
@@ -659,18 +750,29 @@ class ParentActivity : IosActivity() {
     private fun alertDetail(a: JSONObject, childId: String?) {
         val back = { if (childId != null) open { alertsPage(childId) } else render() }
         val level = a.optString("level")
-        val p = page(Page(this, when (level) { "wellbeing" -> "Wellbeing"; "info" -> "Notice"; else -> "Alert" }, back = back))
-        p.section(footer = when (level) {
-            "wellbeing" -> "This message suggests ${a.optString("childName").ifEmpty { "your child" }} may be going through something hard. A calm, caring check-in usually helps more than a confrontation. In the US you can call or text 988 for guidance any time."
-            "info" -> null
+        val kind = a.optString("kind")
+        val who = a.optString("childName").ifEmpty { "your child" }
+        val p = page(Page(this, when {
+            level == "sos" -> "SOS"; kind == "place" -> "Places"; kind == "search" -> "Search"; kind == "incoming" -> "Received Message"
+            level == "wellbeing" -> "Wellbeing"; level == "info" -> "Notice"; else -> "Alert"
+        }, back = back))
+        p.section(footer = when {
+            level == "sos" -> "$who pressed SOS on their phone. If they may be in danger, call the emergency services (112 or 999)."
+            kind == "search" -> "$who searched for this. Only worrying searches are sent to you."
+            kind == "incoming" -> "Someone sent $who this message. ReThink found it may be hurtful or worrying."
+            level == "wellbeing" -> "This message suggests $who may be going through something hard. A calm, caring check-in usually helps more than a confrontation. In the US you can call or text 988 for guidance any time."
+            level == "info" -> null
             else -> "Sent after ReThink warned that it may be hurtful."
-        }) { view(TextView(this@ParentActivity).apply { text = a.optString("message"); textSize = 19f; setTextColor(col(R.color.ink)); setTextIsSelectable(true) }) }
+        }) {
+            view(TextView(this@ParentActivity).apply { text = a.optString("message"); textSize = 19f; setTextColor(col(R.color.ink)); setTextIsSelectable(true) })
+            if (!a.isNull("lat")) action("Open in Maps", icon = icon("mappin")) { openMap(a.optDouble("lat"), a.optDouble("lon"), a.optString("childName")) }
+        }
         p.section("Details") {
             fun detail(k: String, v: String?) { if (!v.isNullOrBlank() && v != "null") row(k, value = v) }
             detail("Child", a.optString("childName"))
             detail("Phone", a.optString("deviceName"))
             detail("App", a.optString("appName").ifEmpty { a.optString("appPackage") })
-            detail("Sent To", a.optString("recipient"))
+            detail(if (kind == "incoming") "From" else "Sent To", a.optString("recipient"))
             detail("When", DateUtils.formatDateTime(this@ParentActivity, whenOf(a), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME))
             if (!a.isNull("score") && level != "info") detail("Confidence", "${(a.optDouble("score") * 100).toInt()}%")
         }
@@ -720,6 +822,20 @@ class ParentActivity : IosActivity() {
                     prefs.theme = t
                     // The screen is drawn again in the new theme, crossfading, on the same tab.
                     replaceWith(Intent(this@ParentActivity, ParentActivity::class.java).putExtra("tab", "settings").putExtra("scroll", page?.scrollY ?: 0))
+                }
+            }
+        }
+        p.section("Privacy", "Everything ReThink keeps about your family, as a file. Alerts are deleted after 30 days, locations after 7 and screen time after 35.") {
+            row("Privacy Policy", icon = icon("doc.text"), chevron = true) {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(prefs.serverUrl.trimEnd('/') + "/privacy.html"))) }
+            }
+            action("Download My Family's Data", icon = icon("download")) {
+                call({ a, t -> a.get("/v1/me/export", t) }) { j ->
+                    exportJson = j.toString(2)
+                    runCatching {
+                        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+                            .putExtra(Intent.EXTRA_TITLE, "rethink-data-${LocalDate.now()}.json"), SAVE_EXPORT)
+                    }
                 }
             }
         }
@@ -798,6 +914,17 @@ class ParentActivity : IosActivity() {
         }
     }
 
+    @Deprecated("The file the parent chose for their data comes back here.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        val json = exportJson
+        val uri = data?.data
+        if (requestCode != SAVE_EXPORT || resultCode != RESULT_OK || json == null || uri == null) return
+        exportJson = null
+        val saved = runCatching { contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) } ?: error("no file") }
+        iosAlert(if (saved.isSuccess) "Data Saved" else "Couldn't Save the File", if (saved.isSuccess) "Your family's data is in the file you chose." else null, listOf(AlertButton("OK")))
+    }
+
     private fun signOut(remote: Boolean = false) {
         val t = token
         val a = api
@@ -814,10 +941,13 @@ class ParentActivity : IosActivity() {
         /** The family, alerts and requests last shown, for drawing the screen again after a theme change. */
         private var shown: Triple<JSONObject, JSONArray, JSONArray>? = null
         val DAYS = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+        private const val SAVE_EXPORT = 9
+        /** App categories a daily limit can be set for (Android's names), in the order they're shown. */
+        val CATEGORIES = listOf("game" to "Games", "social" to "Social", "video" to "Video & TV", "audio" to "Music & Audio", "image" to "Photos", "news" to "News")
         val PROTECTION_NAMES = mapOf(
             "keyboard" to "ReThink Keyboard", "keyboardInUse" to "Keyboard In Use", "fullAccess" to "Full Access", "guard" to "ReThink Protection",
             "usageAccess" to "Screen Time Access", "deviceAdmin" to "Uninstall Protection", "location" to "Location",
-            "notifications" to "Notifications",
+            "notifications" to "Notifications", "webFilter" to "Website Filter", "incoming" to "Incoming Message Check",
         )
     }
 }

@@ -32,6 +32,9 @@
         android:theme="@style/Theme.KindKeys"
         android:usesCleartextTraffic="true">
 
+        <!-- Google Play's monitoring-app declaration: ReThink is a parental-control app that checks a child's phone. -->
+        <meta-data android:name="isMonitoringTool" android:value="child_monitoring" />
+
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
@@ -66,6 +69,27 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/guard_service" />
+        </service>
+
+        <!-- The website filter: a VPN on the phone that only carries website-name lookups (guard/FilterVpn.kt). -->
+        <service
+            android:name=".guard.FilterVpn"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+
+        <!-- Incoming messages, only if a parent turns it on: reads message notifications (guard/IncomingWatch.kt). -->
+        <service
+            android:name=".guard.IncomingWatch"
+            android:exported="true"
+            android:label="@string/incoming_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
 
         <receiver

@@ -31,6 +31,8 @@ def main():
 
     old_phrases = {k: set(meta[k]) for k in ("wellbeing_phrases", "alert_phrases", "warn_phrases")}
     meta["wellbeing_phrases"] = train.norm_phrases(train.WELLBEING_PHRASES)
+    old_phrases["wellbeing_except"] = set(meta.get("wellbeing_except", []))
+    meta["wellbeing_except"] = train.norm_phrases(train.WELLBEING_EXCEPT)
     meta["alert_phrases"] = train.norm_phrases(train.ALERT_PHRASES)
     meta["warn_phrases"] = train.norm_phrases(train.WARN_PHRASES)
     for k, old in old_phrases.items():

@@ -18,6 +18,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.kindkeys.app.R
+import com.kindkeys.app.guard.FilterVpn
 import com.kindkeys.app.guard.GuardService
 import com.kindkeys.app.ui.MainActivity
 import com.kindkeys.app.ui.ParentActivity
@@ -166,6 +167,7 @@ object Sync {
         r.optJSONObject("child")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { prefs.childName = it }
         r.optJSONObject("device")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { prefs.deviceName = it }
         GuardService.rulesChanged()
+        FilterVpn.ensure(c)
     }
 
     /** A parent unlinked this phone (or removed the child): stop applying rules and go back to the start. */
@@ -174,6 +176,7 @@ object Sync {
         AlertQueue.clear(c)
         SyncWorker.stop(c)
         GuardService.rulesChanged()
+        FilterVpn.ensure(c)
         Notifier.hideProtectionOn(c)
     }
 
@@ -249,6 +252,7 @@ class ParentFeedWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, par
 object Notifier {
     private const val ALERTS = "alerts"
     private const val REQUESTS = "requests"
+    private const val SOS = "sos"
     private const val STATUS = "status"
     private const val FIND = "find"
     private const val STATUS_ID = 1
@@ -304,12 +308,26 @@ object Notifier {
         for (i in 0 until minOf(alerts.length(), 5)) {
             val a = alerts.getJSONObject(i)
             val who = a.optString("childName").ifEmpty { "Your child" }
-            val title = when (a.optString("level")) {
-                "wellbeing" -> "$who may be struggling"
-                "info" -> "ReThink on ${a.optString("deviceName").ifEmpty { "a phone" }}"
+            val kind = a.optString("kind")
+            if (a.optString("level") == "sos") {
+                // Loud and on top: a child asking for help.
+                val sosNm = channel(c, SOS, "SOS", NotificationManager.IMPORTANCE_HIGH)
+                runCatching {
+                    sosNm.notify(1000 + a.optInt("id"), Notification.Builder(c, SOS).setSmallIcon(R.drawable.ic_stat_kindkeys)
+                        .setContentTitle("SOS from $who").setContentText(a.optString("message")).setCategory(Notification.CATEGORY_ALARM)
+                        .setContentIntent(tap).setAutoCancel(true).build())
+                }
+                continue
+            }
+            val title = when {
+                kind == "place" -> a.optString("message").removeSuffix(".")
+                kind == "search" -> "$who searched for something worrying"
+                kind == "incoming" -> "$who was sent a hurtful message"
+                a.optString("level") == "wellbeing" -> "$who may be struggling"
+                a.optString("level") == "info" -> "ReThink on ${a.optString("deviceName").ifEmpty { "a phone" }}"
                 else -> "$who sent a message ReThink warned about"
             }
-            post(1000 + a.optInt("id"), ALERTS, title, a.optString("message").take(200))
+            post(1000 + a.optInt("id"), ALERTS, title, if (kind == "place") (a.optString("deviceName").ifEmpty { "ReThink" }) else a.optString("message").take(200))
         }
         val requests = feed.optJSONArray("requests") ?: JSONArray()
         for (i in 0 until minOf(requests.length(), 5)) {

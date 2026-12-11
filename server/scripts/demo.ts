@@ -44,6 +44,9 @@ policy.apps.limits = { "com.roblox.client": 60 };
 policy.apps.alwaysAllowed = ["com.google.android.apps.messaging"];
 policy.web.blocked = ["example-games.com"];
 policy.location.enabled = true;
+policy.location.places = [{ id: "home", name: "Home", lat: 51.50135, lon: -0.14189, radius: 150 }, { id: "school", name: "School", lat: 51.5079, lon: -0.1281, radius: 250 }];
+policy.apps.categoryLimits = { game: 90 };
+policy.keyboard.incoming = true;
 await call("PUT", `/v1/children/${alex.id}/policy`, token, { policy });
 
 const apps = [
@@ -78,6 +81,12 @@ await call("POST", "/v1/device/alerts", deviceToken, { clientId: "demo-2", level
 await call("POST", "/v1/device/alerts", deviceToken, { clientId: "demo-3", level: "alert", score: 0.88, reason: "insult", message: "you're so stupid lol", appName: "Discord", occurredAt: now - 60000 * 40 });
 await call("POST", "/v1/device/requests", deviceToken, { kind: "time", detail: { minutes: 30, package: "com.roblox.client", name: "Roblox" }, note: "finishing a game with Jordan" });
 await call("POST", "/v1/device/requests", deviceToken, { kind: "site", detail: { host: "scratch.mit.edu" }, note: "for coding club" });
-await call("POST", "/v1/device/location", deviceToken, { lat: 51.50135, lon: -0.14189, accuracy: 25 });
+await call("POST", "/v1/device/alerts", deviceToken, { clientId: "demo-4", kind: "incoming", level: "alert", score: 0.9, reason: "insult", message: "ur such a loser nobody wants u here", appName: "WhatsApp", recipient: "Unknown number", occurredAt: now - 60000 * 90 });
+await call("POST", "/v1/device/alerts", deviceToken, { clientId: "demo-5", kind: "search", level: "wellbeing", score: 1, reason: "want to die", message: "why do i want to die", appName: "YouTube", occurredAt: now - 60000 * 70 });
+// Walking from school to home: the parent is told when Alex leaves and arrives.
+await call("POST", "/v1/device/location", deviceToken, { lat: 51.5079, lon: -0.1281, accuracy: 20, at: now - 60000 * 50 });
+await call("POST", "/v1/device/location", deviceToken, { lat: 51.5040, lon: -0.1350, accuracy: 20, at: now - 60000 * 35 });
+await call("POST", "/v1/device/location", deviceToken, { lat: 51.50135, lon: -0.14189, accuracy: 25, at: now - 60000 * 20 });
+await call("POST", "/v1/device/sos", deviceToken, { lat: 51.50135, lon: -0.14189, accuracy: 25 });
 
 console.log("Demo family ready. Sign in at", server, "as demo@example.com (password: demo-password).");

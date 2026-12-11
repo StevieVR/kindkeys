@@ -23,7 +23,9 @@ import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import com.kindkeys.app.guard.AdminReceiver
+import com.kindkeys.app.guard.FilterVpn
 import com.kindkeys.app.guard.GuardService
+import com.kindkeys.app.guard.IncomingWatch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -104,7 +106,7 @@ object Usage {
 
     fun label(c: Context, pkg: String): String = runCatching {
         c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault(pkg)
+    }.getOrDefault(if (".settings" in pkg) "Settings" else pkg)
 
     private fun category(info: ApplicationInfo) = when (info.category) {
         ApplicationInfo.CATEGORY_GAME -> "game"
@@ -141,6 +143,19 @@ object Protections {
     fun backgroundLocation(c: Context) = Build.VERSION.SDK_INT < 29 ||
         c.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+    /** Private DNS set by hand to a service that isn't a family one: lookups would go round the website filter. */
+    fun privateDnsBypass(c: Context): Boolean {
+        val mode = Settings.Global.getString(c.contentResolver, "private_dns_mode")
+        val host = Settings.Global.getString(c.contentResolver, "private_dns_specifier").orEmpty()
+        return mode == "hostname" && !host.contains("family")
+    }
+
+    /** Can ReThink read notifications, to check incoming messages? */
+    fun incoming(c: Context): Boolean {
+        val list = Settings.Secure.getString(c.contentResolver, "enabled_notification_listeners") ?: return false
+        return list.split(':').any { ComponentName.unflattenFromString(it) == ComponentName(c, IncomingWatch::class.java) }
+    }
+
     fun notifications(c: Context) = c.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
 
     fun status(c: Context, rules: Rules): JSONObject {
@@ -150,6 +165,8 @@ object Protections {
             .put("deviceAdmin", admin(c))
             .put("notifications", notifications(c))
         if (rules.locationOn) p.put("location", location(c))
+        if (FilterVpn.wanted(rules)) p.put("webFilter", FilterVpn.allowed(c) && !privateDnsBypass(c))
+        if (rules.incomingOn) p.put("incoming", incoming(c))
         val battery = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
@@ -183,6 +200,13 @@ object Locator {
             best = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
         }
         return best
+    }
+
+    /** The newest location Android already knows, without waiting (for SOS). */
+    fun lastKnown(c: Context): Location? {
+        if (!Protections.location(c)) return null
+        val lm = c.getSystemService(LocationManager::class.java)
+        return lm.getProviders(true).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
     }
 
     fun json(l: Location) = JSONObject().put("lat", l.latitude).put("lon", l.longitude).put("accuracy", l.accuracy.toDouble()).put("at", l.time)

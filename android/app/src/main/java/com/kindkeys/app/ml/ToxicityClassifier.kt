@@ -39,14 +39,18 @@ class ToxicityClassifier(
     private val warnPhrases: List<String>,
     private val maxWords: Int = 200,
     private val charGramCap: Int = 20,
+    /** Everyday exaggerations ("want to die of embarrassment") taken out before looking for wellbeing phrases. */
+    private val wellbeingExcept: List<String> = emptyList(),
 ) {
     private val dim = weights.size
 
     fun classify(text: String): Verdict {
         val words = normalizeWords(text, maxWords)
         if (words.isEmpty()) return Verdict.OK
-        phraseMatch(words, wellbeingPhrases)?.let { return Verdict(Level.WELLBEING, 1.0, it) }
-        var s = score(words)
+        val kept = stripPhrases(words, wellbeingExcept)
+        phraseMatch(kept, wellbeingPhrases)?.let { return Verdict(Level.WELLBEING, 1.0, it) }
+        // An exaggeration ("dying of embarrassment") is left out of the score too, so the model's "die" doesn't warn.
+        var s = score(if (kept == words) words else kept.filter { it != "|" })
         var reason = phraseMatch(words, alertPhrases)
         if (reason != null) {
             s = max(s, alertThreshold)
@@ -152,6 +156,19 @@ class ToxicityClassifier(
             return null
         }
 
+        /** The words with each of [phrases] (whole words, the first listed that fits wins) replaced by "|". */
+        fun stripPhrases(words: List<String>, phrases: List<String>): List<String> {
+            if (phrases.isEmpty()) return words
+            val split = phrases.map { it.split(" ") }
+            val out = ArrayList<String>(words.size)
+            var i = 0
+            while (i < words.size) {
+                val p = split.firstOrNull { p -> i + p.size <= words.size && p.indices.all { words[i + it] == p[it] } }
+                if (p != null) { out.add("|"); i += p.size } else { out.add(words[i]); i++ }
+            }
+            return out
+        }
+
         fun fromBytes(bin: ByteArray, json: String): ToxicityClassifier {
             val meta = JSONObject(json)
             val dim = meta.getInt("dim")
@@ -172,6 +189,7 @@ class ToxicityClassifier(
                 warnPhrases = list("warn_phrases"),
                 maxWords = meta.optInt("max_words", 200),
                 charGramCap = meta.optInt("char_gram_word_cap", 20),
+                wellbeingExcept = if (meta.has("wellbeing_except")) list("wellbeing_except") else emptyList(),
             )
         }
 

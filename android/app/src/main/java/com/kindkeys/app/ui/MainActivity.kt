@@ -9,6 +9,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -34,7 +35,10 @@ import com.kindkeys.app.data.Schedule
 import com.kindkeys.app.data.Sync
 import com.kindkeys.app.data.SyncWorker
 import com.kindkeys.app.data.Usage
+import com.kindkeys.app.data.Locator
 import com.kindkeys.app.guard.AdminReceiver
+import com.kindkeys.app.guard.FilterVpn
+import com.kindkeys.app.guard.IncomingWatch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -267,8 +271,10 @@ class MainActivity : IosActivity() {
         p.section("What ReThink does on this phone") {
             row("Warns before hurtful messages are sent", sub = "Messages are checked on this phone, with its normal keyboard.", icon = icon("exclamationmark.triangle"))
             row("Tells your parent about those messages", sub = "Only if one ReThink warned about is sent anyway, or a message suggests you're struggling.", icon = icon("person"))
+            row("Checks searches and websites", sub = "Your parent is told about worrying searches, never everything. Adult websites are blocked.", icon = icon("magnifyingglass"))
             row("Applies your family's screen time rules", sub = "Like downtime and app limits, if your parent sets them.", icon = icon("hourglass"))
             row("Shares location if your parent turns it on", sub = "You'll be asked first, and can always see that it's on.", icon = icon("location"))
+            row("SOS, any time", sub = "One tap tells your parents you need help.", icon = icon("sos"))
             row("Always shows when it's on", sub = "A notification stays while ReThink is on. It never reads passwords.", icon = icon("bell"))
         }
         p.button("Agree and Continue") {
@@ -427,21 +433,22 @@ class MainActivity : IosActivity() {
             }
             if (rules.locationOn) step(this, location && Protections.backgroundLocation(this@MainActivity), "Location",
                 "Your parent turned on location sharing. Choose “Allow all the time” so it works in the background.", "location") {
-                if (!location) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2)
-                else if (Build.VERSION.SDK_INT >= 29) requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 3)
+                locationDisclosure(location)
+            }
+            if (FilterVpn.wanted(rules)) step(this, FilterVpn.allowed(this@MainActivity) && !Protections.privateDnsBypass(this@MainActivity), "Website Filter",
+                "Blocks adult websites and keeps searches family-friendly in every app. Android calls this a VPN.", "globe") { filterDisclosure() }
+            if (rules.incomingOn) step(this, Protections.incoming(this@MainActivity), "Incoming Messages",
+                "Your parent turned on checks of messages you receive, to catch bullying. Android calls this notification access.", "tray") { incomingDisclosure() }
+        }
+        if (FilterVpn.wanted(rules) && Protections.privateDnsBypass(this)) {
+            p.section(footer = "Private DNS is set to another service, so the website filter can't work. In Settings › Network & internet › Private DNS, choose Automatic.") {
+                action("Open Network Settings") { runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } }
             }
         }
         if (!guard && Build.VERSION.SDK_INT >= 33) {
             p.section(footer = "If ReThink is greyed out in the list: open App Info, tap ⋮ in the corner, choose “Allow restricted settings”, then try again.") {
                 action("Open App Info") { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
             }
-        }
-        if (rules.blockAdult) p.section("Recommended", "Settings › Network & internet › Private DNS › Private DNS provider hostname: family.cloudflare-dns.com. This blocks adult websites in every app, not only browsers.") {
-            row("Adult Website Filter", sub = if (privateDnsOn()) "On for every app" else "Blocks adult websites in every app", icon = icon("globe"))
-                .addView(if (privateDnsOn()) glyphView("checkmark", col(R.color.ink), 22, 2.4f) else capsule("Copy", prominent = false, small = true) {
-                    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Private DNS", "family.cloudflare-dns.com"))
-                    runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
-                })
         }
         p.section("Try It", "Type “nobody likes you” to see the warning. Nothing typed here is sent to anyone.") {
             field("Type a message…", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
@@ -452,12 +459,6 @@ class MainActivity : IosActivity() {
             childHome()
         }
         if (y > 0) p.scrollTo(y)
-    }
-
-    private fun privateDnsOn(): Boolean {
-        val mode = Settings.Global.getString(contentResolver, "private_dns_mode")
-        val host = Settings.Global.getString(contentResolver, "private_dns_specifier").orEmpty()
-        return mode == "hostname" && host.contains("family")
     }
 
     private fun step(s: Section, done: Boolean, title: String, body: String, symbol: String, turnOn: () -> Unit) {
@@ -474,10 +475,68 @@ class MainActivity : IosActivity() {
                 "• read text typed in apps on this phone, to check messages for hurtful content (checked on the phone)\n" +
                 "• read the chat name at the top of the screen\n" +
                 "• notice which app or website is open, to apply your family's limits\n" +
+                "• check searches, so your parent is told about worrying ones (only those)\n" +
                 "• show warnings and limit screens over other apps\n\n" +
                 "If a message it warned about is sent anyway, the message, the app and the chat name go to your parent. Passwords are never read.\n\n" +
                 "On the next screen, tap “ReThink protection” and turn it on.",
             listOf(AlertButton("Not Now", AlertButton.CANCEL), AlertButton("Continue") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }),
+        )
+    }
+
+    /** Explained before Android's own VPN prompt. */
+    private fun filterDisclosure() {
+        iosAlert(
+            "Turn On the Website Filter?",
+            "ReThink sets up a VPN on this phone that only handles website names, to:\n\n" +
+                "• block adult websites, and websites your parent chose, in every app\n" +
+                "• keep Google, YouTube and Bing searches family-friendly\n\n" +
+                "Your browsing isn't sent to ReThink or your parent. Website names are looked up with Cloudflare's family service.\n\n" +
+                "On the next screen, tap OK.",
+            listOf(AlertButton("Not Now", AlertButton.CANCEL), AlertButton("Continue") {
+                val ask = VpnService.prepare(this)
+                if (ask == null) { FilterVpn.ensure(this); setup() } else runCatching { startActivityForResult(ask, 5) }
+            }),
+        )
+    }
+
+    /** Explained before Android's notification access screen. */
+    private fun incomingDisclosure() {
+        iosAlert(
+            "Check Incoming Messages?",
+            "Your parent turned on checks of messages you receive. ReThink reads message notifications on this phone and checks each message here, on the phone.\n\n" +
+                "If one is hurtful or worrying, it goes to your parent with who sent it and the app. Other messages and notifications aren't kept or sent.\n\n" +
+                "On the next screen, choose ReThink and allow it.",
+            listOf(AlertButton("Not Now", AlertButton.CANCEL), AlertButton("Continue") {
+                val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(this, IncomingWatch::class.java).flattenToString())
+                runCatching { if (Build.VERSION.SDK_INT >= 30) startActivity(detail) else error("old") }
+                    .onFailure { runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } }
+            }),
+        )
+    }
+
+    @Deprecated("Android's VPN prompt answers here.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 5) {
+            FilterVpn.ensure(this)
+            SyncWorker.now(this)
+            if (screen == "setup") setup()
+        }
+    }
+
+    /** Google Play asks apps to explain background location before asking for it. */
+    private fun locationDisclosure(granted: Boolean) {
+        iosAlert(
+            "Share This Phone's Location?",
+            "Your parent turned on location sharing. ReThink collects this phone's location and sends it to your parent, " +
+                "even when the app is closed or not in use, so they can see where this phone is and know when you arrive at or leave places they add, like home or school.\n\n" +
+                "Locations are deleted after 7 days. You'll always see the “ReThink is on” notification while it runs.\n\n" +
+                "Choose “Allow all the time” so it works in the background.",
+            listOf(AlertButton("Not Now", AlertButton.CANCEL), AlertButton("Continue") {
+                if (!granted) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2)
+                else if (Build.VERSION.SDK_INT >= 29) requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 3)
+            }),
         )
     }
 
@@ -528,6 +587,10 @@ class MainActivity : IosActivity() {
             }
         }
 
+        p.section(footer = "Tells your parents right away, with where this phone is. In danger? Call 112 or 999.") {
+            action("SOS", destructive = true, icon = icon("sos")) { sos() }
+        }
+
         p.section("Your Family's Rules", "Your parent chooses these. Ask them if something doesn't seem right.") {
             row("Daily Limit", value = limit?.let { Rules.duration(it) } ?: "None", icon = icon("clock"))
             if (rules.appLimits.isNotEmpty() || rules.blockedApps.isNotEmpty()) {
@@ -538,6 +601,8 @@ class MainActivity : IosActivity() {
             }
             if (rules.approveNew) row("New Apps", value = "Need a parent's OK", icon = icon("checkmark.seal"))
             row("Websites", value = when { rules.allowListOnly -> "Only chosen sites"; rules.blockAdult -> "Adult sites blocked"; else -> "No filter" }, icon = icon("globe"))
+            if (rules.searchAlerts) row("Searches", sub = "Your parent is told about worrying ones", icon = icon("magnifyingglass"))
+            if (rules.incomingOn) row("Messages You Get", sub = "Checked for bullying; your parent is told about hurtful ones", icon = icon("tray"))
             row("Location", value = if (rules.locationOn) "Shared with your parent" else "Not shared", icon = icon("location"))
             row("Messages", value = if (rules.keyboardAlerts) "Parent told after a warning" else "Warnings only", icon = icon("bubble"))
         }
@@ -582,6 +647,31 @@ class MainActivity : IosActivity() {
                     requests.row(Notifier.requestText(q.apply { remove("note") }), value = state)
                 }
             }.onFailure { if (it is ApiException && it.code == 401) welcome() }
+        }
+    }
+
+    private fun sos() {
+        iosAlert("Send SOS?", "Your parents will be told right away, with where this phone is. If you're in danger, call 112 or 999 too.", listOf(
+            AlertButton("Send SOS", AlertButton.DESTRUCTIVE) { sendSos() },
+            AlertButton("Call 112") { dial() },
+            AlertButton("Cancel", AlertButton.CANCEL),
+        ))
+    }
+
+    private fun dial() = runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"))) }
+
+    private fun sendSos() {
+        val token = prefs.deviceToken ?: return
+        bg({
+            val where = Locator.lastKnown(this)?.let { Locator.json(it) } ?: JSONObject()
+            prefs.api.post("/v1/device/sos", token, where)
+        }) { r ->
+            r.onSuccess { iosAlert("SOS Sent", "Your parents have been told. If you're in danger, call 112 or 999.", listOf(AlertButton("OK"))) }
+                .onFailure {
+                    iosAlert("Couldn't Send SOS", "This phone couldn't reach ReThink. Call 112 or 999, or call your parent.", listOf(
+                        AlertButton("Call 112") { dial() }, AlertButton("OK", AlertButton.CANCEL),
+                    ))
+                }
         }
     }
 

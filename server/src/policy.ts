@@ -8,6 +8,7 @@ export type Policy = {
     alerts: boolean;        // tell the parent when a hurtful message is sent anyway
     shareText: boolean;     // include the message itself (off: only that one was sent, and where)
     wellbeing: boolean;     // tell the parent when a message suggests the child is struggling
+    incoming: boolean;      // Android: also check messages the child receives (from notifications)
   };
   screenTime: {
     enabled: boolean;
@@ -20,6 +21,7 @@ export type Policy = {
     blocked: string[];
     alwaysAllowed: string[];        // still work during downtime and after the daily limit
     approveNew: boolean;            // newly installed apps wait for a parent's OK
+    categoryLimits: Record<string, number>; // category (CATEGORIES) -> minutes a day for all its apps together
   };
   web: {
     safeSearch: boolean;
@@ -27,22 +29,32 @@ export type Policy = {
     allowListOnly: boolean;         // only sites in "allowed"
     allowed: string[];
     blocked: string[];
+    searchAlerts: boolean;          // Android: tell the parent about worrying searches
   };
-  location: { enabled: boolean };
+  location: {
+    enabled: boolean;
+    places: Place[];                // the parent is told when the child arrives or leaves
+    placeAlerts: boolean;
+  };
 };
+
+export type Place = { id: string; name: string; lat: number; lon: number; radius: number }; // radius in metres
+
+/** App categories a limit can be set for, as Android names them. */
+export const CATEGORIES = ["game", "social", "video", "audio", "image", "news"];
 
 export function defaultPolicy(): Policy {
   return {
-    keyboard: { alerts: true, shareText: true, wellbeing: true },
+    keyboard: { alerts: true, shareText: true, wellbeing: true, incoming: false },
     screenTime: {
       enabled: false,
       dailyMinutes: [null, null, null, null, null, null, null],
       downtime: { enabled: false, start: "21:00", end: "07:00", days: [0, 1, 2, 3, 4, 5, 6] },
       schoolTime: { enabled: false, start: "08:30", end: "15:00", days: [1, 2, 3, 4, 5] },
     },
-    apps: { limits: {}, blocked: [], alwaysAllowed: [], approveNew: false },
-    web: { safeSearch: true, blockAdult: true, allowListOnly: false, allowed: [], blocked: [] },
-    location: { enabled: false },
+    apps: { limits: {}, blocked: [], alwaysAllowed: [], approveNew: false, categoryLimits: {} },
+    web: { safeSearch: true, blockAdult: true, allowListOnly: false, allowed: [], blocked: [], searchAlerts: true },
+    location: { enabled: false, places: [], placeAlerts: true },
   };
 }
 
@@ -79,6 +91,21 @@ function schedule(v: unknown, d: Schedule): Schedule {
   };
 }
 
+function places(v: unknown, d: Place[]): Place[] {
+  if (!Array.isArray(v)) return d;
+  const out: Place[] = [];
+  for (const x of v.slice(0, 20)) {
+    if (!isObj(x)) continue;
+    const name = typeof x.name === "string" ? x.name.trim().slice(0, 40) : "";
+    const lat = x.lat, lon = x.lon;
+    if (!name || typeof lat !== "number" || typeof lon !== "number" || !isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
+    const id = typeof x.id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(x.id) ? x.id : `place${out.length + 1}`;
+    const r = typeof x.radius === "number" && isFinite(x.radius) ? Math.round(x.radius) : 150;
+    out.push({ id, name, lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6, radius: Math.max(50, Math.min(2000, r)) });
+  }
+  return out;
+}
+
 /** The rules from a parent's change, checked, on top of the current rules (unknown fields are dropped). */
 export function mergePolicy(input: unknown, base: Policy): Policy {
   const i = isObj(input) ? input : {};
@@ -100,11 +127,21 @@ export function mergePolicy(input: unknown, base: Policy): Policy {
     }
   }
 
+  let categoryLimits = base.apps.categoryLimits;
+  if (isObj(a.categoryLimits)) {
+    categoryLimits = {};
+    for (const [cat, m] of Object.entries(a.categoryLimits)) {
+      const mm = minutes(m);
+      if (CATEGORIES.includes(cat) && mm !== null) categoryLimits[cat] = mm;
+    }
+  }
+
   return {
     keyboard: {
       alerts: bool(k.alerts, base.keyboard.alerts),
       shareText: bool(k.shareText, base.keyboard.shareText),
       wellbeing: bool(k.wellbeing, base.keyboard.wellbeing),
+      incoming: bool(k.incoming, base.keyboard.incoming),
     },
     screenTime: {
       enabled: bool(st.enabled, base.screenTime.enabled),
@@ -117,6 +154,7 @@ export function mergePolicy(input: unknown, base: Policy): Policy {
       blocked: list(a.blocked, base.apps.blocked, PACKAGE),
       alwaysAllowed: list(a.alwaysAllowed, base.apps.alwaysAllowed, PACKAGE),
       approveNew: bool(a.approveNew, base.apps.approveNew),
+      categoryLimits,
     },
     web: {
       safeSearch: bool(w.safeSearch, base.web.safeSearch),
@@ -124,8 +162,13 @@ export function mergePolicy(input: unknown, base: Policy): Policy {
       allowListOnly: bool(w.allowListOnly, base.web.allowListOnly),
       allowed: list(w.allowed, base.web.allowed, HOST, true),
       blocked: list(w.blocked, base.web.blocked, HOST, true),
+      searchAlerts: bool(w.searchAlerts, base.web.searchAlerts),
     },
-    location: { enabled: bool(l.enabled, base.location.enabled) },
+    location: {
+      enabled: bool(l.enabled, base.location.enabled),
+      places: places(l.places, base.location.places),
+      placeAlerts: bool(l.placeAlerts, base.location.placeAlerts),
+    },
   };
 }
 

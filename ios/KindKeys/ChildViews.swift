@@ -22,6 +22,8 @@ struct ChildIntroView: View {
                                text: "Messages you send even though ReThink warned you, and messages that suggest you're struggling, so they can help. Nothing else you type leaves this iPhone.")
                     FeatureRow(symbol: "location", title: "Location, if your parent turns it on",
                                text: "iOS will ask you first, and you'll see it in Settings.")
+                    FeatureRow(symbol: "sos", title: "SOS, any time",
+                               text: "One tap in ReThink tells your parents you need help.")
                 }
             }
             .padding(.horizontal, 24)
@@ -375,6 +377,10 @@ struct ChildHomeView: View {
     @State private var confirmUnlink = false
     @State private var asking: AskKind?
     @State private var practice = ""
+    @State private var confirmSOS = false
+    @State private var sosSent = false
+    @State private var sosError: String?
+    @Environment(\.openURL) private var openURL
     enum AskKind: String, Identifiable { case time, site; var id: String { rawValue } }
 
     var body: some View {
@@ -391,6 +397,14 @@ struct ChildHomeView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                }
+                Section {
+                    Button(role: .destructive) { confirmSOS = true } label: {
+                        Label { Text("SOS").font(.headline) } icon: { Image(systemName: "sos.circle.fill") }
+                    }
+                    .accessibilityIdentifier("child.sos")
+                } footer: {
+                    Text("Tells your parents right away, with where this iPhone is. In danger? Call 112 or 999, or use Emergency SOS: hold the side button and a volume button.")
                 }
                 Section("ReThink Keyboard") {
                     statusRow("Keyboard turned on", ok: keyboard.on)
@@ -430,12 +444,46 @@ struct ChildHomeView: View {
             .navigationTitle("ReThink")
             .refreshable { await ChildSync.shared.run(force: true) }
             .sheet(item: $asking) { kind in AskView(kind: kind) }
+            .confirmationDialog("Send SOS?", isPresented: $confirmSOS, titleVisibility: .visible) {
+                Button("Send SOS", role: .destructive) { Task { await sendSOS() } }
+                Button("Call 112") { if let url = URL(string: "tel://112") { openURL(url) } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your parents will be told right away, with where this iPhone is. If you're in danger, call 112 or 999 too.")
+            }
+            .alert("SOS Sent", isPresented: $sosSent) {
+                Button("OK") {}
+            } message: {
+                Text("Your parents have been told. If you're in danger, call 112 or 999.")
+            }
+            .alert("Couldn't Send SOS", isPresented: Binding(get: { sosError != nil }, set: { if !$0 { sosError = nil } })) {
+                Button("OK") {}
+            } message: {
+                Text((sosError ?? "") + " Call your parent, or 112 or 999 if you're in danger.")
+            }
             .confirmationDialog("Unlink this iPhone?", isPresented: $confirmUnlink, titleVisibility: .visible) {
                 Button("Unlink", role: .destructive) { Task { await model.unlinkChild() } }
             } message: {
                 Text("ReThink will stop telling your parent about flagged messages, and they'll be told it was unlinked.")
             }
             .id(model.activations)
+        }
+    }
+
+    @MainActor private func sendSOS() async {
+        let store = SharedStore.shared
+        guard let token = store.deviceToken else { return }
+        var body: [String: Any] = [:]
+        if let l = ChildSync.shared.lastKnown, l.horizontalAccuracy >= 0 {
+            body = ["lat": l.coordinate.latitude, "lon": l.coordinate.longitude, "accuracy": l.horizontalAccuracy]
+        }
+        do {
+            try await store.api.call("POST", "/v1/device/sos", token: token, json: body)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            sosSent = true
+            ChildSync.shared.locateNow()
+        } catch {
+            sosError = error.localizedDescription
         }
     }
 

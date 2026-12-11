@@ -20,6 +20,7 @@ import com.kindkeys.app.data.Block
 import com.kindkeys.app.data.BlockKind
 import com.kindkeys.app.data.Notifier
 import com.kindkeys.app.data.Prefs
+import com.kindkeys.app.data.Rules
 import com.kindkeys.app.data.Protections
 import com.kindkeys.app.data.SyncWorker
 import com.kindkeys.app.data.Usage
@@ -69,6 +70,13 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     private var usageAt = 0L
     private var lastUrlCheck = 0L
     private var wasLocked = false
+    private var categories: Map<String, String?> = emptyMap()
+    private var categoriesAt = 0L
+
+    // Searches: a worrying one is reported once the child stops typing it (or opens its results page).
+    private var pendingSearch: Triple<String, String, Verdict>? = null
+    private val searchReported = LinkedHashSet<String>()
+    private val searchDone = Runnable { pendingSearch?.let { (t, pkg, v) -> reportSearch(t, pkg, v) }; pendingSearch = null }
 
     override fun onServiceConnected() {
         instance = this
@@ -81,6 +89,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         essentials = essentialApps()
         wasLocked = prefs.locked
         if (prefs.isLinkedChild) Notifier.showProtectionOn(this)
+        FilterVpn.ensure(this)
         SyncWorker.now(this)
         handler.post(tick)
     }
@@ -141,6 +150,16 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         return Usage.today(this).also { usage = it; usageAt = now }
     }
 
+    /** The category an app says it's in (games, social...), for category limits. Read again every 10 minutes. */
+    private fun categoryOf(pkg: String): String? {
+        val now = SystemClock.elapsedRealtime()
+        if (now - categoriesAt > 600_000 || (pkg !in categories && now - categoriesAt > 30_000)) {
+            categories = Usage.apps(this).associate { it.pkg to it.category }
+            categoriesAt = now
+        }
+        return categories[pkg]
+    }
+
     /** Covers [pkg] if the rules don't allow it now, or uncovers it if they do. */
     private fun check(pkg: String) {
         if (!prefs.isLinkedChild || pkg == packageName || pkg in essentials) {
@@ -158,7 +177,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             waiting += pkg
             SyncWorker.now(this)
         }
-        val block = rules.appBlock(pkg, name, day, time.hour * 60 + time.minute, todayUsage().minutes, prefs.bonusMinutes(today.toString()), prefs.locked, waiting)
+        val block = rules.appBlock(pkg, name, day, time.hour * 60 + time.minute, todayUsage().minutes, prefs.bonusMinutes(today.toString()), prefs.locked, waiting, ::categoryOf)
         if (block != null) {
             blocker.show(block, pkg, name, onDone = { performGlobalAction(GLOBAL_ACTION_HOME) })
         } else if (blocker.showing && blocker.target == pkg) {
@@ -181,6 +200,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         if (address.isEmpty() || address.contains(' ')) return
         val host = address.removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore(':').lowercase()
         val rules = prefs.rules
+        rules.searchQuery(address)?.let { q -> worrying(q)?.let { v -> reportSearch(q, pkg, v) } }
         val block = rules.siteBlock(host)
         val safe = if (block == null) rules.safeSearchUrl(address) else null
         when {
@@ -232,8 +252,17 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             return
         }
         if (!node.isEditable) return
-        if (pkg in BROWSERS && node.viewIdResourceName == BROWSERS[pkg]) return // typing a web address
         val text = if (node.isShowingHintText) "" else node.text?.toString() ?: e.text.joinToString("")
+        // A web address, or a search: not a message. Searches are checked on their own (see searchTyped).
+        if (pkg in BROWSERS && node.viewIdResourceName == BROWSERS[pkg]) {
+            if (text.trim().contains(' ') || !text.contains('.')) searchTyped(text, pkg)
+            return
+        }
+        if (isSearchBox(node)) {
+            if (fieldKey != null && fieldPkg == pkg) { resetField(null, null); overlay.hide() }
+            searchTyped(text, pkg)
+            return
+        }
         val key = pkg + "|" + (node.viewIdResourceName ?: "") + "|" + e.windowId
         if (key != fieldKey) resetField(key, pkg)
         fieldNode = node
@@ -254,6 +283,54 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             if (lastVerdict.level.ordinal > dismissedLevel) dismissedLevel = -1
         }
         refreshOverlay()
+    }
+
+    // ---- searches ----------------------------------------------------------------------------------
+
+    /** A search box: YouTube's, TikTok's, Google's... found by its name or its "Search" hint. */
+    private fun isSearchBox(node: AccessibilityNodeInfo): Boolean {
+        val id = node.viewIdResourceName?.substringAfter(":id/")?.lowercase().orEmpty()
+        val hint = node.hintText?.toString()?.lowercase().orEmpty()
+        return "search" in id || "query" in id || hint.startsWith("search")
+    }
+
+    private fun searchTyped(text: String, pkg: String) {
+        handler.removeCallbacks(searchDone)
+        val t = text.trim()
+        val v = if (t.length >= 3) worrying(t) else null
+        pendingSearch = v?.let { Triple(t, pkg, it) }
+        if (v != null) handler.postDelayed(searchDone, 2500)
+    }
+
+    /** Is a search worrying: hurtful, a sign of struggling, or for adult content? */
+    private fun worrying(q: String): Verdict? {
+        val v = classifier.classify(q)
+        if (v.notifyParent) return v
+        val hay = " " + q.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.joinToString(" ") + " "
+        SEARCH_STRUGGLING.firstOrNull { " $it " in hay }?.let { return Verdict(Level.WELLBEING, 1.0, it) }
+        (SEARCH_ADULT + Rules.ADULT).firstOrNull { " $it " in hay }?.let { return Verdict(Level.ALERT, 1.0, it) }
+        return null
+    }
+
+    private fun reportSearch(q: String, pkg: String, v: Verdict) {
+        if (!prefs.isLinkedChild) return
+        val rules = prefs.rules
+        if (!rules.searchAlerts || (v.level == Level.WELLBEING && !rules.wellbeingAlerts)) return
+        if (!searchReported.add(q.lowercase())) return
+        while (searchReported.size > 100) searchReported.remove(searchReported.first())
+        AlertQueue.add(
+            this,
+            JSONObject()
+                .put("clientId", UUID.randomUUID().toString())
+                .put("kind", "search")
+                .put("level", v.apiLevel)
+                .put("score", v.score)
+                .put("reason", v.reason)
+                .put("message", q.take(300))
+                .put("appPackage", pkg)
+                .put("appName", Usage.label(this, pkg))
+                .put("occurredAt", System.currentTimeMillis()),
+        )
     }
 
     private fun onClicked(e: AccessibilityEvent, pkg: String) {
@@ -389,6 +466,19 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
 
     companion object {
         private val SEND = Regex("(?i)(^|[^a-z])send([^a-z]|$)|send_?button|btn_?send|send_?message|send_?btn")
+
+        /** Searches that suggest a child is struggling (whole words), on top of what the message check finds. */
+        val SEARCH_STRUGGLING = listOf(
+            "suicide", "suicidal", "self harm", "selfharm", "how to die", "painless death", "painless way to die", "end my life",
+            "kill myself", "cutting myself", "how to cut myself", "overdose", "how many pills", "pro ana", "thinspo", "how to starve",
+            "how to purge", "i hate myself", "nobody loves me",
+        )
+
+        /** Searches for adult content (whole words); Rules.ADULT's website words count too. */
+        val SEARCH_ADULT = listOf(
+            "nudes", "nude", "naked", "sex video", "sex videos", "porno", "boobs", "tits", "pussy", "dick pic", "dick pics",
+            "send nudes", "nsfw", "hentai", "only fans", "xxx",
+        )
 
         /** Browsers, and the id of their address bar. */
         val BROWSERS = mapOf(

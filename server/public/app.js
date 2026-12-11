@@ -107,6 +107,13 @@ const ICONS = {
   "circle": '<circle cx="12" cy="12" r="10" />',
   "badge-check": '<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76" /><path d="m16 9-5.5 5.5L8 12" />',
   "volume-2": '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /><path d="M16 9a5 5 0 0 1 0 6" /><path d="M19.364 18.364a9 9 0 0 0 0-12.728" />',
+  "search": '<path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" />',
+  "inbox": '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /> <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" />',
+  "siren": '<path d="M7 18v-6a5 5 0 1 1 10 0v6" /> <path d="M5 21a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2z" /> <path d="M21 12h1" /> <path d="M18.5 4.5 18 5" /> <path d="M2 12h1" /> <path d="M12 2v1" /> <path d="m4.929 4.929.707.707" /> <path d="M12 12v6" />',
+  "shapes": '<path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z" /> <rect x="3" y="14" width="7" height="7" rx="1" /> <circle cx="17.5" cy="17.5" r="3.5" />',
+  "download": '<path d="M12 15V3" /> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <path d="m7 10 5 5 5-5" />',
+  "file-text": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" />',
+  "house": '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />',
 };
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -134,8 +141,23 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const PROTECTION_OFF = {
   keyboard: "ReThink Keyboard off", keyboardInUse: "ReThink Keyboard not used for a day", fullAccess: "Full Access off",
   guard: "ReThink Protection off", usageAccess: "Screen Time Access off", deviceAdmin: "Uninstall Protection off",
-  location: "Location off", notifications: "Notifications off",
+  location: "Location off", notifications: "Notifications off", webFilter: "Website Filter off",
+  incoming: "Incoming Message Check off",
 };
+/** App categories a daily limit can be set for (Android's names), in the order they're shown. */
+const CATEGORIES = [["game", "Games"], ["social", "Social"], ["video", "Video & TV"], ["audio", "Music & Audio"], ["image", "Photos"], ["news", "News"]];
+/** Where an alert came from, in words, and its icon. */
+function alertKind(a) {
+  const app = a.appName ? ` in ${a.appName}` : "";
+  if (a.level === "sos") return ["siren", "SOS: needs help now"];
+  if (a.kind === "place") return ["map-pin", "Places"];
+  if (a.kind === "search") return ["search", `Searched${app}` + (a.level === "wellbeing" ? " · may be struggling" : "")];
+  if (a.kind === "incoming") return ["inbox", `Received${a.recipient ? ` from ${a.recipient}` : ""}${app}` + (a.level === "wellbeing" ? " · may be struggling" : "")];
+  if (a.level === "wellbeing") return ["heart", "May be struggling"];
+  if (a.level === "info") return ["shield", "Notice"];
+  return ["triangle-alert", "Sent after a warning"];
+}
+const mapLink = (lat, lon, label) => h("a", { href: `https://maps.apple.com/?ll=${lat},${lon}&q=${encodeURIComponent(label)}`, target: "_blank", rel: "noopener noreferrer" }, "Map");
 
 /** A person's picture: the default contact picture, a white silhouette on grey, the same for everyone. */
 function avatar(name, size = 40) {
@@ -651,6 +673,7 @@ function familyPage() {
   return h("div", { class: "top" },
     h("h1", { class: "large" }, f?.family?.name || "Family"),
     state.loadError && !f ? h("div", { class: "error" }, state.loadError) : null,
+    sosSection(),
     state.requests.length ? section("Requests", requestRows(state.requests)) : null,
     kids.length ? section(null, kids.map((c) => linkRow(() => open(() => childPage(c.id)),
       avatar(c.name, 48),
@@ -659,6 +682,17 @@ function familyPage() {
         h("div", { style: "font-weight:600" }, "Add Your First Child"),
         h("div", { class: "notice" }, "Then link their phone, choose their limits and get alerts."))]) : null,
     section(null, [buttonRow("Add Child", addChildDialog, false, "plus")]));
+}
+
+/** An SOS from the last day, at the top of the Family tab until it's deleted from Alerts. */
+function sosSection() {
+  const list = state.alerts.filter((a) => a.level === "sos" && Date.now() - a.receivedAt < 86400_000);
+  if (!list.length) return null;
+  return section("SOS", list.map((a) => row(icon("siren"),
+    h("div", { class: "grow" }, h("div", { class: "sos-title" }, a.message),
+      h("div", { class: "sub" }, `${ago(a.receivedAt)}${a.lat != null ? "" : " · location unknown"}`)),
+    a.lat != null ? mapLink(a.lat, a.lon, a.childName || "SOS") : null)),
+  "If they may be in danger, call the emergency services (112 or 999).");
 }
 
 function childSummary(c) {
@@ -854,6 +888,9 @@ async function childPage(id) {
         linkRow(async () => { apps = apps || (await api("GET", `/v1/children/${id}/apps`)).apps; open(() => appsPage(c, p, apps, save)); },
           icon("layout-grid"), h("div", { class: "grow" }, "App Limits & Blocking"),
           h("div", { class: "value" }, [count(Object.keys(p.apps.limits).length, "limit"), count(p.apps.blocked.length, "blocked", "blocked")].join(" · "))),
+        linkRow(async () => { apps = apps || (await api("GET", `/v1/children/${id}/apps`)).apps; open(() => categoryPage(c, p, apps, save)); },
+          icon("shapes"), h("div", { class: "grow" }, "Category Limits"),
+          h("div", { class: "value" }, Object.keys(p.apps.categoryLimits).length ? count(Object.keys(p.apps.categoryLimits).length, "limit") : "None")),
       ], hasIPhone ? "Enforced on Android phones. On iPhone, Apple only lets its own Screen Time limit apps." : null),
       section("Websites", [
         row(icon("shield"), h("div", { class: "grow" }, "Block Adult Websites"), toggle(p.web.blockAdult, set((v) => { p.web.blockAdult = v; }))),
@@ -861,12 +898,14 @@ async function childPage(id) {
         row(icon("check"), h("div", { class: "grow" }, "Only Allowed Websites"), toggle(p.web.allowListOnly, set((v) => { p.web.allowListOnly = v; draw(); }))),
         hostRow(p.web.allowListOnly ? "Allowed" : "Always Allow", p.web.allowed, save, draw),
         p.web.allowListOnly ? null : hostRow("Never Allow", p.web.blocked, save, draw),
-      ].filter(Boolean)),
+        row(icon("search"), h("div", { class: "grow" }, "Worrying Searches"), toggle(p.web.searchAlerts, set((v) => { p.web.searchAlerts = v; }))),
+      ].filter(Boolean), "On Android, adult websites are blocked in every app. You're told about searches for things like self-harm or adult content (only those, never everything searched), on Android and when typed with ReThink Keyboard on iPhone."),
       section("ReThink Keyboard", [
         row(icon("triangle-alert"), h("div", { class: "grow" }, "Hurtful Message Alerts"), toggle(p.keyboard.alerts, set((v) => { p.keyboard.alerts = v; }))),
         row(icon("message-square"), h("div", { class: "grow" }, "Include the Message"), toggle(p.keyboard.shareText, set((v) => { p.keyboard.shareText = v; }))),
         row(icon("heart"), h("div", { class: "grow" }, "Wellbeing Alerts"), toggle(p.keyboard.wellbeing, set((v) => { p.keyboard.wellbeing = v; }))),
-      ], "You're told when a message ReThink warned about is sent anyway, or a message suggests your child is struggling."),
+        row(icon("inbox"), h("div", { class: "grow" }, h("div", {}, "Incoming Messages"), h("div", { class: "sub" }, "Android")), toggle(p.keyboard.incoming, set((v) => { p.keyboard.incoming = v; }))),
+      ], `You're told when a message ReThink warned about is sent anyway, or a message suggests your child is struggling. With Incoming Messages on, ${c.name}'s Android phone also checks messages they receive, and tells you only about hurtful or worrying ones.`),
       section("Location", [
         row(icon("navigation"), h("div", { class: "grow" }, "Share Location"), toggle(p.location.enabled, set((v) => { p.location.enabled = v; draw(); }))),
         p.location.enabled ? (d.location
@@ -874,7 +913,15 @@ async function childPage(id) {
             h("div", { class: "sub" }, `${d.location.lat.toFixed(5)}, ${d.location.lon.toFixed(5)} (within ${Math.round(d.location.accuracy || 0)} m)`)),
           h("a", { href: `https://maps.apple.com/?ll=${d.location.lat},${d.location.lon}&q=${encodeURIComponent(c.name)}`, target: "_blank", rel: "noopener noreferrer" }, "Map"))
           : row(h("div", { class: "notice" }, `No location yet. ${c.name}'s phone will ask them to allow it.`))) : null,
-      ].filter(Boolean), `${c.name} is asked before their phone shares its location, and can see that it's on.`),
+        ...(p.location.enabled ? [
+          row(icon("map-pin"), h("div", { class: "grow" }, "Arrive & Leave Alerts"), toggle(p.location.placeAlerts, set((v) => { p.location.placeAlerts = v; }))),
+          ...p.location.places.map((pl) => row(icon(/home/i.test(pl.name) ? "house" : "map-pin"),
+            h("div", { class: "grow" }, h("div", {}, pl.name), h("div", { class: "sub" }, `Within ${pl.radius < 1000 ? pl.radius + " m" : pl.radius / 1000 + " km"}`)),
+            mapLink(pl.lat, pl.lon, pl.name),
+            h("button", { class: "btn small secondary", onclick: () => { p.location.places = p.location.places.filter((x) => x !== pl); save(); draw(); } }, "Remove"))),
+          p.location.places.length < 20 ? buttonRow("Add Place", () => placeDialog(c, d.location, (pl) => { p.location.places.push(pl); save(); draw(); }), false, "plus") : null,
+        ] : []),
+      ].filter(Boolean), `${c.name} is asked before their phone shares its location, and can see that it's on. Add places like Home or School to be told when they arrive or leave.`),
       section(null, [linkRow(() => open(() => alertsPage(id)), icon("bell"), h("div", { class: "grow" }, "Alerts"),
         h("div", { class: "value" }, String(state.alerts.filter((a) => a.childId === id && a.level !== "info").length)))]),
       hasIPhone ? section("Limits on iPhone", [row(h("div", { class: "notice" },
@@ -948,6 +995,56 @@ function appsPage(child, p, apps, save) {
   draw();
 }
 
+function categoryPage(child, p, apps, save) {
+  const back = () => open(() => childPage(child.id));
+  const lim = p.apps.categoryLimits;
+  const draw = () => show(nav("", back), h("h1", { class: "large" }, "Category Limits"),
+    section(null, CATEGORIES.map(([cat, name]) => {
+      const inIt = apps.filter((a) => a.category === cat).map((a) => a.name);
+      return row(h("div", { class: "grow" }, h("div", {}, name),
+        h("div", { class: "sub" }, inIt.length ? inIt.slice(0, 3).join(", ") + (inIt.length > 3 ? ` and ${inIt.length - 3} more` : "") : "No apps yet")),
+      ruler(steps(15, 600, 15, lim[cat]), lim[cat] ?? null, (m) => { if (m == null) delete lim[cat]; else lim[cat] = m; save(); },
+        { say: minutes, mark: (m) => (m % 60 ? null : short(m)), none: "No limit", start: 60, gap: 12 }));
+    }), `How long all the apps in a category can be used together each day, on Android phones. Apps say which category they're in; always-allowed apps don't count.`));
+  draw();
+}
+
+/** Adding a place: its name, how big it is, and where it is (where the child or the parent is now). */
+function placeDialog(child, last, add) {
+  const err = errorBox();
+  const name = h("input", { type: "text", placeholder: "Name, like Home or School", maxlength: 40 });
+  let radius = 150, where = last ? "child" : "me";
+  const dlg = h("dialog", { oncancel: (e) => { e.preventDefault(); dismiss(dlg); } }, h("form", {
+    class: "inner",
+    onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        if (!name.value.trim()) throw new Error("Give the place a name.");
+        let lat, lon;
+        if (where === "child") ({ lat, lon } = last);
+        else {
+          const pos = await new Promise((ok, no) => navigator.geolocation
+            ? navigator.geolocation.getCurrentPosition(ok, () => no(new Error("This browser couldn't find where you are. Allow location for this site, or use where " + child.name + " is.")), { enableHighAccuracy: true, timeout: 15000 })
+            : no(new Error("This browser can't find where you are.")));
+          ({ latitude: lat, longitude: lon } = pos.coords);
+        }
+        add({ id: "p" + Math.random().toString(36).slice(2, 10), name: name.value.trim(), lat, lon, radius });
+        dismiss(dlg);
+      } catch (e2) { showError(err, e2); }
+    },
+  }, h("h1", { class: "large", style: "font-size:28px" }, "Add Place"),
+  h("p", { class: "notice" }, `You'll be told when ${child.name} arrives or leaves.`),
+  section(null, [row(name),
+    row(h("div", { class: "grow" }, "Where"), picker([...(last ? [["child", `Where ${child.name} is now`]] : []), ["me", "Where I am now"]], where, (v) => { where = v; })),
+    row(h("div", { class: "grow" }, "Size"), picker([[100, "100 m"], [150, "150 m"], [250, "250 m"], [500, "500 m"], [1000, "1 km"]], radius, (v) => { radius = v; }))]),
+  err,
+  h("div", { class: "buttons" }, h("button", { class: "btn secondary", type: "button", onclick: () => dismiss(dlg) }, "Cancel"),
+    h("button", { class: "btn", type: "submit" }, "Add"))));
+  document.body.append(dlg);
+  dlg.showModal();
+  name.focus();
+}
+
 function alertsPage(childId) {
   const when = (a) => a.occurredAt || a.receivedAt;
   const list = state.alerts.filter((a) => !childId || a.childId === childId).sort((a, b) => when(b) - when(a));
@@ -961,11 +1058,11 @@ function alertsPage(childId) {
   }
   const page = h("div", { class: childId ? "" : "top" }, childId ? nav("", () => open(() => childPage(childId))) : null, h("h1", { class: "large" }, "Alerts"),
     list.length ? groups.map((g) => section(g.label, g.items.map((a) => row(
-      icon(a.level === "wellbeing" ? "heart" : a.level === "info" ? "shield" : "triangle-alert"),
+      icon(alertKind(a)[0]),
       h("div", { class: "grow" },
-        h("div", { style: "display:flex;gap:8px" }, h("strong", { class: "grow" }, a.childName || "ReThink"), h("span", { class: "notice" }, new Date(a.occurredAt || a.receivedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))),
+        h("div", { style: "display:flex;gap:8px" }, h("strong", { class: "grow" + (a.level === "sos" ? " sos-title" : "") }, a.childName || "ReThink"), h("span", { class: "notice" }, new Date(a.occurredAt || a.receivedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))),
         h("div", {}, a.message),
-        h("div", { class: "sub" }, [a.level === "wellbeing" ? "May be struggling" : a.level === "info" ? "Notice" : "Sent after a warning", a.deviceName].filter(Boolean).join(" · "))),
+        h("div", { class: "sub" }, [alertKind(a)[1], a.deviceName].filter(Boolean).join(" · "), a.lat != null ? [" · ", mapLink(a.lat, a.lon, a.childName || "")] : null)),
       h("button", { class: "btn small secondary", onclick: attempt("Couldn't Delete the Alert", async () => { await api("DELETE", `/v1/alerts/${a.id}`); state.alerts = state.alerts.filter((x) => x.id !== a.id); childId ? alertsPage(childId) : render(); }) }, "Delete")))))
       : section(null, [row(h("div", { class: "notice" }, "No alerts. You'll see a message here if a hurtful one is sent, or one suggests your child is struggling."))]));
   if (childId) { show(page); return; }
@@ -993,6 +1090,14 @@ function settingsPage() {
     section("Appearance", [row(icon("moon"), h("div", { class: "grow" }, "Theme"),
       picker([["light", "Light"], ["dark", "Dark"], ["system", "Automatic"]], window.theme.get(), (t) => window.theme.set(t)))],
     "Automatic follows this device's light or dark setting."),
+    section("Privacy", [
+      linkRow(() => { location.href = "/privacy.html"; }, icon("file-text"), h("div", { class: "grow" }, "Privacy Policy")),
+      buttonRow("Download My Family's Data", attempt("Couldn't Download Your Data", async () => {
+        const data = await api("GET", "/v1/me/export");
+        const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })), download: `rethink-data-${new Date().toISOString().slice(0, 10)}.json` });
+        document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      }), false, "download"),
+    ], "Everything ReThink keeps about your family, as a file. Alerts are deleted after 30 days, locations after 7 and screen time after 35."),
     section(null, [buttonRow("Sign Out", signOut), buttonRow("Delete Account", deleteDialog, true)]), err);
 }
 

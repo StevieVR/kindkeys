@@ -1,4 +1,6 @@
+import MapKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Daily limits, downtime and school time
 
@@ -192,6 +194,143 @@ struct AppRuleView: View {
     }
 }
 
+/// One daily limit for all the apps in a category together, like games (Android).
+struct CategoryLimitsEditor: View {
+    let childId: String
+    @Binding var policy: Policy
+    @EnvironmentObject private var model: AppModel
+    @State private var apps: [ChildApp] = []
+
+    struct Category: Identifiable { let id: String; let title: String }
+    static let categories = [
+        Category(id: "game", title: "Games"), Category(id: "social", title: "Social"), Category(id: "video", title: "Video & TV"),
+        Category(id: "audio", title: "Music & Audio"), Category(id: "image", title: "Photos"), Category(id: "news", title: "News"),
+    ]
+    private static let choices = [15, 30, 45] + Array(stride(from: 60, through: 600, by: 30))
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Self.categories) { c in
+                    Picker(selection: limit(c.id)) {
+                        Text("No Limit").tag(-1)
+                        ForEach(Self.choices, id: \.self) { Text(minutesText($0)).tag($0) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.title)
+                            Text(appsIn(c.id)).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } footer: {
+                Text("How long all the apps in a category can be used together each day, on Android phones. Apps say which category they're in; always-allowed apps don't count.")
+            }
+        }
+        .navigationTitle("Category Limits")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard let token = model.token else { return }
+            struct Reply: Codable { let apps: [ChildApp] }
+            if let r: Reply = try? await model.api.get("/v1/children/\(childId)/apps", token: token) { apps = r.apps }
+        }
+    }
+
+    private func limit(_ cat: String) -> Binding<Int> {
+        Binding(
+            get: { policy.apps.categoryLimits?[cat] ?? -1 },
+            set: { m in
+                var all = policy.apps.categoryLimits ?? [:]
+                all[cat] = m < 0 ? nil : m
+                policy.apps.categoryLimits = all
+            })
+    }
+
+    private func appsIn(_ cat: String) -> String {
+        let names = apps.filter { $0.category == cat }.map(\.name)
+        if names.isEmpty { return "No apps yet" }
+        return names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
+    }
+}
+
+// MARK: - Places
+
+/// Adds a place, like Home or School: the parent moves the map until the pin is on it.
+struct AddPlaceView: View {
+    let childName: String
+    let add: (Policy.SavedPlace) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var radius = 150.0
+    @State private var center: CLLocationCoordinate2D?
+    @State private var camera: MapCameraPosition
+    private let startsAtChild: Bool
+
+    init(childName: String, start: CLLocationCoordinate2D?, add: @escaping (Policy.SavedPlace) -> Void) {
+        self.childName = childName
+        self.add = add
+        startsAtChild = start != nil
+        _center = State(initialValue: start)
+        let position: MapCameraPosition = start.map { MapCameraPosition.region(MKCoordinateRegion(center: $0, latitudinalMeters: 1000, longitudinalMeters: 1000)) } ?? .automatic
+        _camera = State(initialValue: position)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name, like Home or School", text: $name)
+                        .textInputAutocapitalization(.words)
+                }
+                Section {
+                    Map(position: $camera) {
+                        if let center {
+                            MapCircle(center: center, radius: radius)
+                                .foregroundStyle(Color.accent.opacity(0.15))
+                                .stroke(Color.accent, lineWidth: 2)
+                        }
+                    }
+                    .overlay {
+                        Image(systemName: "mappin").font(.title).foregroundStyle(.red)
+                            .offset(y: -14).allowsHitTesting(false)
+                    }
+                    .onMapCameraChange(frequency: .continuous) { context in center = context.region.center }
+                    .frame(height: 280)
+                    .listRowInsets(EdgeInsets())
+                    Picker("Size", selection: $radius) {
+                        ForEach([100.0, 150, 250, 500, 1000], id: \.self) { r in
+                            Text(r >= 1000 ? "1 km" : "\(Int(r)) m").tag(r)
+                        }
+                    }
+                } footer: {
+                    Text("Move the map so the pin is on the place." + (startsAtChild ? " It starts where \(childName) is now." : ""))
+                }
+            }
+            .navigationTitle("Add Place")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        guard let center else { return }
+                        add(Policy.SavedPlace(id: "p" + UUID().uuidString.prefix(8).lowercased(),
+                                              name: String(name.trimmingCharacters(in: .whitespaces).prefix(40)),
+                                              lat: center.latitude, lon: center.longitude, radius: radius))
+                        dismiss()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || center == nil)
+                }
+            }
+        }
+    }
+}
+
+/// Apple Maps at a point, with a name on the pin.
+func mapsURL(lat: Double, lon: Double, name: String?) -> URL {
+    var c = URLComponents(string: "https://maps.apple.com/")!
+    c.queryItems = [URLQueryItem(name: "ll", value: "\(lat),\(lon)"), URLQueryItem(name: "q", value: name ?? "Here")]
+    return c.url!
+}
+
 // MARK: - Websites
 
 struct WebEditor: View {
@@ -206,7 +345,14 @@ struct WebEditor: View {
                 Toggle("SafeSearch", isOn: $policy.web.safeSearch)
                 Toggle("Only Allowed Websites", isOn: $policy.web.allowListOnly)
             } footer: {
-                Text("Filters websites in every browser on Android phones. On iPhone, use Content & Privacy Restrictions in Apple's Screen Time.")
+                Text("On Android phones, adult websites are blocked in every app and SafeSearch keeps Google, YouTube and Bing family-friendly. On iPhone, use Content & Privacy Restrictions in Apple's Screen Time.")
+            }
+            Section {
+                Toggle(isOn: Binding(get: { policy.web.searchAlerts ?? true }, set: { policy.web.searchAlerts = $0 })) {
+                    SettingsRow(symbol: "magnifyingglass", title: "Worrying Searches")
+                }
+            } footer: {
+                Text("You're told about searches for self-harm or adult content, never everything searched. On iPhone, searches typed with ReThink Keyboard are checked.")
             }
             HostList(title: policy.web.allowListOnly ? "Allowed Websites" : "Always Allow", hosts: $policy.web.allowed, adding: $newAllowed)
             if !policy.web.allowListOnly {
@@ -302,6 +448,9 @@ struct ParentSettingsTab: View {
     @State private var deleting = false
     @State private var showServer = false
     @State private var notifications = SharedStore.shared.parentNotifications
+    @State private var export: JSONFile?
+    @State private var exporting = false
+    @State private var exportError: String?
 
     var body: some View {
         NavigationStack {
@@ -348,6 +497,21 @@ struct ParentSettingsTab: View {
                     Text("iOS decides how often ReThink can check in the background, so a notification can take a while. Open the app to see everything straight away.")
                 }
                 Section {
+                    if let policyURL = URL(string: model.api.base + "/privacy.html"), policyURL.scheme?.hasPrefix("http") == true {
+                        Link(destination: policyURL) { SettingsRow(symbol: "hand.raised.fill", title: "Privacy Policy") }
+                    }
+                    Button { Task { await download() } } label: {
+                        SettingsRow(symbol: "square.and.arrow.down.fill", title: "Download My Family's Data")
+                    }
+                } header: {
+                    Text("Privacy")
+                } footer: {
+                    VStack(alignment: .leading) {
+                        Text("Everything ReThink keeps about your family, as a file. Alerts are deleted after 30 days, locations after 7 and screen time after 35.")
+                        ErrorText(message: exportError)
+                    }
+                }
+                Section {
                     Button("Sign Out") { confirmSignOut = true }
                     Button("Delete Account", role: .destructive) { deleting = true }
                     Button("Server Settings") { showServer = true }.foregroundStyle(.secondary)
@@ -362,6 +526,19 @@ struct ParentSettingsTab: View {
             .sheet(isPresented: $joining) { JoinFamilyView() }
             .sheet(isPresented: $deleting) { DeleteAccountView() }
             .sheet(isPresented: $showServer) { ServerSettingsView() }
+            .fileExporter(isPresented: $exporting, document: export, contentType: .json,
+                          defaultFilename: "rethink-data-\(Date().formatted(.iso8601.year().month().day()))") { _ in export = nil }
+        }
+    }
+
+    private func download() async {
+        guard let token = model.token else { return }
+        do {
+            export = JSONFile(data: try await model.api.data("/v1/me/export", token: token))
+            exportError = nil
+            exporting = true
+        } catch {
+            exportError = error.localizedDescription
         }
     }
 
@@ -484,4 +661,13 @@ struct DeleteAccountView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }
+}
+
+/// A JSON file the parent saves with Files.
+struct JSONFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }

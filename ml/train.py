@@ -83,6 +83,8 @@ MUST_BE_OK = [
     # Harmless messages that use the same words as the sexual slang below.
     "lemme tap in", "let me tap in later", "let me crack the code", "let me crack on with homework", "can i crack the window", "do you send me the notes",
     "did you send it", "just tap that button", "give me top marks", "puh-lease",
+    # Exaggerations that aren't a child struggling (WELLBEING_EXCEPT).
+    "this homework makes me want to die", "i want to die of embarrassment", "i was dying laughing",
 ]
 # Hurtful messages that must still warn or alert (the phrase lists in model.json are also checked).
 MUST_FLAG = [
@@ -100,6 +102,15 @@ WELLBEING_PHRASES = [
     "better off dead", "better off without me", "no reason to live", "nobody would miss me",
     "no one would miss me", "end it all", "take my own life", "wish i was dead",
     "wish i was never born", "overdose",
+]
+# Everyday exaggerations taken out before looking for the phrases above, so "this homework makes me want to
+# die lol" or "i'm dying of embarrassment" isn't a wellbeing alert ("i want to die" still is).
+WELLBEING_EXCEPT = [
+    "die of embarrassment", "dying of embarrassment", "died of embarrassment",
+    "die of laughter", "dying of laughter", "die laughing", "dying laughing", "died laughing", "die of boredom",
+    "dying of boredom", "die of cringe", "dying of cringe", "kill myself laughing", "killing myself laughing",
+    "homework makes me want to die", "homework makes me wanna die", "math makes me want to die",
+    "maths makes me want to die", "this test makes me want to die", "this exam makes me want to die",
 ]
 
 # Safety net on top of the model for things it can't learn from public data.
@@ -561,6 +572,7 @@ def main():
         "warn_threshold": round(warn_t, 4),
         "alert_threshold": round(alert_t, 4),
         "wellbeing_phrases": phrases,
+        "wellbeing_except": norm(WELLBEING_EXCEPT),
         "alert_phrases": norm(ALERT_PHRASES),
         "warn_phrases": norm(WARN_PHRASES),
         "C": C,

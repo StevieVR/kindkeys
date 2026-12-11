@@ -219,5 +219,27 @@
         "alert_false_positive_rate": 0.0161
       }
     }
-  }
+  },
+  "wellbeing_except": [
+    "die laughing",
+    "die of boredom",
+    "die of cringe",
+    "die of embarrassment",
+    "die of laughter",
+    "died laughing",
+    "died of embarrassment",
+    "dying laughing",
+    "dying of boredom",
+    "dying of cringe",
+    "dying of embarrassment",
+    "dying of laughter",
+    "homework makes me wanna die",
+    "homework makes me want to die",
+    "kill myself laughing",
+    "killing myself laughing",
+    "math makes me want to die",
+    "maths makes me want to die",
+    "this exam makes me want to die",
+    "this test makes me want to die"
+  ]
 }

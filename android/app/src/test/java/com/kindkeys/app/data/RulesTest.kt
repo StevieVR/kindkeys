@@ -103,4 +103,23 @@ class RulesTest {
         assertNull(family.safeSearchUrl("example.com/search?q=cats"))
         assertNull(rules("""{"web": {"safeSearch": false}}""").safeSearchUrl("google.com/search?q=cats"))
     }
+
+    @Test fun categoryLimitsCountTheCategoryTogether() {
+        val r = rules("""{"apps": {"categoryLimits": {"game": 60}, "alwaysAllowed": ["com.school"]}}""")
+        val cat = mapOf("com.a" to "game", "com.b" to "game", "com.video" to "video")
+        val used = mapOf("com.a" to 40, "com.b" to 25, "com.video" to 200)
+        val block = r.appBlock("com.a", "A", monday, at("16:00"), used, 0, false, emptySet()) { cat[it] }
+        assertEquals(BlockKind.CATEGORY_LIMIT, block?.kind)
+        assertEquals("You've used your 1 hr for games today.", block?.message)
+        assertNull(r.appBlock("com.video", "V", monday, at("16:00"), used, 0, false, emptySet()) { cat[it] })
+        assertNull(r.appBlock("com.a", "A", monday, at("16:00"), used, 10, false, emptySet()) { cat[it] }) // extra time
+    }
+
+    @Test fun searchesAreReadFromResultsPages() {
+        val r = rules("{}")
+        assertEquals("how to cut myself", r.searchQuery("https://www.google.com/search?q=how+to+cut+myself&oq=x"))
+        assertEquals("sad songs", r.searchQuery("m.youtube.com/results?search_query=sad%20songs"))
+        assertNull(r.searchQuery("https://www.google.com/maps?q=dublin"))
+        assertNull(r.searchQuery("https://example.com/search?q=x"))
+    }
 }

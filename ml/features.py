@@ -103,7 +103,15 @@ def featurize(text: str):
 
 
 def score(text: str, weights, bias: float) -> float:
-    idx, val = featurize(text)
+    return score_words(normalize_words(text), weights, bias)
+
+
+def score_words(words: list, weights, bias: float) -> float:
+    feats = feature_strings(words)
+    if not feats:
+        idx, val = [], 0.0
+    else:
+        idx, val = [zlib.crc32(f.encode("ascii")) % DIM for f in feats], 1.0 / math.sqrt(len(feats))
     z = bias + sum(float(weights[i]) for i in idx) * val
     return 1.0 / (1.0 + math.exp(-z))
 
@@ -122,6 +130,25 @@ def phrase_match(words: list, phrases: list) -> str:
     return ""
 
 
+def strip_phrases(words: list, phrases: list) -> list:
+    """The words with each phrase from `phrases` (whole words, the first listed that fits wins) replaced by "|".
+    Used to take exaggerations out before looking for wellbeing phrases: "want to die of embarrassment" -> "| embarrassment"."""
+    if not phrases:
+        return words
+    split = [p.split(" ") for p in phrases]
+    out, i = [], 0
+    while i < len(words):
+        for p in split:
+            if words[i:i + len(p)] == p:
+                out.append("|")
+                i += len(p)
+                break
+        else:
+            out.append(words[i])
+            i += 1
+    return out
+
+
 def classify(text: str, weights, meta: dict):
     """The decision the apps make. Returns (level, score, reason).
     level: "ok" | "warn" (show warning) | "alert" (show warning + tell parent if sent)
@@ -129,10 +156,12 @@ def classify(text: str, weights, meta: dict):
     words = normalize_words(text)
     if not words:
         return "ok", 0.0, ""
-    wb = phrase_match(words, meta["wellbeing_phrases"])
+    kept = strip_phrases(words, meta.get("wellbeing_except", []))
+    wb = phrase_match(kept, meta["wellbeing_phrases"])
     if wb:
         return "wellbeing", 1.0, wb
-    s = score(text, weights, meta["bias"])
+    # An exaggeration ("dying of embarrassment") is left out of the score too, so the model's "die" doesn't warn.
+    s = score_words(words if kept == words else [w for w in kept if w != "|"], weights, meta["bias"])
     reason = phrase_match(words, meta["alert_phrases"])
     if reason:
         s = max(s, meta["alert_threshold"])

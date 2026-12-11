@@ -414,6 +414,52 @@ final class KeyboardViewController: UIInputViewController {
         Task { await store.flushQueue() }
     }
 
+    /// A search the child sent (Return in a search box or the address bar). The parent is told about
+    /// worrying ones, never the others, if they chose to be (the same lists as on Android).
+    private func searched(_ raw: String) {
+        let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A web address, not a search.
+        if q.count < 3 || (!q.contains(" ") && q.contains(".")) { return }
+        guard hasFullAccess, store.isLinkedChild, store.policy?.web.searchAlerts ?? true,
+              let v = worryingSearch(q), v.level != .wellbeing || store.parentIsToldWellbeing, reportedText != q else { return }
+        reportedText = q
+        store.enqueue([
+            "clientId": UUID().uuidString,
+            "kind": "search",
+            "level": v.level.rawValue,
+            "score": v.score,
+            "reason": v.reason,
+            "message": String(q.prefix(300)),
+            "occurredAt": (Date().timeIntervalSince1970 * 1000).rounded(),
+        ])
+        let store = self.store
+        Task { await store.flushQueue() }
+    }
+
+    private func worryingSearch(_ q: String) -> Verdict? {
+        if let v = classifier?.classify(q), v.notifyParent { return v }
+        let words = q.lowercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }
+        let hay = " " + words.joined(separator: " ") + " "
+        if let w = Self.searchStruggling.first(where: { hay.contains(" \($0) ") }) { return Verdict(level: .wellbeing, score: 1, reason: w) }
+        if let w = Self.searchAdult.first(where: { hay.contains(" \($0) ") }) { return Verdict(level: .alert, score: 1, reason: w) }
+        return nil
+    }
+
+    /// Searches that suggest a child is struggling (whole words).
+    static let searchStruggling = [
+        "suicide", "suicidal", "self harm", "selfharm", "how to die", "painless death", "painless way to die", "end my life",
+        "kill myself", "cutting myself", "how to cut myself", "overdose", "how many pills", "pro ana", "thinspo", "how to starve",
+        "how to purge", "i hate myself", "nobody loves me",
+    ]
+
+    /// Searches for adult content (whole words).
+    static let searchAdult = [
+        "nudes", "nude", "naked", "sex video", "sex videos", "porno", "boobs", "tits", "pussy", "dick pic", "dick pics",
+        "send nudes", "nsfw", "hentai", "only fans", "xxx",
+        "porn", "xvideos", "xnxx", "xhamster", "redtube", "youporn", "brazzers", "onlyfans", "rule34", "chaturbate",
+        "stripchat", "livejasmin", "camsoda", "spankbang", "eporner", "motherless",
+    ]
+
     private func keyboardOpened() {
         guard hasFullAccess else { return }
         store.keyboardUsedAt = Date()
@@ -486,6 +532,7 @@ final class KeyboardViewController: UIInputViewController {
         confirmingSend = false
         let message = lastText
         let v = verdict
+        if type == .search || type == .google || type == .yahoo || proxy.keyboardType == .webSearch { searched(message) }
         proxy.insertText("\n")
         autoSpace = false
         if mode != .letters { mode = .letters }

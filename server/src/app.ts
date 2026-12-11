@@ -3,7 +3,7 @@
 // The same code runs on Cloudflare Workers (worker.ts) and on Node for testing (node.ts).
 import type { Db, Row } from "./db.ts";
 import { hashPassword, randomDigits, randomId, randomToken, recoveryKey, sameText, sha256, verifyPassword } from "./crypto.ts";
-import { defaultPolicy, mergePolicy, readPolicy } from "./policy.ts";
+import { defaultPolicy, mergePolicy, readPolicy, type Place } from "./policy.ts";
 
 export const VERSION = "2.0.0";
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -162,7 +162,7 @@ function alertJson(a: Row) {
     id: a.id, level: a.level, score: a.score, reason: a.reason, message: a.message, appName: a.app_name,
     appPackage: a.app_package, recipient: a.recipient, occurredAt: a.occurred_at, receivedAt: a.received_at,
     childId: a.child_id, childName: a.child_name ?? null, deviceId: a.device_id, deviceName: a.device_name ?? null,
-    platform: a.platform ?? null,
+    platform: a.platform ?? null, kind: a.kind || "sent", lat: a.lat ?? null, lon: a.lon ?? null,
   };
 }
 
@@ -187,11 +187,14 @@ async function minutesOn(c: Ctx, childId: string, day: string): Promise<number> 
   return r?.m ?? 0;
 }
 
-async function addAlert(c: Ctx, dev: Row, level: string, message: string, extra: Record<string, unknown> = {}) {
-  await c.db.run(
-    `INSERT INTO alerts (family_id, child_id, device_id, level, message, reason, received_at, occurred_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    dev.family_id, dev.child_id, dev.id, level, message, text(extra.reason, 100) || null, c.now, c.now);
+async function addAlert(c: Ctx, dev: Row, level: string, message: string,
+  extra: { reason?: string; kind?: string; lat?: number | null; lon?: number | null; at?: number } = {}) {
+  const r = await c.db.run(
+    `INSERT INTO alerts (family_id, child_id, device_id, level, message, reason, kind, lat, lon, received_at, occurred_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    dev.family_id, dev.child_id, dev.id, level, message, text(extra.reason, 100) || null, extra.kind ?? null,
+    extra.lat ?? null, extra.lon ?? null, c.now, extra.at ?? c.now);
+  return r.lastId;
 }
 
 // ---- accounts --------------------------------------------------------------------------------------
@@ -275,6 +278,38 @@ async function changePassword(c: Ctx, who: Parent): Promise<Result> {
   await c.db.run("UPDATE parents SET password = ? WHERE id = ?", await hashPassword(checkPassword(c.body.password)), who.id);
   await c.db.run("DELETE FROM sessions WHERE parent_id = ? AND token_hash != ?", who.id, await sha256(bearer(c.req)));
   return ok;
+}
+
+/** Everything ReThink keeps about the family, for the parent to download (no passwords, keys or tokens). */
+async function exportData(c: Ctx, who: Parent): Promise<Result> {
+  const f = who.familyId;
+  const fam = await c.db.first("SELECT name, created_at FROM families WHERE id = ?", f);
+  const parents = await c.db.all(
+    "SELECT p.id, p.name, p.email, m.role, p.created_at FROM members m JOIN parents p ON p.id = m.parent_id WHERE m.family_id = ?", f);
+  const sessions = await c.db.all("SELECT label, created_at, last_used FROM sessions WHERE parent_id = ?", who.id);
+  const children = await c.db.all("SELECT * FROM children WHERE family_id = ?", f);
+  const devices = await c.db.all(
+    "SELECT id, child_id, name, platform, model, os_version, app_version, timezone, status, locked, created_at, last_seen FROM devices WHERE family_id = ?", f);
+  const inFamily = "device_id IN (SELECT id FROM devices WHERE family_id = ?)";
+  const time = (t: unknown) => (typeof t === "number" ? new Date(t).toISOString() : null);
+  return [200, {
+    exported: time(c.now),
+    note: "Everything ReThink keeps about your family. Alerts are kept 30 days, locations 7 days and screen time 35 days.",
+    you: { ...parents.find((p) => p.id === who.id), created_at: time(parents.find((p) => p.id === who.id)?.created_at), signedIn: sessions.map((s) => ({ device: s.label, since: time(s.created_at), lastUsed: time(s.last_used) })) },
+    family: { name: fam?.name, created: time(fam?.created_at), parents: parents.map((p) => ({ name: p.name, email: p.email, role: p.role })) },
+    children: children.map((ch) => ({ id: ch.id, name: ch.name, birthYear: ch.birth_year, created: time(ch.created_at), rules: readPolicy(ch.policy) })),
+    phones: devices.map((d) => {
+      let status = {};
+      try { status = d.status ? JSON.parse(d.status) : {} } catch { /* ignore */ }
+      return { id: d.id, childId: d.child_id, name: d.name, platform: d.platform, model: d.model, osVersion: d.os_version,
+        appVersion: d.app_version, timezone: d.timezone, status, locked: !!d.locked, linked: time(d.created_at), lastSeen: time(d.last_seen) };
+    }),
+    alerts: (await c.db.all(`${ALERTS_SQL} WHERE a.family_id = ? ORDER BY a.id`, f)).map((a) => ({ ...alertJson(a), occurredAt: time(a.occurred_at), receivedAt: time(a.received_at) })),
+    requests: (await c.db.all(`${REQUESTS_SQL} WHERE r.family_id = ? ORDER BY r.id`, f)).map((r) => ({ ...requestJson(r), createdAt: time(r.created_at), decidedAt: time(r.decided_at) })),
+    screenTime: await c.db.all(`SELECT device_id, day, package, name, minutes, opens FROM usage WHERE ${inFamily} ORDER BY day, device_id`, f),
+    apps: (await c.db.all(`SELECT device_id, package, name, category, first_seen FROM apps WHERE ${inFamily}`, f)).map((a) => ({ ...a, first_seen: time(a.first_seen) })),
+    locations: (await c.db.all(`SELECT device_id, at, lat, lon, accuracy FROM locations WHERE ${inFamily} ORDER BY at`, f)).map((l) => ({ ...l, at: time(l.at) })),
+  }];
 }
 
 async function deleteMe(c: Ctx, who: Parent): Promise<Result> {
@@ -711,6 +746,8 @@ const PROTECTIONS: Record<string, (device: string) => string> = {
   usageAccess: (d) => `ReThink's screen time access was turned off on ${d}.`,
   deviceAdmin: (d) => `ReThink's uninstall protection was turned off on ${d}.`,
   location: (d) => `Location access for ReThink was turned off on ${d}.`,
+  webFilter: (d) => `ReThink's website filter was turned off on ${d}.`,
+  incoming: (d) => `ReThink's check of incoming messages was turned off on ${d}.`,
 };
 
 async function checkin(c: Ctx, dev: Row): Promise<Result> {
@@ -748,20 +785,53 @@ async function postAlert(c: Ctx, dev: Row): Promise<Result> {
   const a = c.body;
   if (!LEVELS.has(a.level) || typeof a.message !== "string" || !a.message.trim()) throw new HttpError(400, "level and message are required");
   await deviceLimit(c, dev, "alerts", 120);
+  const kind = a.kind === undefined || a.kind === null ? "sent" : String(a.kind);
+  if (!["sent", "incoming", "search"].includes(kind)) throw new HttpError(400, "Unknown kind of alert.");
   const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
   const policy = readPolicy(ch?.policy ?? null);
   if (a.level === "wellbeing" && !policy.keyboard.wellbeing) return [202, { ignored: true }];
-  if (a.level !== "wellbeing" && a.level !== "info" && !policy.keyboard.alerts) return [202, { ignored: true }];
-  const message = policy.keyboard.shareText || a.level === "info" ? a.message.slice(0, 2000) : "(The message itself isn't shared.)";
+  if (kind === "incoming" && !policy.keyboard.incoming) return [202, { ignored: true }];
+  if (kind === "search" && !policy.web.searchAlerts) return [202, { ignored: true }];
+  if (kind === "sent" && a.level !== "wellbeing" && a.level !== "info" && !policy.keyboard.alerts) return [202, { ignored: true }];
+  // A search is what the alert is about, so it's always shown; messages follow "Include the Message".
+  const message = policy.keyboard.shareText || a.level === "info" || kind === "search" ? a.message.slice(0, 2000) : "(The message itself isn't shared.)";
   const score = num(a.score);
   const r = await c.db.run(
     `INSERT OR IGNORE INTO alerts (family_id, child_id, device_id, client_id, level, score, reason, message, app_name, app_package,
-       recipient, occurred_at, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       recipient, occurred_at, received_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     dev.family_id, dev.child_id, dev.id, text(a.clientId ?? a.client_id, 64) || null, a.level,
     score !== null && score >= 0 && score <= 1 ? score : null, text(a.reason, 100) || null, message,
     text(a.appName ?? a.app_name, 100) || null, text(a.appPackage ?? a.app_package, 200) || null,
-    text(a.recipient, 100) || null, Math.min(c.now, num(a.occurredAt) ?? c.now), c.now);
+    text(a.recipient, 100) || null, Math.min(c.now, num(a.occurredAt) ?? c.now), c.now, kind === "sent" ? null : kind);
   return [201, { id: r.changes ? r.lastId : null, duplicate: !r.changes }];
+}
+
+/** The child pressed SOS: every parent is told at once, with where the phone is if it knows. */
+async function postSos(c: Ctx, dev: Row): Promise<Result> {
+  await deviceLimit(c, dev, "sos", 10);
+  const lat = num(c.body.lat), lon = num(c.body.lon);
+  const where = lat !== null && lon !== null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+  const ch = await c.db.first("SELECT name FROM children WHERE id = ?", dev.child_id);
+  const id = await addAlert(c, dev, "sos", `${ch?.name ?? "Your child"} pressed SOS on ${dev.name}.`,
+    { kind: "sos", reason: "sos", lat: where ? lat : null, lon: where ? lon : null });
+  return [201, { id }];
+}
+
+/** Metres between two points. */
+export function distance(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const rad = Math.PI / 180, dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+
+/** The parent's place a point is in, if any: the nearest whose circle it's inside. */
+export function placeAt(places: Place[], lat: number, lon: number): Place | null {
+  let best: Place | null = null, bestD = Infinity;
+  for (const p of places) {
+    const d = distance(lat, lon, p.lat, p.lon);
+    if (d <= p.radius && d < bestD) { best = p; bestD = d; }
+  }
+  return best;
 }
 
 async function postUsage(c: Ctx, dev: Row): Promise<Result> {
@@ -809,11 +879,23 @@ async function postLocation(c: Ctx, dev: Row): Promise<Result> {
   const lat = num(c.body.lat), lon = num(c.body.lon);
   if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new HttpError(400, "lat and lon are required");
   await deviceLimit(c, dev, "location", 120);
-  const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
-  if (!readPolicy(ch?.policy ?? null).location.enabled) return [202, { ignored: true }];
+  const ch = await c.db.first("SELECT name, policy FROM children WHERE id = ?", dev.child_id);
+  const policy = readPolicy(ch?.policy ?? null);
+  if (!policy.location.enabled) return [202, { ignored: true }];
   const at = Math.min(c.now, num(c.body.at) ?? c.now);
+  const accuracy = num(c.body.accuracy);
+  const clear = (acc: number | null) => acc === null || acc <= 150;
+  const prev = await c.db.first(
+    "SELECT at, lat, lon FROM locations WHERE device_id = ? AND (accuracy IS NULL OR accuracy <= 150) ORDER BY at DESC LIMIT 1", dev.id);
   await c.db.run("INSERT OR REPLACE INTO locations (device_id, at, lat, lon, accuracy) VALUES (?, ?, ?, ?, ?)",
-    dev.id, at, lat, lon, num(c.body.accuracy));
+    dev.id, at, lat, lon, accuracy);
+  // Arriving at or leaving a place the parent added. Only from clear fixes, in order, so a vague one doesn't flip it.
+  if (policy.location.placeAlerts && policy.location.places.length && prev && prev.at < at && clear(accuracy)) {
+    const was = placeAt(policy.location.places, prev.lat, prev.lon), now = placeAt(policy.location.places, lat, lon);
+    const name = ch?.name ?? "Your child";
+    if (was && was.id !== now?.id) await addAlert(c, dev, "info", `${name} left ${was.name}.`, { kind: "place", reason: "left", lat, lon, at });
+    if (now && now.id !== was?.id) await addAlert(c, dev, "info", `${name} arrived at ${now.name}.`, { kind: "place", reason: "arrived", lat, lon, at });
+  }
   return ok;
 }
 
@@ -863,6 +945,7 @@ const ROUTES: Route[] = [
   ["PATCH", /^\/v1\/me$/, "parent", updateMe],
   ["POST", /^\/v1\/me\/password$/, "parent", changePassword],
   ["DELETE", /^\/v1\/me$/, "parent", deleteMe],
+  ["GET", /^\/v1\/me\/export$/, "parent", exportData],
   ["GET", /^\/v1\/family$/, "parent", family],
   ["PATCH", /^\/v1\/family$/, "parent", renameFamily],
   ["POST", /^\/v1\/family\/invites$/, "parent", invite],
@@ -898,6 +981,7 @@ const ROUTES: Route[] = [
   ["POST", /^\/v1\/device\/usage$/, "device", postUsage],
   ["POST", /^\/v1\/device\/apps$/, "device", postApps],
   ["POST", /^\/v1\/device\/location$/, "device", postLocation],
+  ["POST", /^\/v1\/device\/sos$/, "device", postSos],
   ["POST", /^\/v1\/device\/requests$/, "device", postRequest],
   ["GET", /^\/v1\/device\/requests$/, "device", myRequests],
   ["POST", /^\/v1\/device\/commands\/(\d+)\/done$/, "device", commandDone],
