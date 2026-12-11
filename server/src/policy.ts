@@ -5,6 +5,7 @@ export type Schedule = { enabled: boolean; start: string; end: string; days: num
 
 export type Policy = {
   keyboard: {
+    warn: boolean;          // ask the child "Are you sure?" before a hurtful message is sent
     alerts: boolean;        // tell the parent when a hurtful message is sent anyway
     shareText: boolean;     // include the message itself (off: only that one was sent, and where)
     wellbeing: boolean;     // tell the parent when a message suggests the child is struggling
@@ -36,6 +37,11 @@ export type Policy = {
     places: Place[];                // the parent is told when the child arrives or leaves
     placeAlerts: boolean;
   };
+  phone: {
+    sos: boolean;                   // an SOS button on the child's phone
+    requests: boolean;              // the child can ask for more time, an app or a website
+    uninstallProtection: boolean;   // Android: ReThink can't be removed without the parent being told
+  };
 };
 
 export type Place = { id: string; name: string; lat: number; lon: number; radius: number }; // radius in metres
@@ -45,7 +51,7 @@ export const CATEGORIES = ["game", "social", "video", "audio", "image", "news"];
 
 export function defaultPolicy(): Policy {
   return {
-    keyboard: { alerts: true, shareText: true, wellbeing: true, incoming: false },
+    keyboard: { warn: true, alerts: true, shareText: true, wellbeing: true, incoming: false },
     screenTime: {
       enabled: false,
       dailyMinutes: [null, null, null, null, null, null, null],
@@ -55,6 +61,7 @@ export function defaultPolicy(): Policy {
     apps: { limits: {}, blocked: [], alwaysAllowed: [], approveNew: false, categoryLimits: {} },
     web: { safeSearch: true, blockAdult: true, allowListOnly: false, allowed: [], blocked: [], searchAlerts: true },
     location: { enabled: false, places: [], placeAlerts: true },
+    phone: { sos: true, requests: true, uninstallProtection: true },
   };
 }
 
@@ -114,6 +121,7 @@ export function mergePolicy(input: unknown, base: Policy): Policy {
   const a = isObj(i.apps) ? i.apps : {};
   const w = isObj(i.web) ? i.web : {};
   const l = isObj(i.location) ? i.location : {};
+  const ph = isObj(i.phone) ? i.phone : {};
 
   let daily = base.screenTime.dailyMinutes;
   if (Array.isArray(st.dailyMinutes) && st.dailyMinutes.length === 7) daily = st.dailyMinutes.map(minutes);
@@ -138,6 +146,7 @@ export function mergePolicy(input: unknown, base: Policy): Policy {
 
   return {
     keyboard: {
+      warn: bool(k.warn, base.keyboard.warn),
       alerts: bool(k.alerts, base.keyboard.alerts),
       shareText: bool(k.shareText, base.keyboard.shareText),
       wellbeing: bool(k.wellbeing, base.keyboard.wellbeing),
@@ -168,6 +177,11 @@ export function mergePolicy(input: unknown, base: Policy): Policy {
       enabled: bool(l.enabled, base.location.enabled),
       places: places(l.places, base.location.places),
       placeAlerts: bool(l.placeAlerts, base.location.placeAlerts),
+    },
+    phone: {
+      sos: bool(ph.sos, base.phone.sos),
+      requests: bool(ph.requests, base.phone.requests),
+      uninstallProtection: bool(ph.uninstallProtection, base.phone.uninstallProtection),
     },
   };
 }

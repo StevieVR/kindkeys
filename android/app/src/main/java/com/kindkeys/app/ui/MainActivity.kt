@@ -55,6 +55,8 @@ class MainActivity : IosActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A test build can be pointed at a test server from adb (see Prefs.serverUrl); release builds ignore this.
+        intent?.getStringExtra("server")?.let { if (prefs.testBuild) prefs.serverUrl = Api.normalizeUrl(it) }
         takeLink(intent)
         route()
     }
@@ -116,10 +118,6 @@ class MainActivity : IosActivity() {
         p.space(20)
         p.button("I'm a Parent") { parentStart() }.contentDescription = "I'm a Parent"
         p.button("Set Up My Child's Phone", prominent = false) { childIntro() }
-        p.add(TextView(this).apply {
-            text = "Server Settings"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(10)); setOnClickListener { hint(IosActivity.Move.PUSH); serverSettings { welcome() } }
-        })
     }
 
     private fun feature(p: Page, symbol: String, title: String, body: String) {
@@ -130,38 +128,6 @@ class MainActivity : IosActivity() {
         texts.addView(TextView(this).apply { text = body; textSize = 15f; setTextColor(col(R.color.muted)) })
         row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         p.add(row, bottom = 18)
-    }
-
-    private fun serverSettings(back: () -> Unit) {
-        screen = "server"
-        lateinit var field: EditText
-        lateinit var result: TextView
-        val save: () -> Unit = {
-            val url = Api.normalizeUrl(field.text.toString())
-            if (url.isEmpty()) result.apply { text = "Enter your server's address."; setTextColor(col(R.color.danger)) }
-            else { prefs.serverUrl = url; back() }
-        }
-        val p = Page(this, "Server", back = back, action = "Save" to save)
-        p.subtitle("ReThink uses your family's own server. Every phone and the website must use the same one.")
-        p.section("Address", "For a server on your computer, use the address it prints, like http://192.168.1.20:8787.") {
-            field = field("https://rethink-family.pages.dev", prefs.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, icon("server"))
-        }
-        result = p.text("", 15f, R.color.muted, bottom = 16).apply { setPadding(dp(16), 0, dp(16), 0) }
-        p.button("Test Connection", prominent = false) { b ->
-            b.enabled(false)
-            val url = field.text.toString()
-            bg({ Api(url).get("/healthz") }) { r ->
-                b.enabled(true)
-                r.onSuccess { j ->
-                    result.text = "Connected to ReThink ${j.optString("version")}."
-                    result.setTextColor(col(R.color.ink))
-                }.onFailure {
-                    result.text = friendly(it)
-                    result.setTextColor(col(R.color.danger))
-                }
-            }
-        }
-        p.button("Save") { save() }
     }
 
     // ---- parents ---------------------------------------------------------------------------------
@@ -187,7 +153,6 @@ class MainActivity : IosActivity() {
         }
         val err = p.error()
         p.button(if (signUp) "Create Account" else "Sign In") { b ->
-            if (prefs.serverUrl.isEmpty()) return@button serverSettings { accountForm(signUp) }
             b.enabled(false)
             val body = JSONObject().put("email", email.text.toString().trim()).put("password", password.text.toString())
                 .put("deviceName", Build.MODEL)
@@ -201,10 +166,6 @@ class MainActivity : IosActivity() {
         if (!signUp) p.add(TextView(this).apply {
             text = "Forgot Password?"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(8)); setOnClickListener { hint(IosActivity.Move.PUSH); recover() }
-        })
-        if (prefs.serverUrl.isEmpty()) p.add(TextView(this).apply {
-            text = "Choose your family's server first: Server Settings"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
-            setOnClickListener { hint(IosActivity.Move.PUSH); serverSettings { accountForm(signUp) } }
         })
         (name ?: email).requestFocus()
     }
@@ -296,10 +257,6 @@ class MainActivity : IosActivity() {
             runCatching { startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }
                 .onFailure { iosAlert("No Camera App", "Enter the code instead.", listOf(AlertButton("OK"))) }
         }
-        if (prefs.serverUrl.isEmpty()) p.add(TextView(this).apply {
-            text = "Choose your family's server first: Server Settings"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0); setOnClickListener { hint(IosActivity.Move.PUSH); serverSettings { linkChoice() } }
-        })
     }
 
     private fun codeEntry() {
@@ -313,15 +270,12 @@ class MainActivity : IosActivity() {
             claim(JSONObject().put("code", code), prefs.serverUrl) { e -> err.text = e; err.visibility = View.VISIBLE; boxes.clear() }
         }
         p.add(boxes, bottom = 20)
-        p.add(TextView(this).apply {
-            text = "Server Settings"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
-            setOnClickListener { hint(IosActivity.Move.PUSH); serverSettings { codeEntry() } }
-        })
         boxes.post { boxes.focus() }
     }
 
     private fun claimFromLink(link: Uri) {
-        val server = link.getQueryParameter("server")?.let { Api.normalizeUrl(it) } ?: prefs.serverUrl
+        // Only a test build follows a QR code to another server; the app otherwise always uses ReThink's own.
+        val server = link.getQueryParameter("server")?.let { Api.normalizeUrl(it) }?.takeIf { prefs.testBuild } ?: prefs.serverUrl
         val body = JSONObject().put("secret", link.getQueryParameter("secret") ?: "").put("code", link.getQueryParameter("code") ?: "")
         val go = { claim(body, server) { e -> iosAlert("Couldn't Link", e, listOf(AlertButton("OK") { linkChoice() })) } }
         if (prefs.serverUrl.isNotEmpty() && server != prefs.serverUrl) {
@@ -331,7 +285,6 @@ class MainActivity : IosActivity() {
     }
 
     private fun claim(body: JSONObject, server: String, onError: (String) -> Unit) {
-        if (server.isEmpty()) return onError("Choose your family's server first, under Server Settings.")
         val name = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
         body.put("deviceName", name).put("platform", "android").put("model", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}")
             .put("osVersion", "Android ${Build.VERSION.RELEASE}")
@@ -423,7 +376,7 @@ class MainActivity : IosActivity() {
                 if (Build.VERSION.SDK_INT >= 29) i.data = Uri.parse("package:$packageName")
                 runCatching { startActivity(i) }.onFailure { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
             }
-            step(this, admin, "Uninstall Protection", "ReThink can't be removed without your parent being told.", "lock") {
+            if (rules.uninstallProtection) step(this, admin, "Uninstall Protection", "ReThink can't be removed without your parent being told.", "lock") {
                 startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                     .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(this@MainActivity, AdminReceiver::class.java))
                     .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, getString(R.string.admin_description)))
@@ -578,16 +531,16 @@ class MainActivity : IosActivity() {
         p.section("Today") {
             row("Screen Time", value = Rules.duration(counted) + (limit?.let { " of ${Rules.duration(it + bonus)}" } ?: ""), icon = icon("hourglass"))
             if (bonus > 0) row("Extra Time", value = Rules.duration(bonus), icon = icon("plus"))
-            if (rules.screenTimeOn && rules.downtime.enabled) {
+            if (rules.downtime.enabled) {
                 val now = rules.downtime.activeAt(day, minute)
                 row("Downtime", value = if (now) "Until ${rules.downtime.endText}" else "${Schedule.clock(rules.downtime.start)}–${rules.downtime.endText}", icon = icon("moon"))
             }
-            if (rules.screenTimeOn && rules.schoolTime.enabled && rules.schoolTime.days.contains(day)) {
+            if (rules.schoolTime.enabled && rules.schoolTime.days.contains(day)) {
                 row("School Time", value = "${Schedule.clock(rules.schoolTime.start)}–${rules.schoolTime.endText}", icon = icon("book"))
             }
         }
 
-        p.section(footer = "Tells your parents right away, with where this phone is. In danger? Call 112 or 999.") {
+        if (rules.sosOn) p.section(footer = "Tells your parents right away, with where this phone is. In danger? Call 112 or 999.") {
             action("SOS", destructive = true, icon = icon("sos")) { sos() }
         }
 
@@ -604,10 +557,15 @@ class MainActivity : IosActivity() {
             if (rules.searchAlerts) row("Searches", sub = "Your parent is told about worrying ones", icon = icon("magnifyingglass"))
             if (rules.incomingOn) row("Messages You Get", sub = "Checked for bullying; your parent is told about hurtful ones", icon = icon("tray"))
             row("Location", value = if (rules.locationOn) "Shared with your parent" else "Not shared", icon = icon("location"))
-            row("Messages", value = if (rules.keyboardAlerts) "Parent told after a warning" else "Warnings only", icon = icon("bubble"))
+            row("Messages", value = when {
+                rules.warnings && rules.keyboardAlerts -> "Parent told after a warning"
+                rules.warnings -> "Warnings only"
+                rules.keyboardAlerts -> "Parent told about hurtful ones"
+                else -> "Not checked"
+            }, icon = icon("bubble"))
         }
 
-        val requests = p.section("Ask Your Parent") {
+        val requests = if (!rules.requestsOn) null else p.section("Ask Your Parent") {
             action("Ask for More Time", icon = icon("hourglass")) {
                 val options = listOf(15, 30, 60)
                 iosMenu("How much more time?", options.map { Rules.duration(it) }) { i -> ask(JSONObject().put("kind", "time").put("detail", JSONObject().put("minutes", options[i]))) }
@@ -640,7 +598,7 @@ class MainActivity : IosActivity() {
             prefs.api.get("/v1/device/requests", token).optJSONArray("requests") ?: JSONArray()
         }) { r ->
             r.onSuccess { list ->
-                if (screen != "home") return@onSuccess
+                if (screen != "home" || requests == null) return@onSuccess
                 for (i in 0 until minOf(list.length(), 5)) {
                     val q = list.getJSONObject(i)
                     val state = when (q.optString("status")) { "approved" -> "Allowed"; "denied" -> "Not allowed"; else -> "Waiting" }

@@ -62,8 +62,8 @@ struct Schedule: Codable, Hashable { var enabled: Bool; var start: String; var e
 /// The family's rules for one child. Settings added later are optional, so rules saved by an older
 /// server or app still read; left out (nil) when saving, the server keeps what it has.
 struct Policy: Codable, Hashable {
-    /// incoming: check messages the child receives (Android).
-    struct Keyboard: Codable, Hashable { var alerts: Bool; var shareText: Bool; var wellbeing: Bool; var incoming: Bool? }
+    /// warn: ask "Are you sure?" before a hurtful message is sent. incoming: check messages the child receives (Android).
+    struct Keyboard: Codable, Hashable { var warn: Bool?; var alerts: Bool; var shareText: Bool; var wellbeing: Bool; var incoming: Bool? }
     struct ScreenTime: Codable, Hashable { var enabled: Bool; var dailyMinutes: [Int?]; var downtime: Schedule; var schoolTime: Schedule }
     /// categoryLimits: minutes a day for all the apps in a category together, like "game" (Android).
     struct Apps: Codable, Hashable {
@@ -76,11 +76,36 @@ struct Policy: Codable, Hashable {
     /// A place the parent is told about the child arriving at or leaving. radius is in metres.
     struct SavedPlace: Codable, Hashable, Identifiable { var id: String; var name: String; var lat: Double; var lon: Double; var radius: Double }
     struct Location: Codable, Hashable { var enabled: Bool; var places: [SavedPlace]?; var placeAlerts: Bool? }
+    /// What's on the child's phone: an SOS button, asking the parent, and (Android) uninstall protection.
+    struct Phone: Codable, Hashable { var sos: Bool?; var requests: Bool?; var uninstallProtection: Bool? }
     var keyboard: Keyboard
     var screenTime: ScreenTime
     var apps: Apps
     var web: Web
     var location: Location
+    var phone: Phone?
+}
+
+/// Switches that older servers may not send yet, with the server's own defaults.
+extension Policy {
+    var warns: Bool { get { keyboard.warn ?? true } set { keyboard.warn = newValue } }
+    var incomingOn: Bool { get { keyboard.incoming ?? false } set { keyboard.incoming = newValue } }
+    var searchAlertsOn: Bool { get { web.searchAlerts ?? true } set { web.searchAlerts = newValue } }
+    var placeAlertsOn: Bool { get { location.placeAlerts ?? true } set { location.placeAlerts = newValue } }
+    var sosButton: Bool { get { phone?.sos ?? true } set { var p = phone ?? Phone(); p.sos = newValue; phone = p } }
+    var requestsOn: Bool { get { phone?.requests ?? true } set { var p = phone ?? Phone(); p.requests = newValue; phone = p } }
+    var uninstallProtection: Bool {
+        get { phone?.uninstallProtection ?? true }
+        set { var p = phone ?? Phone(); p.uninstallProtection = newValue; phone = p }
+    }
+    /// Daily limits being turned on with no hours chosen yet start at 2 hours on school days and 3 at weekends.
+    var dailyLimitsOn: Bool {
+        get { screenTime.enabled }
+        set {
+            screenTime.enabled = newValue
+            if newValue && screenTime.dailyMinutes.allSatisfy({ $0 == nil }) { screenTime.dailyMinutes = [180, 120, 120, 120, 120, 120, 180] }
+        }
+    }
 }
 
 struct Today: Codable, Hashable { let day: String; let minutes: Int; let bonusMinutes: Int? }

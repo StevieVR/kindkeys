@@ -24,7 +24,7 @@ final class SharedStore {
         set { defaults.set(newValue, forKey: "role") }
     }
 
-    /// The server: the one built into the app (Info.plist RTServerURL) unless another was chosen.
+    /// The server: the one built into the app (Info.plist RTServerURL), unless a UI test chose another.
     var serverURL: String {
         get {
             defaults.string(forKey: "server_url")
@@ -34,6 +34,8 @@ final class SharedStore {
     }
 
     var api: Api { Api(serverURL) }
+
+    func useBuiltInServer() { defaults.removeObject(forKey: "server_url") }
 
     // MARK: Parent
 
@@ -142,7 +144,7 @@ final class SharedStore {
 
     var isLinkedChild: Bool { role == "child" && deviceToken != nil }
 
-    /// Forgets everything but a chosen server.
+    /// Forgets everything but a test server.
     func clear() {
         let server = defaults.string(forKey: "server_url")
         for key in defaults.dictionaryRepresentation().keys { defaults.removeObject(forKey: key) }

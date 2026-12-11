@@ -66,7 +66,7 @@ fun <T> Activity.bg(work: () -> T, done: (Result<T>) -> Unit) {
 fun friendly(e: Throwable): String = when (e) {
     is ApiException -> e.message ?: "Something went wrong."
     is ConnectException, is SocketTimeoutException, is NoRouteToHostException, is UnknownHostException ->
-        "Can't reach the ReThink server. Check that this phone is online, and the server under Server Settings."
+        "Can't reach ReThink. Check that this phone is online, then try again."
     else -> e.message ?: e.toString()
 }
 
@@ -1240,8 +1240,60 @@ fun blendColors(a: Int, b: Int, t: Float): Int {
 // ---- a week of screen time ---------------------------------------------------------------------------------
 
 /** The week's screen time, a bar a day, today in black. With [rise], the bars grow up from the bottom one after another when first shown. */
-class BarChart(context: Context, private val values: List<Int>, private val labels: List<String>, private val today: Int, rise: Boolean = false) : View(context) {
+/**
+ * A week of screen time as bars, the [selected] day's in the text colour. Tapping a bar picks that day:
+ * its colour moves over to the new bar and [onPick] is told.
+ */
+class BarChart(
+    context: Context, private val values: List<Int>, private val labels: List<String>, private var selected: Int,
+    rise: Boolean = false, private val onPick: ((Int) -> Unit)? = null,
+) : View(context) {
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var previous = -1
+    /** 0 to 1 as the colour moves from [previous] to [selected]. */
+    private var shift = 1f
+    private var shifting: ValueAnimator? = null
+    private val mix = android.animation.ArgbEvaluator()
+
+    init {
+        if (onPick != null) {
+            isClickable = true
+            contentDescription = "Screen time this week. Tap a day to see it."
+        }
+    }
+
+    private fun barAt(x: Float): Int {
+        val n = values.size.coerceAtLeast(1)
+        val gap = context.dpf(8f)
+        val bw = (width - gap * (n - 1)) / n
+        return (x / (bw + gap)).toInt().coerceIn(0, n - 1)
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val pick = onPick ?: return super.onTouchEvent(e)
+        if (e.action == MotionEvent.ACTION_UP) {
+            val i = barAt(e.x)
+            if (i != selected) {
+                previous = selected
+                selected = i
+                shifting?.cancel()
+                if (Motion.reduced(context)) { shift = 1f; invalidate() }
+                else shifting = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 220
+                    interpolator = Motion.easeOut
+                    addUpdateListener { shift = it.animatedValue as Float; invalidate() }
+                    start()
+                }
+                performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                pick(i)
+            }
+            performClick()
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean = super.performClick()
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = context.dpf(11f); color = context.col(R.color.muted); textAlign = Paint.Align.CENTER }
     private val tint = context.col(R.color.ink)
     private val other = context.col(R.color.gray3)
@@ -1269,7 +1321,11 @@ class BarChart(context: Context, private val values: List<Int>, private val labe
                 Motion.decelerate.getInterpolation(t)
             }
             val h = maxOf(context.dpf(2f), (bottom - top) * v / max * grown)
-            bar.color = if (i == today) tint else other
+            bar.color = when (i) {
+                selected -> mix.evaluate(shift, other, tint) as Int
+                previous -> mix.evaluate(shift, tint, other) as Int
+                else -> other
+            }
             val r = minOf(context.dpf(6f), bw / 2, h / 2)
             canvas.drawRoundRect(x, bottom - h, x + bw, bottom, r, r, bar)
             canvas.drawText(labels.getOrElse(i) { "" }, x + bw / 2, height - context.dpf(4f), text)
@@ -1468,21 +1524,47 @@ abstract class IosActivity : Activity() {
         anim.start()
     }
 
+    /**
+     * Another tab, as Material's "fade through": the tab you're leaving fades out quickly, then the new one fades
+     * in as it grows to full size. Each page has its own tab bar in the same place, so the bar stays put and
+     * its pill slides over.
+     */
     private fun tab(h: FrameLayout, old: View, new: View) {
+        val body = new.findViewWithTag<View>(Page.BODY)
+        if (body == null) { h.addView(new, match()); h.removeView(old); return }
+        // The new page is clear until the old one has gone, so the old one can be seen fading out under it.
+        val pageColour = new.background
+        new.background = null
+        h.setBackgroundColor(col(R.color.bg))
         h.addView(new, match())
-        h.removeView(old)
-        val body = new.findViewWithTag<View>(Page.BODY) ?: return
-        val anim = android.animation.ObjectAnimator.ofPropertyValuesHolder(body,
+        body.alpha = 0f
+        body.pivotX = h.width / 2f; body.pivotY = 0f
+        body.scaleX = 0.96f; body.scaleY = 0.96f
+        val out = android.animation.ObjectAnimator.ofFloat(old, View.ALPHA, 1f, 0f).apply {
+            duration = 100
+            interpolator = Motion.easeInOut
+        }
+        val into = android.animation.ObjectAnimator.ofPropertyValuesHolder(body,
             android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 0f, 1f),
-            android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, dpf(10f), 0f)).apply {
-            duration = 280
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 0.96f, 1f),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.96f, 1f)).apply {
+            startDelay = 90
+            duration = 230
             interpolator = Motion.decelerate
+        }
+        val both = android.animation.AnimatorSet().apply {
+            playTogether(out, into)
             addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(a: android.animation.Animator) { running.remove(a); body.alpha = 1f; body.translationY = 0f }
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    running.remove(a)
+                    h.removeView(old); old.alpha = 1f
+                    new.background = pageColour
+                    body.alpha = 1f; body.scaleX = 1f; body.scaleY = 1f
+                }
             })
         }
-        running.add(anim)
-        anim.start()
+        running.add(both)
+        both.start()
     }
 
     /**

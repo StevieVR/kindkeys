@@ -360,7 +360,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
 
     private fun refreshOverlay() {
         val node = fieldNode
-        if (node == null || !lastVerdict.showWarning || !node.refresh()) {
+        if (node == null || !lastVerdict.showWarning || !prefs.rules.warnings || !node.refresh()) {
             overlay.hide()
             return
         }

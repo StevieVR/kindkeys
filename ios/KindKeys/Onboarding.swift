@@ -3,7 +3,6 @@ import SwiftUI
 /// First launch: what ReThink is, then whose iPhone this is.
 struct WelcomeView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var showServer = false
 
     var body: some View {
         NavigationStack {
@@ -35,72 +34,10 @@ struct WelcomeView: View {
                     NavigationLink { ChildIntroView() } label: { WideLabel("Set Up My Child's iPhone") }
                         .glassButton()
                         .accessibilityIdentifier("welcome.child")
-                    Button("Server Settings") { showServer = true }
-                        .font(.footnote)
-                        .padding(.top, 2)
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
             }
-            .sheet(isPresented: $showServer) { ServerSettingsView() }
-        }
-    }
-}
-
-/// Where ReThink's server is. Only needed for testing: the app has its server built in.
-struct ServerSettingsView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var server = SharedStore.shared.serverURL
-    @State private var checking = false
-    @State private var result: String?
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("rethink.example.com", text: $server)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("server.address")
-                } header: {
-                    Text("Server Address")
-                } footer: {
-                    Text("Leave this as it is unless you run your own ReThink server.")
-                }
-                Section {
-                    Button {
-                        Task { await check() }
-                    } label: {
-                        HStack { Text("Test Connection"); Spacer(); if checking { ProgressView() } }
-                    }
-                    if let result { Text(result).foregroundStyle(.secondary) }
-                }
-            }
-            .navigationTitle("Server")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        SharedStore.shared.serverURL = Api.normalize(server)
-                        dismiss()
-                    }
-                    .accessibilityIdentifier("server.save")
-                }
-            }
-        }
-    }
-
-    private func check() async {
-        checking = true
-        defer { checking = false }
-        struct Health: Codable { let ok: Bool; let version: String? }
-        do {
-            let h: Health = try await Api(server).get("/healthz", token: nil)
-            result = h.ok ? "Connected (ReThink server \(h.version ?? "")). " : "That isn't a ReThink server."
-        } catch {
-            result = error.localizedDescription
         }
     }
 }

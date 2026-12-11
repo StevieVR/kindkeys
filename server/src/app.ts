@@ -902,6 +902,8 @@ async function postLocation(c: Ctx, dev: Row): Promise<Result> {
 async function postRequest(c: Ctx, dev: Row): Promise<Result> {
   const kind = text(c.body.kind, 10);
   if (!["time", "app", "site"].includes(kind)) throw new HttpError(400, "Unknown kind of request.");
+  const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
+  if (!readPolicy(ch?.policy ?? null).phone.requests) throw new HttpError(403, "Your parent turned off requests.");
   if (await tooMany(c, "request:" + dev.id, 30, HOUR)) throw new HttpError(429, "That's a lot of requests. Wait a while before asking again.");
   await failed(c, "request:" + dev.id);
   const d = typeof c.body.detail === "object" && c.body.detail ? c.body.detail : {};

@@ -195,7 +195,7 @@ struct AddChildView: View {
                 }
             }
             .navigationDestination(item: $created) { child in
-                LinkPhoneView(child: child) { dismiss() }
+                ChooseFeaturesView(child: child) { dismiss() }
             }
         }
     }
@@ -218,6 +218,106 @@ struct AddChildView: View {
 // MARK: - Linking a phone
 
 /// Shows a QR code and a 6-digit code for the child's phone, then asks the parent to approve it.
+/// Straight after Add Child: everything ReThink can do on the child's phone, on or off, before a phone is linked.
+struct ChooseFeaturesView: View {
+    let child: Child
+    let done: () -> Void
+    @EnvironmentObject private var model: AppModel
+    @State private var policy: Policy?
+    @State private var busy = false
+    @State private var error: String?
+    @State private var linking = false
+
+    init(child: Child, done: @escaping () -> Void) {
+        self.child = child
+        self.done = done
+        _policy = State(initialValue: child.policy)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Everything ReThink can do on \(child.name)'s phone. You can change any of it later on \(child.name)'s page.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+            }
+            if let p = Binding($policy) {
+                Section {
+                    Toggle(isOn: p.warns) { SettingsRow(symbol: "hand.raised.fill", title: "Message Warnings") }
+                    Toggle(isOn: p.keyboard.alerts) { SettingsRow(symbol: "exclamationmark.bubble.fill", title: "Hurtful Message Alerts") }
+                    Toggle(isOn: p.keyboard.wellbeing) { SettingsRow(symbol: "heart.fill", title: "Wellbeing Alerts") }
+                    Toggle(isOn: p.incomingOn) { SettingsRow(symbol: "tray.and.arrow.down.fill", title: "Incoming Messages", value: "Android") }
+                } header: {
+                    Text("Messages")
+                } footer: {
+                    Text("Warnings ask “Are you sure?” before a hurtful message is sent. Alerts tell you when one is sent anyway, or if \(child.name) seems to be struggling.")
+                }
+                Section {
+                    Toggle(isOn: p.dailyLimitsOn) { SettingsRow(symbol: "hourglass", title: "Daily Limits") }
+                    Toggle(isOn: p.screenTime.downtime.enabled) { SettingsRow(symbol: "moon.fill", title: "Downtime") }
+                    Toggle(isOn: p.screenTime.schoolTime.enabled) { SettingsRow(symbol: "graduationcap.fill", title: "School Time") }
+                    Toggle(isOn: p.apps.approveNew) { SettingsRow(symbol: "checkmark.seal.fill", title: "Ask to Use New Apps") }
+                } header: {
+                    Text("Screen Time")
+                } footer: {
+                    Text("Daily limits start at 2 hours on school days and 3 at weekends, downtime is 9 pm to 7 am, and school time 8:30 am to 3 pm on weekdays. Change them on \(child.name)'s page. Enforced on Android phones.")
+                }
+                Section {
+                    Toggle(isOn: p.web.blockAdult) { SettingsRow(symbol: "hand.raised.slash.fill", title: "Block Adult Websites") }
+                    Toggle(isOn: p.web.safeSearch) { SettingsRow(symbol: "magnifyingglass", title: "SafeSearch") }
+                    Toggle(isOn: p.searchAlertsOn) { SettingsRow(symbol: "exclamationmark.magnifyingglass", title: "Worrying Searches") }
+                } header: {
+                    Text("Websites")
+                } footer: {
+                    Text("You're told about worrying searches, never everything searched.")
+                }
+                Section {
+                    Toggle(isOn: p.location.enabled) { SettingsRow(symbol: "location.fill", title: "Share Location") }
+                    Toggle(isOn: p.placeAlertsOn) { SettingsRow(symbol: "mappin.circle.fill", title: "Arrive & Leave Alerts") }
+                } header: {
+                    Text("Location")
+                } footer: {
+                    Text("For places you add, like Home or School.")
+                }
+                Section {
+                    Toggle(isOn: p.sosButton) { SettingsRow(symbol: "sos.circle.fill", title: "SOS Button") }
+                    Toggle(isOn: p.requestsOn) { SettingsRow(symbol: "hand.raised.fill", title: "Requests") }
+                    Toggle(isOn: p.uninstallProtection) { SettingsRow(symbol: "lock.fill", title: "Uninstall Protection", value: "Android") }
+                } header: {
+                    Text("On \(child.name)'s Phone")
+                } footer: {
+                    Text("Requests let \(child.name) ask for more time, an app or a website.")
+                }
+            }
+            if let error { Section { ErrorText(message: error) } }
+        }
+        .navigationTitle("Choose What's On")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Next") { Task { await next() } }
+                    .disabled(busy)
+                    .accessibilityIdentifier("features.next")
+            }
+        }
+        .navigationDestination(isPresented: $linking) { LinkPhoneView(child: child, done: done) }
+    }
+
+    private func next() async {
+        guard let token = model.token else { return }
+        guard let policy else { linking = true; return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await model.api.put("/v1/children/\(child.id)/policy", token: token, value: ["policy": policy])
+            linking = true
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
 struct LinkPhoneView: View {
     let child: Child
     var done: (() -> Void)?
@@ -340,6 +440,8 @@ struct ChildDetailView: View {
     @State private var detail: ChildDetail?
     @State private var policy: Policy?
     @State private var week: [UsageDay] = []
+    /// The day whose bar was tapped ("yyyy-MM-dd"), or nil for today.
+    @State private var pickedDay: String?
     @State private var error: String?
     @State private var addingPhone = false
     @State private var confirmRemove = false
@@ -358,6 +460,7 @@ struct ChildDetailView: View {
                 limits(detail, policy: policy)
                 keyboard(policy: policy)
                 location(detail, policy: policy)
+                phoneSection(detail.child.name, policy: policy)
                 Section {
                     NavigationLink { AlertsList(childId: childId, title: "\(detail.child.name)'s Alerts") } label: {
                         SettingsRow(symbol: "bell.fill", title: "Alerts",
@@ -418,19 +521,44 @@ struct ChildDetailView: View {
     }
 
     private func screenTime(_ d: ChildDetail) -> some View {
-        Section {
+        // Tapping a day's bar shows that day's total and top apps; today is shown at first.
+        let picked = pickedDay ?? d.today.day
+        let isToday = picked == d.today.day
+        let shown = week.first { $0.day == picked } ?? week.last
+        let title = isToday ? "Today"
+            : Calendar.current.isDateInYesterday(date(of: picked)) ? "Yesterday"
+            : date(of: picked).formatted(.dateTime.weekday(.wide))
+        let counted = week.contains(where: { $0.minutes > 0 })
+        return Section {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Today").font(.subheadline).foregroundStyle(.secondary)
-                Text(minutesText(d.today.minutes)).font(.system(.largeTitle, design: .rounded).weight(.semibold))
-                if let b = d.today.bonusMinutes, b > 0 {
+                Text(title).font(.subheadline).foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
+                Text(minutesText(isToday ? d.today.minutes : shown?.minutes ?? 0)).font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                    .contentTransition(.numericText())
+                if isToday, let b = d.today.bonusMinutes, b > 0 {
                     Text("Includes \(minutesText(b)) of extra time").font(.footnote).foregroundStyle(.secondary)
                 }
-                if week.contains(where: { $0.minutes > 0 }) {
+                if counted {
                     Chart(week) { day in
                         BarMark(x: .value("Day", date(of: day.day), unit: .day), y: .value("Minutes", day.minutes))
-                            .foregroundStyle(day.day == d.today.day ? Color.ink : Color(uiColor: .systemGray3))
+                            .foregroundStyle(day.day == picked ? Color.ink : Color(uiColor: .systemGray3))
                             .cornerRadius(4)
                     }
+                    .chartOverlay { proxy in
+                        GeometryReader { geo in
+                            Rectangle().fill(.clear).contentShape(Rectangle())
+                                .onTapGesture { location in
+                                    guard let plot = proxy.plotFrame else { return }
+                                    let x = location.x - geo[plot].origin.x
+                                    guard let tapped: Date = proxy.value(atX: x),
+                                          let hit = week.first(where: { Calendar.current.isDate(date(of: $0.day), inSameDayAs: tapped) })
+                                    else { return }
+                                    pickedDay = hit.day == d.today.day ? nil : hit.day
+                                }
+                        }
+                    }
+                    .sensoryFeedback(.selection, trigger: pickedDay)
+                    .accessibilityHint("Tap a day to see it.")
                     // One letter under each day, as in Apple's Screen Time.
                     .chartXAxis {
                         AxisMarks(values: .stride(by: .day)) { _ in
@@ -443,10 +571,13 @@ struct ChildDetailView: View {
                 }
             }
             .padding(.vertical, 6)
-            if let top = week.last?.apps.prefix(3), !top.isEmpty {
+            .animation(.smooth(duration: 0.25), value: pickedDay)
+            if let top = shown?.apps.prefix(3), !top.isEmpty {
                 ForEach(Array(top), id: \.package) { app in
                     HStack { Text(app.name); Spacer(); Text(minutesText(app.minutes)).foregroundStyle(.secondary) }
                 }
+            } else if counted {
+                Text(isToday ? "No screen time yet today" : "No screen time counted").foregroundStyle(.secondary)
             }
             Menu {
                 ForEach([15, 30, 60, 120], id: \.self) { m in
@@ -509,6 +640,9 @@ struct ChildDetailView: View {
 
     private func keyboard(policy: Binding<Policy>) -> some View {
         Section {
+            Toggle(isOn: policy.warns) {
+                SettingsRow(symbol: "hand.raised.fill", title: "Message Warnings")
+            }
             Toggle(isOn: policy.keyboard.alerts) {
                 SettingsRow(symbol: "exclamationmark.bubble.fill", title: "Hurtful Message Alerts")
             }
@@ -525,7 +659,19 @@ struct ChildDetailView: View {
         } header: {
             Text("Messages")
         } footer: {
-            Text("You're told when a message ReThink warned about is sent anyway, or a message suggests your child is struggling. Turn off “Include the Message” to be told only that one was sent. “Incoming Messages” checks messages your child gets on Android phones, to catch bullying.")
+            Text("Message Warnings ask “Are you sure?” before a hurtful message is sent. You're told when one is sent anyway, or a message suggests your child is struggling. Turn off “Include the Message” to be told only that one was sent. “Incoming Messages” checks messages your child gets on Android phones, to catch bullying.")
+        }
+    }
+
+    private func phoneSection(_ name: String, policy: Binding<Policy>) -> some View {
+        Section {
+            Toggle(isOn: policy.sosButton) { SettingsRow(symbol: "sos.circle.fill", title: "SOS Button") }
+            Toggle(isOn: policy.requestsOn) { SettingsRow(symbol: "hand.raised.fill", title: "Requests") }
+            Toggle(isOn: policy.uninstallProtection) { SettingsRow(symbol: "lock.fill", title: "Uninstall Protection", value: "Android") }
+        } header: {
+            Text("On \(name)'s Phone")
+        } footer: {
+            Text("SOS tells you right away, with where the phone is. Requests let \(name) ask for more time, an app or a website. With uninstall protection, you're told if ReThink is removed from an Android phone.")
         }
     }
 

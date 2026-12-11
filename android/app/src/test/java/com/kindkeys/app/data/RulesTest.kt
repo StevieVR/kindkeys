@@ -80,6 +80,20 @@ class RulesTest {
         assertEquals(BlockKind.BLOCKED_APP, r.appBlock("com.bad", "App", sunday, at("12:00"), emptyMap(), 0, false, emptySet())?.kind)
     }
 
+    @Test fun downtimeWorksWithoutDailyLimits() {
+        val r = rules("""{"screenTime": {"enabled": false, "downtime": {"enabled": true, "start": "21:00", "end": "07:00"}}}""")
+        assertEquals(BlockKind.DOWNTIME, r.appBlock("com.ok", "App", sunday, at("22:00"), emptyMap(), 0, false, emptySet())?.kind)
+        assertNull(r.appBlock("com.ok", "App", sunday, at("12:00"), mapOf("com.ok" to 600), 0, false, emptySet()))
+    }
+
+    @Test fun noAskButtonsWhenRequestsAreOff() {
+        val r = rules("""{"apps": {"blocked": ["com.bad"]}, "phone": {"requests": false, "sos": false}}""")
+        assertNull(r.appBlock("com.bad", "App", sunday, at("12:00"), emptyMap(), 0, false, emptySet())!!.ask)
+        assertEquals("Ask to Use It", family.appBlock("com.bad", "App", sunday, at("12:00"), emptyMap(), 0, false, emptySet())!!.ask)
+        assertFalse(r.sosOn)
+        assertTrue(family.sosOn && family.requestsOn && family.warnings && family.uninstallProtection)
+    }
+
     @Test fun websites() {
         assertNull(family.siteBlock("www.wikipedia.org"))
         assertEquals(BlockKind.WEBSITE, family.siteBlock("bad.example.com")?.kind)

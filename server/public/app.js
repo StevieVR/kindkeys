@@ -36,20 +36,39 @@ function show(...kids) {
   // tap stays where it is while its pill slides over.
   const withTabs = !!bar && parts.includes(bar.nav);
   if (withTabs) parts = parts.filter((p) => p !== bar.nav);
-  $app.replaceChildren(...parts);
   const m = move;
   move = null;
   const animate = m && !reduceMotion.matches && !!$app.animate;
+  if (animate) leave(m);
+  $app.replaceChildren(...parts);
   if (bar) {
     const appears = withTabs && bar.nav.hidden;
     bar.nav.hidden = !withTabs;
     if (appears && animate && m !== "tab") bar.nav.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" });
   }
   if (!animate) return;
-  const from = m === "push" ? "translateX(48px)" : m === "pop" ? "translateX(-48px)" : "translateY(10px)";
-  const timing = m === "tab" ? { duration: 280, easing: "cubic-bezier(.2, .8, .2, 1)" } : { duration: m === "fade" ? 360 : 420, easing: IOS_EASE };
+  const from = m === "push" ? "translateX(48px)" : m === "pop" ? "translateX(-48px)" : m === "tab" ? "translateY(8px) scale(.985)" : "translateY(10px)";
+  // A new tab waits for the old one to fade out first; other pages cross over it.
+  const timing = m === "tab" ? { duration: 260, delay: 90, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "backwards" } : { duration: m === "fade" ? 360 : 420, easing: IOS_EASE };
   // Each part moves by itself rather than the whole page, as it always has.
   for (const el of parts) if (el instanceof Element) el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], timing);
+}
+
+/**
+ * The page being left goes too, rather than vanishing: a copy of it, where it is on the screen, fades out over
+ * the new one (and slides the other way when pages move sideways). The copy can't be clicked.
+ */
+function leave(m) {
+  if (!$app.firstChild) return;
+  const r = $app.getBoundingClientRect();
+  const ghost = h("div", { class: "leaving", "aria-hidden": "true",
+    style: `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${Math.min(r.height, innerHeight - r.top)}px` }, ...$app.childNodes);
+  ghost.inert = true;
+  document.body.append(ghost);
+  const to = m === "push" ? "translateX(-32px)" : m === "pop" ? "translateX(48px)" : m === "tab" ? "scale(.985)" : "none";
+  const a = ghost.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: to }],
+    { duration: m === "tab" ? 110 : 220, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" });
+  a.onfinish = a.oncancel = () => ghost.remove();
 }
 
 /** A placeholder while a page loads: shown without using up the page's arrival animation. */
@@ -114,6 +133,7 @@ const ICONS = {
   "download": '<path d="M12 15V3" /> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <path d="m7 10 5 5 5-5" />',
   "file-text": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" />',
   "house": '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />',
+  "hand": '<path d="M18,11 L18,6 C18,4.895,17.105,4,16,4 C14.895,4,14,4.895,14,6" /><path d="M14,10 L14,4 C14,2.895,13.105,2,12,2 C10.895,2,10,2.895,10,4 L10,6" /><path d="M10,10.5 L10,6 C10,4.895,9.105,4,8,4 C6.895,4,6,4.895,6,6 L6,14" /><path d="M18,8 C18,6.895,18.895,6,20,6 C21.105,6,22,6.895,22,8 L22,14 C22,18.418,18.418,22,14,22 L12,22 C9.2,22,7.5,21.14,6.01,19.66 L2.41,16.06 C1.695,15.269,1.727,14.056,2.483,13.303 C3.238,12.55,4.451,12.523,5.24,13.24 L7,15" />',
 };
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -747,7 +767,7 @@ function addChildDialog() {
         const r = await api("POST", "/v1/children", { name: name.value, birthYear: born });
         dismiss(dlg);
         await refresh();
-        open(() => linkPage(r.child));
+        open(() => choosePage(r.child));
       } catch (e2) { showError(err, e2); }
     },
   }, h("h1", { class: "large", style: "font-size:28px" }, "Add Child"),
@@ -757,6 +777,51 @@ function addChildDialog() {
   document.body.append(dlg);
   dlg.showModal();
   name.focus();
+}
+
+/** Straight after Add Child: everything ReThink can do on the child's phone, on or off, before a phone is linked. */
+function choosePage(child) {
+  const p = child.policy, n = child.name, err = errorBox();
+  p.phone = p.phone || {};
+  const sw = (glyphName, title, sub, value, change) => row(icon(glyphName),
+    h("div", { class: "grow" }, h("div", {}, title), sub ? h("div", { class: "sub" }, sub) : null), toggle(value, change));
+  const next = h("button", { class: "btn", onclick: async () => {
+    next.disabled = true;
+    try { await api("PUT", `/v1/children/${child.id}/policy`, { policy: p }); open(() => linkPage(child)); }
+    catch (e) { showError(err, e); next.disabled = false; }
+  } }, "Next");
+  show(nav("", close), h("h1", { class: "large" }, "Choose What's On"),
+    h("p", { class: "subtitle" }, `Everything ReThink can do on ${n}'s phone. You can change any of it later on ${n}'s page.`),
+    section("Messages", [
+      sw("hand", "Message Warnings", "Asks “Are you sure?” before a hurtful message is sent", p.keyboard.warn !== false, (v) => { p.keyboard.warn = v; }),
+      sw("triangle-alert", "Hurtful Message Alerts", "Tells you when one is sent anyway", p.keyboard.alerts, (v) => { p.keyboard.alerts = v; }),
+      sw("heart", "Wellbeing Alerts", `Tells you if ${n} seems to be struggling`, p.keyboard.wellbeing, (v) => { p.keyboard.wellbeing = v; }),
+      sw("inbox", "Incoming Messages", `Android: checks messages ${n} receives for bullying`, p.keyboard.incoming, (v) => { p.keyboard.incoming = v; }),
+    ]),
+    section("Screen Time", [
+      sw("hourglass", "Daily Limits", null, p.screenTime.enabled, (v) => {
+        p.screenTime.enabled = v;
+        if (v && p.screenTime.dailyMinutes.every((m) => m == null)) p.screenTime.dailyMinutes = [180, 120, 120, 120, 120, 120, 180];
+      }),
+      sw("moon", "Downtime", "Bedtime, 9 pm to 7 am", p.screenTime.downtime.enabled, (v) => { p.screenTime.downtime.enabled = v; }),
+      sw("book-open", "School Time", "Lessons, 8:30 am to 3 pm on weekdays", p.screenTime.schoolTime.enabled, (v) => { p.screenTime.schoolTime.enabled = v; }),
+      sw("badge-check", "Approve New Apps", null, p.apps.approveNew, (v) => { p.apps.approveNew = v; }),
+    ], `Daily limits start at 2 hours on school days and 3 at weekends. Set the hours and times on ${n}'s page. Enforced on Android phones.`),
+    section("Websites", [
+      sw("shield", "Block Adult Websites", null, p.web.blockAdult, (v) => { p.web.blockAdult = v; }),
+      sw("globe", "SafeSearch", null, p.web.safeSearch, (v) => { p.web.safeSearch = v; }),
+      sw("search", "Worrying Searches", "Tells you about worrying ones, never everything searched", p.web.searchAlerts, (v) => { p.web.searchAlerts = v; }),
+    ]),
+    section("Location", [
+      sw("navigation", "Share Location", null, p.location.enabled, (v) => { p.location.enabled = v; }),
+      sw("map-pin", "Arrive & Leave Alerts", "For places you add, like Home or School", p.location.placeAlerts, (v) => { p.location.placeAlerts = v; }),
+    ]),
+    section(`On ${n}'s Phone`, [
+      sw("siren", "SOS Button", "Tells you right away, with where the phone is", p.phone.sos !== false, (v) => { p.phone.sos = v; }),
+      sw("message-square", "Requests", `${n} can ask for more time, an app or a website`, p.phone.requests !== false, (v) => { p.phone.requests = v; }),
+      sw("lock", "Uninstall Protection", "Android: you're told if ReThink is removed", p.phone.uninstallProtection !== false, (v) => { p.phone.uninstallProtection = v; }),
+    ]),
+    err, h("div", { class: "buttons" }, next));
 }
 
 /** The QR code a child's phone scans, black on a white card (cameras need dark on light, even in dark mode). */
@@ -842,25 +907,42 @@ async function childPage(id) {
   };
   const set = (fn) => (v) => { fn(v); save(); };
   let risen = false; // the bars rise from the bottom when the page opens, not each time it's drawn again
+  let picked = week.days.length - 1; // the week's last day is today; tapping another day's bar shows that day
   const draw = () => {
     const max = Math.max(60, ...week.days.map((x) => x.minutes));
     const st = p.screenTime;
-    show(nav("", close),
-      h("div", { class: "hero" }, avatar(c.name, 84), h("h2", {}, c.name), c.birthYear ? h("p", {}, `Age ${new Date().getFullYear() - c.birthYear}`) : null),
-      section("Screen Time", [
-        h("div", { class: "row", style: "display:block" },
-          h("div", { class: "notice" }, "Today"), h("div", { class: "big" }, minutes(d.today.minutes)),
-          d.today.bonusMinutes ? h("div", { class: "notice" }, `Includes ${minutes(d.today.bonusMinutes)} of extra time`) : null,
-          week.days.some((x) => x.minutes > 0) ? h("div", { class: "bars" + (risen ? "" : " rise") }, week.days.map((x) => h("div", {},
-            h("span", { class: "bar" + (x.day === d.today.day ? " today" : ""), style: `height:${(x.minutes / max) * 90}%`, title: minutes(x.minutes) }),
-            h("small", {}, DAYS[new Date(x.day + "T12:00:00").getDay()].slice(0, 1))))) : null),
-        ...(week.days.at(-1)?.apps || []).slice(0, 3).map((a) => row(h("div", { class: "grow" }, a.name), h("div", { class: "value" }, minutes(a.minutes)))),
-        row(h("div", { class: "grow" }, "Give Extra Time Today"), ruler(steps(5, 240, 5), null,
+    const counted = week.days.some((x) => x.minutes > 0);
+    const dayName = h("div", { class: "notice" }), total = h("div", { class: "big" }), extra = h("div", { class: "notice" });
+    let appRows = [];
+    const giveRow = row(h("div", { class: "grow" }, "Give Extra Time Today"), ruler(steps(5, 240, 5), null,
           attempt("Couldn't Give Extra Time", async (m) => {
             await api("POST", `/v1/children/${id}/bonus`, { minutes: m });
             childPage(id);
-          }), { say: minutes, mark: (m) => (m % 30 ? null : short(m)), action: "Give Time", start: 30 })),
-      ], hasIPhone ? `Screen time is counted on Android phones. For iPhones, see Apple's Screen Time on your own iPhone (Settings › Screen Time › ${c.name}).` : null),
+          }), { say: minutes, mark: (m) => (m % 30 ? null : short(m)), action: "Give Time", start: 30 }));
+    const showDay = (i, fade) => {
+      const x = week.days[i], last = week.days.length - 1, isToday = i === last;
+      dayName.textContent = isToday ? "Today" : i === last - 1 ? "Yesterday" : DAYS[new Date(x.day + "T12:00:00").getDay()];
+      total.textContent = minutes(isToday ? d.today.minutes : x.minutes);
+      extra.textContent = isToday && d.today.bonusMinutes ? `Includes ${minutes(d.today.bonusMinutes)} of extra time` : "";
+      extra.hidden = !extra.textContent;
+      for (const r of appRows) r.remove();
+      appRows = (x.apps || []).slice(0, 3).map((a) => row(h("div", { class: "grow" }, a.name), h("div", { class: "value" }, minutes(a.minutes))));
+      if (!appRows.length && counted) appRows = [row(h("div", { class: "grow notice" }, isToday ? "No screen time yet today" : "No screen time counted"))];
+      giveRow.before(...appRows);
+      bars.forEach((b, k) => { b.classList.toggle("today", k === i); b.setAttribute("aria-pressed", String(k === i)); });
+      if (fade) for (const el of [dayName, total, ...appRows]) el.animate?.([{ opacity: 0.3 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+    };
+    const bars = week.days.map((x, i) => h("button", { type: "button", class: "bar", style: `height:${(x.minutes / max) * 90}%`,
+      "aria-label": `${DAYS[new Date(x.day + "T12:00:00").getDay()]}: ${minutes(x.minutes)}`,
+      onclick: () => { if (picked !== i) { picked = i; showDay(i, !reduceMotion.matches); } } }));
+    const summary = h("div", { class: "row", style: "display:block" }, dayName, total, extra,
+      counted ? h("div", { class: "bars" + (risen ? "" : " rise") }, week.days.map((x, i) => h("div", {}, bars[i],
+        h("small", { "aria-hidden": "true" }, DAYS[new Date(x.day + "T12:00:00").getDay()].slice(0, 1))))) : null);
+    const screenTime = section("Screen Time", [summary, giveRow], hasIPhone ? `Screen time is counted on Android phones. For iPhones, see Apple's Screen Time on your own iPhone (Settings › Screen Time › ${c.name}).` : null);
+    showDay(picked, false);
+    show(nav("", close),
+      h("div", { class: "hero" }, avatar(c.name, 84), h("h2", {}, c.name), c.birthYear ? h("p", {}, `Age ${new Date().getFullYear() - c.birthYear}`) : null),
+      screenTime,
       section("Phones", [
         ...(c.devices || []).map((dev) => row(
           h("div", { class: "grow" }, h("div", {}, dev.name), h("div", { class: "sub" }, [`Seen ${ago(dev.lastSeen)}`,
@@ -900,12 +982,13 @@ async function childPage(id) {
         p.web.allowListOnly ? null : hostRow("Never Allow", p.web.blocked, save, draw),
         row(icon("search"), h("div", { class: "grow" }, "Worrying Searches"), toggle(p.web.searchAlerts, set((v) => { p.web.searchAlerts = v; }))),
       ].filter(Boolean), "On Android, adult websites are blocked in every app. You're told about searches for things like self-harm or adult content (only those, never everything searched), on Android and when typed with ReThink Keyboard on iPhone."),
-      section("ReThink Keyboard", [
+      section("Messages", [
+        row(icon("hand"), h("div", { class: "grow" }, "Message Warnings"), toggle(p.keyboard.warn !== false, set((v) => { p.keyboard.warn = v; }))),
         row(icon("triangle-alert"), h("div", { class: "grow" }, "Hurtful Message Alerts"), toggle(p.keyboard.alerts, set((v) => { p.keyboard.alerts = v; }))),
         row(icon("message-square"), h("div", { class: "grow" }, "Include the Message"), toggle(p.keyboard.shareText, set((v) => { p.keyboard.shareText = v; }))),
         row(icon("heart"), h("div", { class: "grow" }, "Wellbeing Alerts"), toggle(p.keyboard.wellbeing, set((v) => { p.keyboard.wellbeing = v; }))),
         row(icon("inbox"), h("div", { class: "grow" }, h("div", {}, "Incoming Messages"), h("div", { class: "sub" }, "Android")), toggle(p.keyboard.incoming, set((v) => { p.keyboard.incoming = v; }))),
-      ], `You're told when a message ReThink warned about is sent anyway, or a message suggests your child is struggling. With Incoming Messages on, ${c.name}'s Android phone also checks messages they receive, and tells you only about hurtful or worrying ones.`),
+      ], `Message Warnings ask ${c.name} “Are you sure?” before a hurtful message is sent. You're told when one is sent anyway, or a message suggests ${c.name} is struggling. With Incoming Messages on, ${c.name}'s Android phone also checks messages they receive, and tells you only about hurtful or worrying ones.`),
       section("Location", [
         row(icon("navigation"), h("div", { class: "grow" }, "Share Location"), toggle(p.location.enabled, set((v) => { p.location.enabled = v; draw(); }))),
         p.location.enabled ? (d.location
@@ -922,6 +1005,12 @@ async function childPage(id) {
           p.location.places.length < 20 ? buttonRow("Add Place", () => placeDialog(c, d.location, (pl) => { p.location.places.push(pl); save(); draw(); }), false, "plus") : null,
         ] : []),
       ].filter(Boolean), `${c.name} is asked before their phone shares its location, and can see that it's on. Add places like Home or School to be told when they arrive or leave.`),
+      section(`On ${c.name}'s Phone`, [
+        row(icon("siren"), h("div", { class: "grow" }, "SOS Button"), toggle(p.phone?.sos !== false, set((v) => { p.phone = { ...p.phone, sos: v }; }))),
+        row(icon("message-square"), h("div", { class: "grow" }, "Requests"), toggle(p.phone?.requests !== false, set((v) => { p.phone = { ...p.phone, requests: v }; }))),
+        row(icon("lock"), h("div", { class: "grow" }, h("div", {}, "Uninstall Protection"), h("div", { class: "sub" }, "Android")),
+          toggle(p.phone?.uninstallProtection !== false, set((v) => { p.phone = { ...p.phone, uninstallProtection: v }; }))),
+      ], `SOS tells you right away, with where the phone is. Requests let ${c.name} ask for more time, an app or a website. With uninstall protection, you're told if ReThink is removed from an Android phone.`),
       section(null, [linkRow(() => open(() => alertsPage(id)), icon("bell"), h("div", { class: "grow" }, "Alerts"),
         h("div", { class: "value" }, String(state.alerts.filter((a) => a.childId === id && a.level !== "info").length)))]),
       hasIPhone ? section("Limits on iPhone", [row(h("div", { class: "notice" },

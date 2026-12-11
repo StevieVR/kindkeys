@@ -162,7 +162,7 @@ object Protections {
         val p = JSONObject()
             .put("guard", guard(c))
             .put("usageAccess", Usage.hasAccess(c))
-            .put("deviceAdmin", admin(c))
+            .apply { if (rules.uninstallProtection) put("deviceAdmin", admin(c)) }
             .put("notifications", notifications(c))
         if (rules.locationOn) p.put("location", location(c))
         if (FilterVpn.wanted(rules)) p.put("webFilter", FilterVpn.allowed(c) && !privateDnsBypass(c))

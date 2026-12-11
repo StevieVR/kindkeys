@@ -61,9 +61,19 @@ class Rules(json: JSONObject) {
     val blockedSites = set(web?.optJSONArray("blocked"))
     val searchAlerts = web?.optBoolean("searchAlerts", true) ?: true
     val locationOn = json.optJSONObject("location")?.optBoolean("enabled", false) ?: false
+    /** The "Are you sure?" warning before a hurtful message is sent. */
+    val warnings = keyboard?.optBoolean("warn", true) ?: true
     val keyboardAlerts = keyboard?.optBoolean("alerts", true) ?: true
     val wellbeingAlerts = keyboard?.optBoolean("wellbeing", true) ?: true
     val incomingOn = keyboard?.optBoolean("incoming", false) ?: false
+    private val phone = json.optJSONObject("phone")
+    val sosOn = phone?.optBoolean("sos", true) ?: true
+    /** The child can ask for more time, an app or a website. */
+    val requestsOn = phone?.optBoolean("requests", true) ?: true
+    val uninstallProtection = phone?.optBoolean("uninstallProtection", true) ?: true
+
+    /** A block screen's button for asking the parent, if the child may ask. */
+    private fun ask(label: String) = label.takeIf { requestsOn }
 
     fun dailyLimit(day: Int): Int? = if (screenTimeOn) dailyMinutes.getOrNull(day) else null
 
@@ -80,26 +90,26 @@ class Rules(json: JSONObject) {
     ): Block? {
         if (pkg in alwaysAllowed) return null
         if (locked) return Block(BlockKind.LOCKED, "This Phone Is Locked", "Your parent locked this phone for now. Calls and always-allowed apps still work.")
-        if (screenTimeOn && downtime.activeAt(day, minute)) {
-            return Block(BlockKind.DOWNTIME, "Downtime", "It's downtime until ${downtime.endText}. Calls and always-allowed apps still work.", "Ask for More Time")
+        if (downtime.activeAt(day, minute)) {
+            return Block(BlockKind.DOWNTIME, "Downtime", "It's downtime until ${downtime.endText}. Calls and always-allowed apps still work.", ask("Ask for More Time"))
         }
-        if (screenTimeOn && schoolTime.activeAt(day, minute)) {
-            return Block(BlockKind.SCHOOL, "School Time", "$name is paused until ${schoolTime.endText}.", "Ask for More Time")
+        if (schoolTime.activeAt(day, minute)) {
+            return Block(BlockKind.SCHOOL, "School Time", "$name is paused until ${schoolTime.endText}.", ask("Ask for More Time"))
         }
-        if (pkg in blockedApps) return Block(BlockKind.BLOCKED_APP, "$name Isn't Allowed", "Your parent turned off $name.", "Ask to Use It")
+        if (pkg in blockedApps) return Block(BlockKind.BLOCKED_APP, "$name Isn't Allowed", "Your parent turned off $name.", ask("Ask to Use It"))
         if (approveNew && pkg in waiting) return Block(BlockKind.NEW_APP, "Ask to Use $name?", "New apps need a parent's OK first. Your parent has been asked.")
         val limit = dailyLimit(day)
         if (limit != null && countedMinutes(used) >= limit + bonus) {
-            return Block(BlockKind.DAILY_LIMIT, "Time Limit", "You've used your ${duration(limit + bonus)} for today.", "Ask for More Time")
+            return Block(BlockKind.DAILY_LIMIT, "Time Limit", "You've used your ${duration(limit + bonus)} for today.", ask("Ask for More Time"))
         }
         val appLimit = appLimits[pkg]
         if (appLimit != null && (used[pkg] ?: 0) >= appLimit + bonus) {
-            return Block(BlockKind.APP_LIMIT, "Time Limit", "You've reached your ${duration(appLimit + bonus)} limit on $name today.", "Ask for More Time")
+            return Block(BlockKind.APP_LIMIT, "Time Limit", "You've reached your ${duration(appLimit + bonus)} limit on $name today.", ask("Ask for More Time"))
         }
         val category = if (categoryLimits.isEmpty()) null else categoryOf(pkg)
         val categoryLimit = category?.let { categoryLimits[it] }
         if (categoryLimit != null && used.filterKeys { it !in alwaysAllowed && categoryOf(it) == category }.values.sum() >= categoryLimit + bonus) {
-            return Block(BlockKind.CATEGORY_LIMIT, "Time Limit", "You've used your ${duration(categoryLimit + bonus)} for ${CATEGORY_WORDS[category] ?: "these apps"} today.", "Ask for More Time")
+            return Block(BlockKind.CATEGORY_LIMIT, "Time Limit", "You've used your ${duration(categoryLimit + bonus)} for ${CATEGORY_WORDS[category] ?: "these apps"} today.", ask("Ask for More Time"))
         }
         return null
     }
@@ -142,7 +152,7 @@ class Rules(json: JSONObject) {
             blockAdult && ADULT.any { h.contains(it) } -> true
             else -> false
         }
-        return if (blocked) Block(BlockKind.WEBSITE, "$h Isn't Allowed", if (allowListOnly) "Only websites your parent chose can be opened." else "Your parent blocked this website.", "Ask to Visit It") else null
+        return if (blocked) Block(BlockKind.WEBSITE, "$h Isn't Allowed", if (allowListOnly) "Only websites your parent chose can be opened." else "Your parent blocked this website.", ask("Ask to Visit It")) else null
     }
 
     /** A search results page without SafeSearch: the same search with SafeSearch on, or null if it's fine. */

@@ -446,7 +446,6 @@ struct ParentSettingsTab: View {
     @State private var joining = false
     @State private var confirmSignOut = false
     @State private var deleting = false
-    @State private var showServer = false
     @State private var notifications = SharedStore.shared.parentNotifications
     @State private var export: JSONFile?
     @State private var exporting = false
@@ -514,7 +513,6 @@ struct ParentSettingsTab: View {
                 Section {
                     Button("Sign Out") { confirmSignOut = true }
                     Button("Delete Account", role: .destructive) { deleting = true }
-                    Button("Server Settings") { showServer = true }.foregroundStyle(.secondary)
                 } footer: {
                     Text("ReThink \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
                 }
@@ -525,7 +523,6 @@ struct ParentSettingsTab: View {
             }
             .sheet(isPresented: $joining) { JoinFamilyView() }
             .sheet(isPresented: $deleting) { DeleteAccountView() }
-            .sheet(isPresented: $showServer) { ServerSettingsView() }
             .fileExporter(isPresented: $exporting, document: export, contentType: .json,
                           defaultFilename: "rethink-data-\(Date().formatted(.iso8601.year().month().day()))") { _ in export = nil }
         }

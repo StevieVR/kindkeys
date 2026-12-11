@@ -168,6 +168,11 @@ object Sync {
         r.optJSONObject("device")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { prefs.deviceName = it }
         GuardService.rulesChanged()
         FilterVpn.ensure(c)
+        // The parent turned uninstall protection off: ReThink stops being a device admin by itself.
+        if (!prefs.rules.uninstallProtection && Protections.admin(c)) runCatching {
+            c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+                .removeActiveAdmin(android.content.ComponentName(c, com.kindkeys.app.guard.AdminReceiver::class.java))
+        }
     }
 
     /** A parent unlinked this phone (or removed the child): stop applying rules and go back to the start. */

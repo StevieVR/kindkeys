@@ -9,9 +9,11 @@ struct KindKeysApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
-        // UI tests and test builds can point the app at a test server: -server http://127.0.0.1:8787
+        // UI tests can point the app at a test server: -server http://127.0.0.1:8787. Otherwise it always uses
+        // the server built into the app (a server saved by an older version is forgotten).
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-server"), i + 1 < args.count { SharedStore.shared.serverURL = args[i + 1] }
+        else { SharedStore.shared.useBuiltInServer() }
         if args.contains("-resetForTests") { SharedStore.shared.clear() }
         BackgroundRefresh.register()
     }

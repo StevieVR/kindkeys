@@ -230,6 +230,11 @@ test("asking for more time, a new app and a website", async () => {
   const site = await s.call("POST", "/v1/device/requests", { kind: "site", detail: { host: "Wikipedia.org" } }, deviceToken);
   await s.call("POST", `/v1/requests/${site.body.id}`, { decision: "approve" }, token);
   assert.deepEqual((await s.call("GET", `/v1/children/${childId}/policy`, undefined, token)).body.policy.web.allowed, ["wikipedia.org"]);
+
+  // With requests turned off, the phone can't ask.
+  const off = await s.call("PUT", `/v1/children/${childId}/policy`, { phone: { requests: false } }, token);
+  assert.deepEqual(off.body.policy.phone, { sos: true, requests: false, uninstallProtection: true });
+  assert.equal((await s.call("POST", "/v1/device/requests", { kind: "time", detail: { minutes: 15 } }, deviceToken)).status, 403);
 });
 
 test("screen time, location and protections", async () => {

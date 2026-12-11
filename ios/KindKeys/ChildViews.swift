@@ -112,7 +112,6 @@ struct ClaimView: View {
     @State private var claim: ClaimReply?
     @State private var error: String?
     @State private var denied = false
-    @State private var confirmServer: String?
 
     var body: some View {
         VStack(spacing: 24) {
@@ -134,16 +133,6 @@ struct ClaimView: View {
         .padding(24)
         .navigationBarTitleDisplayMode(.inline)
         .task { await run() }
-        .alert("Use a different server?", isPresented: Binding(get: { confirmServer != nil }, set: { if !$0 { confirmServer = nil } })) {
-            Button("Use It") {
-                if let s = confirmServer { SharedStore.shared.serverURL = s }
-                confirmServer = nil
-                Task { await run() }
-            }
-            Button("Cancel", role: .cancel) { error = "This code is for a different ReThink server." }
-        } message: {
-            Text("This code is from \(confirmServer ?? ""). Only use it if your parent showed it to you.")
-        }
     }
 
     private func run() async {
@@ -156,10 +145,7 @@ struct ClaimView: View {
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let value = { (name: String) in items.first { $0.name == name }?.value }
             guard let secret = value("secret") else { error = "That isn't a ReThink code."; return }
-            body["secret"] = secret
-            if let server = value("server").map(Api.normalize), server != Api.normalize(store.serverURL) {
-                if store.serverURL.isEmpty { store.serverURL = server } else if confirmServer == nil { confirmServer = server; return }
-            }
+            body["secret"] = secret // the link's own server is ignored: the app always uses ReThink's
         }
         do {
             let reply: ClaimReply = try await store.api.post("/v1/link/claim", token: nil, json: body)
@@ -398,14 +384,14 @@ struct ChildHomeView: View {
                     }
                     .padding(.vertical, 4)
                 }
-                Section {
+                if policy?.phone?.sos ?? true { Section {
                     Button(role: .destructive) { confirmSOS = true } label: {
                         Label { Text("SOS").font(.headline) } icon: { Image(systemName: "sos.circle.fill") }
                     }
                     .accessibilityIdentifier("child.sos")
                 } footer: {
                     Text("Tells your parents right away, with where this iPhone is. In danger? Call 112 or 999, or use Emergency SOS: hold the side button and a volume button.")
-                }
+                } }
                 Section("ReThink Keyboard") {
                     statusRow("Keyboard turned on", ok: keyboard.on)
                     NavigationLink { KeyboardSetupView() } label: { Text("Keyboard Setup") }
@@ -423,6 +409,8 @@ struct ChildHomeView: View {
                         }
                         SettingsRow(symbol: "location.fill", title: "Location Sharing",
                                     value: policy.location.enabled ? "On" : "Off")
+                        SettingsRow(symbol: "exclamationmark.bubble.fill", title: "Message Warnings",
+                                    value: policy.keyboard.warn ?? true ? "On" : "Off")
                         SettingsRow(symbol: "bell.fill", title: "Parent Told About Flagged Messages",
                                     value: policy.keyboard.alerts ? "Yes" : "No")
                     } header: {
@@ -431,9 +419,11 @@ struct ChildHomeView: View {
                         Text("On iPhone, time limits and app limits are set with Apple's Screen Time.")
                     }
                 }
-                Section("Ask Your Parent") {
-                    Button { asking = .time } label: { SettingsRow(symbol: "hourglass.badge.plus", title: "Ask for More Time") }
-                    Button { asking = .site } label: { SettingsRow(symbol: "safari.fill", title: "Ask to Visit a Website") }
+                if policy?.phone?.requests ?? true {
+                    Section("Ask Your Parent") {
+                        Button { asking = .time } label: { SettingsRow(symbol: "hourglass.badge.plus", title: "Ask for More Time") }
+                        Button { asking = .site } label: { SettingsRow(symbol: "safari.fill", title: "Ask to Visit a Website") }
+                    }
                 }
                 Section {
                     Button("Unlink This iPhone", role: .destructive) { confirmUnlink = true }

@@ -23,9 +23,15 @@ class Prefs(context: Context) {
         get() = str("theme") ?: "light"
         set(v) = put("theme", v)
 
+    /**
+     * ReThink's server. Always the built-in one, except in a debuggable (test) build, where
+     * `adb shell am start -n com.kindkeys.app/.ui.MainActivity --es server <url>` can point it at a test server.
+     */
     var serverUrl: String
-        get() = str("server") ?: ctx.getString(R.string.default_server)
-        set(v) = put("server", v)
+        get() = (if (testBuild) str("server") else null) ?: ctx.getString(R.string.default_server)
+        set(v) { if (testBuild) put("server", v) }
+
+    val testBuild get() = (ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     val api get() = Api(serverUrl)
 
@@ -99,7 +105,7 @@ class Prefs(context: Context) {
         return if (day == today) m else 0
     }
 
-    /** Forget everything except the chosen server. */
+    /** Forget everything except a test build's server and the theme. */
     fun clear() {
         val server = str("server")
         val theme = str("theme")

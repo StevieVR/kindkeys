@@ -17,7 +17,7 @@ class Api(baseUrl: String) {
     fun delete(path: String, token: String?, body: JSONObject? = null) = call("DELETE", path, token, body)
 
     fun call(method: String, path: String, token: String? = null, body: JSONObject? = null): JSONObject {
-        if (base.isEmpty()) throw IOException("Choose a server first, under Server Settings.")
+        if (base.isEmpty()) throw IOException("ReThink isn't set up on this phone.")
         val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 10_000

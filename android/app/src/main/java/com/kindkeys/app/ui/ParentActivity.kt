@@ -215,10 +215,66 @@ class ParentActivity : IosActivity() {
                 year.text.toString().toIntOrNull()?.let { body.put("birthYear", it) }
                 call({ a, t -> a.post("/v1/children", t, body) }) { j ->
                     refresh()
-                    open { linkPhone(j.getJSONObject("child")) }
+                    open { chooseFeatures(j.getJSONObject("child")) }
                 }
             },
         ), listOf(name, year))
+    }
+
+    /** Straight after Add Child: everything ReThink can do on the child's phone, on or off, before a phone is linked. */
+    private fun chooseFeatures(child: JSONObject) {
+        val id = child.getString("id")
+        val name = child.optString("name")
+        val policy = child.optJSONObject("policy") ?: JSONObject().also { child.put("policy", it) }
+        fun group(k: String) = policy.optJSONObject(k) ?: JSONObject().also { policy.put(k, it) }
+        val kb = group("keyboard"); val st = group("screenTime"); val apps = group("apps")
+        val web = group("web"); val loc = group("location"); val phone = group("phone")
+        fun schedule(k: String) = st.optJSONObject(k) ?: JSONObject().also { st.put(k, it) }
+        val p = page(Page(this, "Choose What's On", back = { close() }))
+        p.subtitle("Everything ReThink can do on $name's phone. You can change any of it later on $name's page.")
+        p.section("Messages") {
+            toggle("Message Warnings", kb.optBoolean("warn", true), icon("hand"), sub = "Asks “Are you sure?” before a hurtful message is sent") { kb.put("warn", it) }
+            toggle("Hurtful Message Alerts", kb.optBoolean("alerts", true), icon("exclamationmark.triangle"), sub = "Tells you when one is sent anyway") { kb.put("alerts", it) }
+            toggle("Wellbeing Alerts", kb.optBoolean("wellbeing", true), icon("heart"), sub = "Tells you if $name seems to be struggling") { kb.put("wellbeing", it) }
+            toggle("Incoming Messages", kb.optBoolean("incoming"), icon("tray"), sub = "Android: checks messages $name receives for bullying") { kb.put("incoming", it) }
+        }
+        p.section("Screen Time", "Daily limits start at 2 hours on school days and 3 at weekends. Set the hours and times on $name's page.") {
+            toggle("Daily Limits", st.optBoolean("enabled"), icon("hourglass")) { on -> st.put("enabled", on); if (on) startingLimits(st) }
+            toggle("Downtime", schedule("downtime").optBoolean("enabled"), icon("moon"), sub = "Bedtime, 9 pm to 7 am") { schedule("downtime").put("enabled", it) }
+            toggle("School Time", schedule("schoolTime").optBoolean("enabled"), icon("book"), sub = "Lessons, 8:30 am to 3 pm on weekdays") { schedule("schoolTime").put("enabled", it) }
+            toggle("Ask to Use New Apps", apps.optBoolean("approveNew"), icon("checkmark.seal")) { apps.put("approveNew", it) }
+        }
+        p.section("Websites") {
+            toggle("Block Adult Websites", web.optBoolean("blockAdult", true), icon("shield")) { web.put("blockAdult", it) }
+            toggle("SafeSearch", web.optBoolean("safeSearch", true), icon("globe")) { web.put("safeSearch", it) }
+            toggle("Worrying Searches", web.optBoolean("searchAlerts", true), icon("magnifyingglass"), sub = "Tells you about worrying ones, never everything searched") { web.put("searchAlerts", it) }
+        }
+        p.section("Location") {
+            toggle("Share Location", loc.optBoolean("enabled"), icon("location")) { loc.put("enabled", it) }
+            toggle("Arrive & Leave Alerts", loc.optBoolean("placeAlerts", true), icon("mappin"), sub = "For places you add, like Home or School") { loc.put("placeAlerts", it) }
+        }
+        p.section("On $name's Phone") {
+            toggle("SOS Button", phone.optBoolean("sos", true), icon("sos"), sub = "Tells you right away, with where the phone is") { phone.put("sos", it) }
+            toggle("Requests", phone.optBoolean("requests", true), icon("bubble"), sub = "$name can ask for more time, an app or a website") { phone.put("requests", it) }
+            toggle("Uninstall Protection", phone.optBoolean("uninstallProtection", true), icon("lock"), sub = "Android: you're told if ReThink is removed") { phone.put("uninstallProtection", it) }
+        }
+        p.button("Continue") { b ->
+            b.enabled(false)
+            val t = token ?: return@button signOut()
+            val a = api
+            bg({ a.put("/v1/children/$id/policy", t, JSONObject().put("policy", policy)) }) { r ->
+                b.enabled(true)
+                r.onSuccess { open { linkPhone(child) } }
+                    .onFailure { iosAlert("Something Went Wrong", friendly(it), listOf(AlertButton("OK"))) }
+            }
+        }
+    }
+
+    /** Daily limits being turned on with no hours chosen yet: 2 hours on school days, 3 at weekends. */
+    private fun startingLimits(st: JSONObject) {
+        val days = st.optJSONArray("dailyMinutes")
+        if (days != null && (0 until days.length()).any { !days.isNull(it) }) return
+        st.put("dailyMinutes", JSONArray(listOf(180, 120, 120, 120, 120, 120, 180)))
     }
 
     // ---- one child ----------------------------------------------------------------------------------------
@@ -255,17 +311,43 @@ class ParentActivity : IosActivity() {
         val days = week.optJSONArray("days") ?: JSONArray()
         p.section("Screen Time", if (hasIPhone && devices.length() == (0 until devices.length()).count { devices.getJSONObject(it).optString("platform") == "ios" })
             "Screen time is counted on Android phones. For an iPhone, see Screen Time in your iPhone's Settings." else null) {
+            // The week's last day is today. Tapping another day's bar shows that day's total and top apps here.
             val box = LinearLayout(this@ParentActivity).apply { orientation = LinearLayout.VERTICAL }
-            box.addView(TextView(this@ParentActivity).apply { text = "Today"; textSize = 15f; setTextColor(col(R.color.muted)) })
-            box.addView(TextView(this@ParentActivity).apply { text = Rules.duration(today.optInt("minutes")); textSize = 32f; typeface = Fonts.semibold; setTextColor(col(R.color.ink)) })
-            today.optInt("bonusMinutes").takeIf { it > 0 }?.let { m -> box.addView(TextView(this@ParentActivity).apply { text = "Includes ${Rules.duration(m)} of extra time"; textSize = 15f; setTextColor(col(R.color.muted)) }) }
+            val dayName = TextView(this@ParentActivity).apply { textSize = 15f; setTextColor(col(R.color.muted)) }
+            val total = TextView(this@ParentActivity).apply { textSize = 32f; typeface = Fonts.semibold; setTextColor(col(R.color.ink)) }
+            val extra = TextView(this@ParentActivity).apply { textSize = 15f; setTextColor(col(R.color.muted)) }
+            box.addView(dayName); box.addView(total); box.addView(extra)
             val values = (0 until days.length()).map { days.getJSONObject(it).optInt("minutes") }
-            val labels = (0 until days.length()).map { runCatching { LocalDate.parse(days.getJSONObject(it).optString("day")).dayOfWeek.name.take(1) }.getOrDefault("") }
+            val dates = (0 until days.length()).map { runCatching { LocalDate.parse(days.getJSONObject(it).optString("day")) }.getOrNull() }
+            val labels = dates.map { it?.dayOfWeek?.name?.take(1) ?: "" }
+            val last = days.length() - 1
+            val dayApps = LinearLayout(this@ParentActivity).apply { orientation = LinearLayout.VERTICAL }
+            val showDay = { i: Int, fadeIn: Boolean ->
+                val isToday = i == last || last < 0
+                dayName.text = when {
+                    isToday -> "Today"
+                    i == last - 1 -> "Yesterday"
+                    else -> dates[i]?.dayOfWeek?.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.UK) ?: ""
+                }
+                total.text = Rules.duration(if (isToday) today.optInt("minutes") else values[i])
+                val bonus = if (isToday) today.optInt("bonusMinutes") else 0
+                extra.text = "Includes ${Rules.duration(bonus)} of extra time"
+                extra.visibility = if (bonus > 0) android.view.View.VISIBLE else android.view.View.GONE
+                dayApps.removeAllViews()
+                val list = Section(this@ParentActivity, dayApps)
+                val apps = days.optJSONObject(i)?.optJSONArray("apps") ?: JSONArray()
+                if (apps.length() == 0 && values.any { it > 0 }) list.row(if (isToday) "No screen time yet today" else "No screen time counted", titleColor = R.color.muted)
+                for (k in 0 until minOf(apps.length(), 3)) apps.getJSONObject(k).let { list.row(it.optString("name"), value = Rules.duration(it.optInt("minutes"))) }
+                if (fadeIn && !Motion.reduced(this@ParentActivity)) for (v in listOf(total, dayName, dayApps)) {
+                    v.alpha = 0.3f; v.animate().alpha(1f).setDuration(180).setInterpolator(Motion.easeOut).start()
+                }
+            }
             // No empty chart when nothing was counted this week (an iPhone, or a phone linked today).
-            if (values.any { it > 0 }) box.addView(BarChart(this@ParentActivity, values, labels, values.size - 1, rise),LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)).apply { topMargin = dp(10) })
+            if (values.any { it > 0 }) box.addView(BarChart(this@ParentActivity, values, labels, last, rise) { i -> showDay(i, true) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)).apply { topMargin = dp(10) })
             view(box)
-            val apps = days.optJSONObject(days.length() - 1)?.optJSONArray("apps") ?: JSONArray()
-            for (i in 0 until minOf(apps.length(), 3)) apps.getJSONObject(i).let { row(it.optString("name"), value = Rules.duration(it.optInt("minutes"))) }
+            showDay(last, false)
+            if (dayApps.childCount > 0) view(dayApps, pad = false)
             picker("Extra Time Today", listOf("Choose…" to 0, "15 min" to 15, "30 min" to 30, "1 hr" to 60, "2 hr" to 120), 0, icon("plus")) { m ->
                 if (m > 0) call({ a, t -> a.post("/v1/children/$id/bonus", t, JSONObject().put("minutes", m)) }) { childPage(id, keepScroll = true) }
             }
@@ -324,7 +406,8 @@ class ParentActivity : IosActivity() {
         }
 
         val kb = policy.getJSONObject("keyboard")
-        p.section("Messages", "You're told when a message ReThink warned about is sent anyway, or a message suggests $name is struggling. With Incoming Messages on, $name's Android phone also checks messages they receive, and tells you only about hurtful or worrying ones.") {
+        p.section("Messages", "Message Warnings ask $name “Are you sure?” before a hurtful message is sent. You're told when one is sent anyway, or a message suggests $name is struggling. With Incoming Messages on, $name's Android phone also checks messages they receive, and tells you only about hurtful or worrying ones.") {
+            toggle("Message Warnings", kb.optBoolean("warn", true), icon("hand")) { kb.put("warn", it); save() }
             toggle("Hurtful Message Alerts", kb.optBoolean("alerts"), icon("exclamationmark.triangle")) { kb.put("alerts", it); save() }
             toggle("Include the Message", kb.optBoolean("shareText"), icon("bubble")) { kb.put("shareText", it); save() }
             toggle("Wellbeing Alerts", kb.optBoolean("wellbeing"), icon("heart")) { kb.put("wellbeing", it); save() }
@@ -355,6 +438,13 @@ class ParentActivity : IosActivity() {
                 }
                 if (places.length() < 20) action("Add Place", icon = icon("plus")) { addPlace(name, l, places) { save(); redraw() } }
             }
+        }
+
+        val phone = policy.optJSONObject("phone") ?: JSONObject().also { policy.put("phone", it) }
+        p.section("On $name's Phone", "SOS tells you right away, with where the phone is. Requests let $name ask for more time, an app or a website. With uninstall protection, you're told if ReThink is removed from an Android phone.") {
+            toggle("SOS Button", phone.optBoolean("sos", true), icon("sos")) { phone.put("sos", it); save() }
+            toggle("Requests", phone.optBoolean("requests", true), icon("bubble")) { phone.put("requests", it); save() }
+            toggle("Uninstall Protection", phone.optBoolean("uninstallProtection", true), icon("lock"), sub = "Android") { phone.put("uninstallProtection", it); save() }
         }
 
         val count = (0 until alerts.length()).count { alerts.getJSONObject(it).let { a -> a.optString("childId") == id && a.optString("level") != "info" } }
@@ -839,8 +929,7 @@ class ParentActivity : IosActivity() {
                 }
             }
         }
-        p.section("Server", "The parent website has everything here too, on a computer.") {
-            row("Address", value = Uri.parse(prefs.serverUrl).host ?: prefs.serverUrl, icon = icon("server"))
+        p.section("Parent Website", "Everything here is on the parent website too, for a computer.") {
             action("Open Parent Website") { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(prefs.serverUrl))) } }
         }
         p.section {

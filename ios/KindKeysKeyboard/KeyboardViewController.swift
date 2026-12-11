@@ -386,6 +386,9 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    /// The parent can turn the "Are you sure?" warning off; flagged messages are still reported if they chose that.
+    private var warns: Bool { store.policy?.keyboard.warn ?? true }
+
     /// Whether the warning should say the parent will be told: only if they would be (the parent chooses).
     private var parentWillKnow: Bool {
         guard verdict.notifyParent && hasFullAccess && store.isLinkedChild else { return false }
@@ -523,7 +526,7 @@ final class KeyboardViewController: UIInputViewController {
     private func returnTapped() {
         undoAutocorrect = nil
         let type = proxy.returnKeyType ?? .default
-        if type == .send && verdict.showWarning && !confirmingSend {
+        if type == .send && verdict.showWarning && warns && !confirmingSend {
             confirmingSend = true
             dismissedLevel = nil
             refresh()
@@ -777,7 +780,7 @@ final class KeyboardViewController: UIInputViewController {
     private var banner: TopBarView.Banner? {
         let tell = parentWillKnow
         if confirmingSend { return .init(kind: .confirm, parentWillKnow: tell) }
-        guard verdict.showWarning, dismissedLevel != verdict.level else { return nil }
+        guard verdict.showWarning, warns, dismissedLevel != verdict.level else { return nil }
         return .init(kind: verdict.level == .wellbeing ? .wellbeing : .warn, parentWillKnow: tell)
     }
 
