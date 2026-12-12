@@ -1198,12 +1198,16 @@ fun Activity.robotCheck(siteKey: String, message: String, done: (String?) -> Uni
                 when {
                     kind == "answer" && value.isNotEmpty() -> { finish(value); dialog?.dismiss() }
                     kind == "expired" || kind == "error" -> web.reload()
+                    // Fit the frame to Cloudflare's box, all of it (a page's CSS pixels are dp in a WebView).
+                    kind == "size" -> value.toIntOrNull()?.let { h ->
+                        web.layoutParams = web.layoutParams.apply { height = dp(h.coerceIn(40, 240)) }
+                    }
                 }
             }
         }
     }, "ReThinkCheck")
     web.loadUrl("$page?key=${android.net.Uri.encode(siteKey)}&theme=${if (dark) "dark" else "light"}")
-    val holder = FrameLayout(this).apply { addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72))) }
+    val holder = FrameLayout(this).apply { addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(65))) }
     dialog = iosAlert("Quick Check", message, listOf(AlertButton("Cancel") { finish(null) }), extra = holder)
     dialog.setOnDismissListener { finish(null); web.destroy() }
 }

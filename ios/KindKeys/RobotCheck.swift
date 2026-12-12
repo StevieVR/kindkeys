@@ -58,6 +58,7 @@ private struct RobotCheckView: View {
     let pagePrefix: String
     let message: String
     let finish: (String?) -> Void
+    @State private var height: CGFloat = 65 // Cloudflare's box; the page says how tall it really is
 
     var body: some View {
         NavigationStack {
@@ -66,8 +67,8 @@ private struct RobotCheckView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                CheckWebView(page: page, pagePrefix: pagePrefix, finish: finish)
-                    .frame(height: 72)
+                CheckWebView(page: page, pagePrefix: pagePrefix, finish: finish) { height = min(max($0, 40), 240) }
+                    .frame(height: height)
                     .accessibilityLabel("Cloudflare check")
                 Spacer(minLength: 0)
             }
@@ -86,8 +87,9 @@ private struct CheckWebView: UIViewRepresentable {
     let page: URL
     let pagePrefix: String
     let finish: (String?) -> Void
+    let resize: (CGFloat) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(pagePrefix: pagePrefix, finish: finish) }
+    func makeCoordinator() -> Coordinator { Coordinator(pagePrefix: pagePrefix, finish: finish, resize: resize) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -111,16 +113,19 @@ private struct CheckWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let pagePrefix: String
         let finish: (String?) -> Void
+        let resize: (CGFloat) -> Void
 
-        init(pagePrefix: String, finish: @escaping (String?) -> Void) {
+        init(pagePrefix: String, finish: @escaping (String?) -> Void, resize: @escaping (CGFloat) -> Void) {
             self.pagePrefix = pagePrefix
             self.finish = finish
+            self.resize = resize
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let kind = body["kind"] as? String else { return }
             if kind == "answer", let value = body["value"] as? String, !value.isEmpty { finish(value) }
             else if kind == "error" || kind == "expired" { message.webView?.reload() }
+            else if kind == "size", let value = body["value"] as? String, let h = Double(value) { resize(CGFloat(h)) }
         }
 
         // The page itself may load only ReThink's check page; Cloudflare's box inside it is a frame of its own.
