@@ -14,6 +14,7 @@ struct KindKeysApp: App {
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-server"), i + 1 < args.count { SharedStore.shared.serverURL = args[i + 1] }
         else { SharedStore.shared.useBuiltInServer() }
+        SharedStore.shared.forgetKeychainFromEarlierInstall()
         if args.contains("-resetForTests") { SharedStore.shared.clear() }
         BackgroundRefresh.register()
     }
@@ -21,16 +22,22 @@ struct KindKeysApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .coveredWhileLocked()
                 .environmentObject(model)
                 .tint(.accent)
                 .toggleStyle(InkSwitchStyle())
                 .onOpenURL { model.open($0) }
-                .onReceive(NotificationCenter.default.publisher(for: .rethinkUnlinked)) { _ in model.role = nil }
+                .onReceive(NotificationCenter.default.publisher(for: .rethinkUnlinked)) { _ in
+                    model.role = nil
+                    LockWindow.shared.hide(animated: false)
+                }
         }
         .onChange(of: phase) { newPhase in
             switch newPhase {
             case .active: model.becameActive()
-            case .background: BackgroundRefresh.schedule()
+            case .background:
+                model.wentToBackground()
+                BackgroundRefresh.schedule()
             default: break
             }
         }
@@ -47,6 +54,14 @@ final class AppModel: ObservableObject {
     @Published var pendingLinkURL: URL?
     /// Shows the keyboard setup steps once, right after linking.
     @Published var childNeedsSetup = false
+    /// Locked until the passcode, Face ID or Touch ID opens it: it is when ReThink starts, and when it comes back
+    /// after being left for a while.
+    @Published var locked = true
+    /// How long ReThink may be left before it asks again: a moment, or longer when it sent the person to Settings.
+    var allowAway: TimeInterval = 30
+    private var leftAt: Date?
+    /// A new parent is asked about notifications once they've created their passcode, not over it.
+    private var notificationsAfterPasscode = false
 
     // A parent's view of the family.
     @Published var family: FamilyReply?
@@ -64,6 +79,7 @@ final class AppModel: ObservableObject {
     func setRole(_ newRole: String?) {
         store.role = newRole
         role = newRole
+        updateLock(animated: true)
     }
 
     func open(_ url: URL) {
@@ -72,10 +88,63 @@ final class AppModel: ObservableObject {
     }
 
     func openSettings() {
+        allowAway = 300
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
     }
 
+    // MARK: Passcode
+
+    /// Shows the passcode screen when ReThink is locked, or asks for a new passcode when there's none yet
+    /// (every parent's and child's iPhone needs one); hides it otherwise.
+    func updateLock(animated: Bool = false) {
+        if ProcessInfo.processInfo.arguments.contains("-keyboardGallery") { return }
+        guard store.needsPasscode else { LockWindow.shared.hide(animated: false); return }
+        if store.role == "parent" && store.passcodeFails >= Passcode.parentLimit { signOutForPasscode(); return }
+        if !Passcode.isSet {
+            LockWindow.shared.show(.create, model: self, animated: animated)
+        } else if locked {
+            LockWindow.shared.show(.unlock, model: self, animated: false)
+        } else if LockWindow.shared.kind == .cover || LockWindow.shared.kind == .unlock {
+            LockWindow.shared.hide(animated: false)
+        }
+    }
+
+    /// Leaving ReThink: what's on screen is covered at once, so the app switcher doesn't show it.
+    func wentToBackground() {
+        leftAt = Date()
+        guard store.needsPasscode, Passcode.isSet else { return }
+        if LockWindow.shared.kind == .change { LockWindow.shared.hide(animated: false) }
+        if LockWindow.shared.kind == nil { LockWindow.shared.show(.cover, model: self, animated: false) }
+    }
+
+    func unlocked() {
+        locked = false
+        LockWindow.shared.hide(animated: true)
+    }
+
+    func passcodeCreated() {
+        locked = false
+        LockWindow.shared.hide(animated: true)
+        if notificationsAfterPasscode {
+            notificationsAfterPasscode = false
+            Task { await askForNotifications() }
+        }
+    }
+
+    func changePasscode() { LockWindow.shared.show(.change, model: self, animated: true) }
+    func closePasscode() { LockWindow.shared.hide(animated: true) }
+
+    /// A parent who forgot their passcode, or got it wrong too often: signed out, to sign in again.
+    func signOutForPasscode() {
+        LockWindow.shared.hide(animated: false)
+        signOut()
+    }
+
     func becameActive() {
+        if let leftAt, Date().timeIntervalSince(leftAt) > allowAway { locked = true }
+        leftAt = nil
+        allowAway = 30
+        updateLock()
         activations += 1
         if store.isLinkedChild {
             Task { await ChildSync.shared.run() }
@@ -88,10 +157,13 @@ final class AppModel: ObservableObject {
 
     func signedIn(token: String) {
         store.parentToken = token
+        locked = false
+        // Creating a passcode for opening ReThink comes next (setRole shows it), then notifications.
+        notificationsAfterPasscode = !Passcode.isSet
         setRole("parent")
         Task {
             await refreshAll()
-            await askForNotifications()
+            if !notificationsAfterPasscode { await askForNotifications() }
         }
     }
 
@@ -155,6 +227,7 @@ final class AppModel: ObservableObject {
         alerts = []
         requests = []
         role = nil
+        LockWindow.shared.hide(animated: false)
     }
 
     // MARK: Child
@@ -169,6 +242,7 @@ final class AppModel: ObservableObject {
     func forgetLink() {
         store.clear()
         role = nil
+        LockWindow.shared.hide(animated: false)
     }
 }
 
@@ -191,4 +265,23 @@ struct RootView: View {
             }
         }
     }
+}
+
+/// While ReThink is locked, nothing of it shows under the passcode screen, even for a moment as it starts.
+private struct LockedCover: ViewModifier {
+    @EnvironmentObject private var model: AppModel
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if model.locked && model.store.needsPasscode && !ProcessInfo.processInfo.arguments.contains("-keyboardGallery") {
+                    LockCover()
+                }
+            }
+            .onAppear { model.updateLock() }
+    }
+}
+
+extension View {
+    func coveredWhileLocked() -> some View { modifier(LockedCover()) }
 }

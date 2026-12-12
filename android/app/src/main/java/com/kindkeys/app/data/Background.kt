@@ -166,6 +166,7 @@ object Sync {
         r.optJSONArray("pendingApps")?.let { a -> prefs.pendingApps = (0 until a.length()).map { a.optString(it) }.toSet() }
         r.optJSONObject("child")?.let { ch ->
             ch.optString("name").takeIf { it.isNotEmpty() }?.let { prefs.childName = it }
+            ch.optString("id").takeIf { it.isNotEmpty() }?.let { prefs.childId = it }
             if (ch.has("photo")) prefs.childPhoto = if (ch.isNull("photo")) null else ch.optString("photo")
         }
         r.optJSONObject("device")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { prefs.deviceName = it }

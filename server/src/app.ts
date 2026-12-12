@@ -47,6 +47,23 @@ function num(v: unknown): number | null {
   return typeof v === "number" && isFinite(v) ? v : null;
 }
 
+/**
+ * A child's date of birth from the apps: "YYYY-MM-DD", a real day, not in the future and no more than 25 years
+ * ago. undefined when it wasn't given at all, null to take it away.
+ */
+function birthDate(v: unknown, now: number): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || v === "") return null;
+  const m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null;
+  const d = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+  if (!m || !d || d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) {
+    throw new HttpError(400, "Enter a real date of birth.");
+  }
+  const today = new Date(now);
+  if (d.getTime() > now + DAY || +m[1] < today.getUTCFullYear() - 25) throw new HttpError(400, "Enter your child's date of birth.");
+  return v as string;
+}
+
 function bearer(req: Request): string {
   const a = req.headers.get("Authorization") ?? "";
   if (!a.startsWith("Bearer ") || a.length < 16) throw new HttpError(401, "Please sign in.");
@@ -99,9 +116,25 @@ function cleanEmail(v: unknown): string {
   return e;
 }
 
-function checkPassword(v: unknown): string {
+/** Passwords on every list of the most used ones (8 characters or more), never allowed. */
+const COMMON_PASSWORDS = new Set(("password password1 password12 password123 passw0rd p@ssw0rd p@ssword 12345678 123456789 1234567890 " +
+  "0123456789 87654321 11111111 00000000 12341234 11223344 123123123 147258369 qwertyui qwertyuiop qwerty12 qwerty123 " +
+  "1q2w3e4r 1qaz2wsx zaq12wsx qazwsxedc 123qweasd asdfghjk asdfasdf zxcvbnm1 iloveyou iloveyou1 sunshine princess " +
+  "football football1 baseball welcome1 welcome123 abc12345 abcd1234 letmein1 superman starwars trustno1 whatever " +
+  "dragon12 monkey12 admin123 administrator changeme liverpool chelsea1 arsenal1 manchester michael1 jennifer computer " +
+  "internet samsung1 iphone12 secret12 mypassword rethink1 rethink123 kindkeys").split(" "));
+
+/**
+ * A new password: 8 to 200 characters, and not one that's easily guessed (one of the most used, one character over
+ * and over, or the email address it's for).
+ */
+function checkPassword(v: unknown, email?: string): string {
   if (typeof v !== "string" || v.length < 8) throw new HttpError(400, "Use a password of at least 8 characters.");
   if (v.length > 200) throw new HttpError(400, "That password is too long.");
+  const low = v.toLowerCase();
+  if (COMMON_PASSWORDS.has(low) || /^(.)\1+$/.test(v) || (email && (low === email || low === email.split("@")[0]))) {
+    throw new HttpError(400, "That password is too easy to guess. Try a longer one, like three random words.");
+  }
   return v;
 }
 
@@ -249,7 +282,7 @@ function deviceJson(d: Row) {
 }
 
 function childJson(ch: Row) {
-  return { id: ch.id, name: ch.name, birthYear: ch.birth_year, color: ch.color, photo: ch.photo ?? null, createdAt: ch.created_at };
+  return { id: ch.id, name: ch.name, birthYear: ch.birth_year, birthDate: ch.birth_date ?? null, color: ch.color, photo: ch.photo ?? null, createdAt: ch.created_at };
 }
 
 function alertJson(a: Row) {
@@ -297,7 +330,7 @@ async function addAlert(c: Ctx, dev: Row, level: string, message: string,
 async function signUp(c: Ctx): Promise<Result> {
   const email = cleanEmail(c.body.email);
   const name = need(c.body.name, 60, "Your name");
-  const password = checkPassword(c.body.password);
+  const password = checkPassword(c.body.password, email);
   if (await tooMany(c, "signup:" + c.ip, 20, HOUR)) throw new HttpError(429, "Too many new accounts from here. Try again later.");
   if (await c.db.first("SELECT 1 FROM parents WHERE email = ?", email)) throw new HttpError(409, "There's already an account with this email. Sign in instead.");
   await failed(c, "signup:" + c.ip); // counts sign-ups, not only failures
@@ -333,7 +366,7 @@ let dummyHash: Promise<string> | null = null;
 
 async function recover(c: Ctx): Promise<Result> {
   const email = cleanEmail(c.body.email);
-  const password = checkPassword(c.body.newPassword);
+  const password = checkPassword(c.body.newPassword, email);
   const key = "recover:" + email;
   if (await tooMany(c, key, 5, HOUR)) throw new HttpError(429, "Too many tries. Wait an hour and try again.");
   const p = await c.db.first("SELECT p.*, m.role FROM parents p JOIN members m ON m.parent_id = p.id WHERE p.email = ?", email);
@@ -385,7 +418,7 @@ async function changePassword(c: Ctx, who: Parent): Promise<Result> {
   if (!p || typeof c.body.current !== "string" || !(await verifyPassword(c.body.current, p.password))) {
     throw new HttpError(403, "Your current password isn't right.");
   }
-  await c.db.run("UPDATE parents SET password = ? WHERE id = ?", await hashPassword(checkPassword(c.body.password)), who.id);
+  await c.db.run("UPDATE parents SET password = ? WHERE id = ?", await hashPassword(checkPassword(c.body.password, who.email)), who.id);
   await c.db.run("DELETE FROM sessions WHERE parent_id = ? AND token_hash != ?", who.id, await sha256(bearer(c.req)));
   return ok;
 }
@@ -413,7 +446,7 @@ async function exportData(c: Ctx, who: Parent): Promise<Result> {
     note: "Everything ReThink keeps about your family. Alerts are kept 30 days, locations 7 days and screen time 35 days.",
     you: { ...parents.find((p) => p.id === who.id), created_at: time(parents.find((p) => p.id === who.id)?.created_at), photo: myPhoto, signedIn: sessions.map((s) => ({ device: s.label, since: time(s.created_at), lastUsed: time(s.last_used) })) },
     family: { name: fam?.name, created: time(fam?.created_at), parents: parents.map((p) => ({ name: p.name, email: p.email, role: p.role })) },
-    children: children.map((ch, i) => ({ id: ch.id, name: ch.name, birthYear: ch.birth_year, photo: childPhotos[i], created: time(ch.created_at), rules: readPolicy(ch.policy) })),
+    children: children.map((ch, i) => ({ id: ch.id, name: ch.name, birthYear: ch.birth_year, birthDate: ch.birth_date ?? null, photo: childPhotos[i], created: time(ch.created_at), rules: readPolicy(ch.policy) })),
     phones: devices.map((d) => {
       let status = {};
       try { status = d.status ? JSON.parse(d.status) : {} } catch { /* ignore */ }
@@ -531,10 +564,12 @@ async function addChild(c: Ctx, who: Parent): Promise<Result> {
   if ((n?.n ?? 0) >= 20) throw new HttpError(400, "A family can have up to 20 children.");
   const id = randomId();
   const color = COLORS.includes(c.body.color) ? c.body.color : COLORS[(n?.n ?? 0) % COLORS.length];
-  const year = num(c.body.birthYear);
-  await c.db.run("INSERT INTO children (id, family_id, name, birth_year, color, policy, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    id, who.familyId, need(c.body.name, 40, "A name"), year && year > 1990 && year < 2100 ? Math.round(year) : null, color,
-    JSON.stringify(mergePolicy(c.body.policy, defaultPolicy())), c.now);
+  const name = need(c.body.name, 40, "A name");
+  const date = birthDate(c.body.birthDate, c.now) ?? null;
+  const given = num(c.body.birthYear); // older apps send only the year
+  const year = date ? Number(date.slice(0, 4)) : given && given > 1990 && given < 2100 ? Math.round(given) : null;
+  await c.db.run("INSERT INTO children (id, family_id, name, birth_year, birth_date, color, policy, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    id, who.familyId, name, year, date, color, JSON.stringify(mergePolicy(c.body.policy, defaultPolicy())), c.now);
   const ch = await childOf(c, who, id);
   return [201, { child: { ...childJson(ch), devices: [], policy: readPolicy(ch.policy) } }];
 }
@@ -560,9 +595,18 @@ async function updateChild(c: Ctx, who: Parent): Promise<Result> {
   const ch = await childOf(c, who, c.p[0]);
   const name = text(c.body.name, 40) || ch.name;
   const color = COLORS.includes(c.body.color) ? c.body.color : ch.color;
-  const given = num(c.body.birthYear);
-  const year = c.body.birthYear === null ? null : given && given > 1990 && given < 2100 ? Math.round(given) : ch.birth_year;
-  await c.db.run("UPDATE children SET name = ?, color = ?, birth_year = ? WHERE id = ?", name, color, year, ch.id);
+  let date: string | null = ch.birth_date ?? null, year: number | null = ch.birth_year;
+  const newDate = birthDate(c.body.birthDate, c.now);
+  if (newDate !== undefined) {
+    date = newDate;
+    year = newDate ? Number(newDate.slice(0, 4)) : null;
+  } else if (c.body.birthYear === null) {
+    date = year = null;
+  } else {
+    const given = num(c.body.birthYear); // older apps send only the year
+    if (given && given > 1990 && given < 2100 && Math.round(given) !== year) { year = Math.round(given); date = null; }
+  }
+  await c.db.run("UPDATE children SET name = ?, color = ?, birth_year = ?, birth_date = ? WHERE id = ?", name, color, year, date, ch.id);
   return ok;
 }
 

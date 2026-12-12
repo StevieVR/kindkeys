@@ -43,6 +43,22 @@ fun View.shake() {
     ObjectAnimator.ofFloat(this, View.TRANSLATION_X, 0f, -d, d * 0.8f, -d * 0.55f, d * 0.35f, -d * 0.15f, 0f).apply { duration = 420; start() }
 }
 
+/**
+ * A problem shown under a form: the first time, it opens out gently just under the boxes (what's below slides down
+ * rather than jumping); after that, new words take the old ones' place. Either way it shakes, as a "no".
+ */
+fun TextView.showError(t: CharSequence) {
+    if (visibility == View.VISIBLE) { swapText(t); shake(); return }
+    text = t
+    if (Motion.reduced(context)) { visibility = View.VISIBLE; shake(); return }
+    (parent as? ViewGroup)?.let { android.transition.TransitionManager.beginDelayedTransition(it, android.transition.ChangeBounds().setDuration(260).setInterpolator(Motion.standard)) }
+    visibility = View.VISIBLE
+    alpha = 0f
+    translationY = -context.dpf(6f)
+    animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(Motion.emphasizedIn).start()
+    shake()
+}
+
 /** New words in place of old: the old ones lift away and the new ones rise into place. */
 fun TextView.swapText(t: CharSequence) {
     if (text.toString() == t.toString()) return

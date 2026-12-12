@@ -50,6 +50,34 @@ struct ProfileChoice {
     let email: String?
     let password: String?
     let photo: String?
+    /// A child's date of birth as it now is ("YYYY-MM-DD"), when the editor shows it.
+    var birthDate: String? = nil
+}
+
+/// A child's date of birth, which their parent can leave out: Add until it's given, then the date to change, and
+/// Remove to take it away again.
+struct BirthDateRow: View {
+    @Binding var date: Date?
+
+    var body: some View {
+        if let d = date {
+            DatePicker("Date of Birth", selection: Binding(get: { d }, set: { date = $0 }), in: Self.range, displayedComponents: .date)
+            Button("Remove Date of Birth", role: .destructive) { withAnimation(.smooth) { date = nil } }
+        } else {
+            Button { withAnimation(.smooth) { date = Self.start } } label: {
+                LabeledContent("Date of Birth") { Text("Add").foregroundStyle(Color.accentColor) }
+            }
+            .foregroundStyle(.primary)
+        }
+    }
+
+    /// Up to 25 years ago, and not in the future.
+    static var range: ClosedRange<Date> {
+        let now = Date()
+        return Calendar.current.date(byAdding: .year, value: -25, to: now)!...now
+    }
+    /// Where the date starts when Add is tapped: ten years ago.
+    static var start: Date { Calendar.current.date(byAdding: .year, value: -10, to: Date())! }
 }
 
 /// A profile being changed: the picture (tap it, or Change Picture, to choose one from Photos), the name, and
@@ -62,6 +90,9 @@ struct ProfileEditor: View {
     var maxName = 60
     var footer: String?
     var saveLabel = "Save"
+    /// A child's date of birth, shown to their parent to change ("YYYY-MM-DD", or nil when it wasn't given).
+    var withBirth = false
+    var birthDate: String?
     let save: (ProfileChoice) async throws -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -75,6 +106,7 @@ struct ProfileEditor: View {
     @State private var error: String?
     @State private var saving = false
     @State private var bump = false
+    @State private var born: Date?
 
     private var pictured: Bool { chosen != nil || (photo != nil && !removed) }
     private var emailChanged: Bool {
@@ -124,6 +156,13 @@ struct ProfileEditor: View {
                 } footer: {
                     if let footer { Text(footer) }
                 }
+                if withBirth {
+                    Section {
+                        BirthDateRow(date: $born)
+                    } footer: {
+                        Text("Optional. It's used to show their age.")
+                    }
+                }
                 if let error {
                     Section { Text(error).foregroundStyle(.red) }
                 }
@@ -143,6 +182,7 @@ struct ProfileEditor: View {
             .onAppear {
                 newName = name
                 newEmail = email ?? ""
+                born = birthDate.flatMap { Child.birthFormat.date(from: $0) }
                 withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) { bump = true }
             }
             .onChange(of: picked) { _, item in
@@ -173,7 +213,8 @@ struct ProfileEditor: View {
         let n = newName.trimmingCharacters(in: .whitespaces)
         let e = email == nil ? nil : newEmail.trimmingCharacters(in: .whitespaces)
         let choice = ProfileChoice(name: n, email: e, password: emailChanged ? password : nil,
-                                   photo: data ?? (removed ? "" : nil))
+                                   photo: data ?? (removed ? "" : nil),
+                                   birthDate: born.map { Child.birthFormat.string(from: $0) })
         do {
             try await save(choice)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -200,7 +241,10 @@ extension AppModel {
     /// A child's picture and name, changed by their parent straight away.
     func saveChildProfile(_ child: Child, _ c: ProfileChoice) async throws {
         guard let token else { return }
-        if c.name != child.name { try await api.call("PATCH", "/v1/children/\(child.id)", token: token, json: ["name": c.name]) }
+        var change: [String: Any] = [:]
+        if c.name != child.name { change["name"] = c.name }
+        if c.birthDate != child.birthDate { change["birthDate"] = c.birthDate ?? NSNull() }
+        if !change.isEmpty { try await api.call("PATCH", "/v1/children/\(child.id)", token: token, json: change) }
         try await savePhoto(c.photo, path: "/v1/children/\(child.id)/photo", token: token)
         await refreshFamily()
     }

@@ -35,7 +35,7 @@
 
   <h2>What ReThink keeps, and why</h2>
   <p><strong>Your account:</strong> your name, email address and password (stored only as a one-way hash), a profile picture if you add one, and which browsers and phones you're signed in on, so you can sign in and manage your family.</p>
-  <p><strong>Your children:</strong> each child's name, birth year if you give it, a profile picture if one is added, and the rules you choose for them. A child can ask from their phone to change their name or picture; nothing changes unless a parent allows it.</p>
+  <p><strong>Your children:</strong> each child's name, date of birth if you give it (only to show their age), a profile picture if one is added, and the rules you choose for them. A child can ask from their phone to change their name or picture; nothing changes unless a parent allows it.</p>
   <p><strong>Linked phones:</strong> the phone's name, model, system and app version, time zone, battery level, and which of ReThink's protections are on, so you can see that it's working.</p>
   <p><strong>Messages:</strong> ReThink checks what your child types on their phone itself, without sending it anywhere. If a message it warned about is sent anyway, or one suggests your child is struggling, that message, the app and the chat's name are sent to you. Turn off “Include the Message” and only the fact that one was sent is shared. Passwords are never read.</p>
   <p><strong>Incoming messages</strong> (Android, only if you turn it on): messages your child receives are checked on the phone from its notifications. Only hurtful or worrying ones are sent to you, with who sent them and the app.</p>
@@ -44,6 +44,14 @@
   <p><strong>Websites:</strong> on Android, website rules are applied on the phone. The addresses your child visits aren't sent to ReThink. To block adult websites in every app, the phone asks Cloudflare's family DNS service (1.1.1.3) to look up website names; Cloudflare's own privacy policy covers that.</p>
   <p><strong>Location</strong> (only if you turn it on and your child allows it): where the phone is, so you can see it, and to tell you when your child arrives at or leaves places you add. If your child presses SOS, where the phone is at that moment is sent with it.</p>
   <p><strong>Requests:</strong> what your child asks for, such as more time, an app, a website or a new name or picture, and your answer. A picture that isn't allowed is deleted.</p>
+
+  <h2>Why ReThink is allowed to use it</h2>
+  <ul>
+    <li><strong>To give you the service you signed up for:</strong> your account, your children, their rules, alerts, requests and screen time.</li>
+    <li><strong>To keep ReThink and your family safe:</strong> slowing down repeated guesses, and keeping sign-ins and phones secure.</li>
+    <li><strong>Only when it's turned on:</strong> location, incoming message checks and search alerts. Turning them off stops them straight away.</li>
+  </ul>
+  <p>ReThink's checks of messages and searches are automatic and happen on the phone. All they decide is whether to show your child a warning or tell you; they never make decisions about anyone beyond that.</p>
 
   <h2>Who can see it</h2>
   <p>Only the parents in your family. ReThink doesn't sell or share data with anyone else, and doesn't use advertising or analytics.</p>
@@ -63,15 +71,16 @@
     <li><strong>Change it:</strong> edit names and rules at any time.</li>
     <li><strong>Delete it:</strong> delete single alerts, remove a child (with their phones and data), or delete your account in Settings.</li>
     <li><strong>Stop it:</strong> turn off any alert, location sharing or incoming message checks, or unlink a phone.</li>
-    <li>If you're in the EU or UK, you can also complain to your data protection authority (in Ireland, the Data Protection Commission).</li>
+    <li>Take it with you: the download is a standard file (JSON) that other services can read.</li>
+    <li>If you think ReThink has got something wrong with your data, you can complain to your data protection authority: in the UK, the Information Commissioner's Office (ico.org.uk); in Ireland, the Data Protection Commission.</li>
   </ul>
 
   <h2>Children</h2>
-  <p>Children don't make accounts. A parent sets ReThink up and links the child's phone, and the child is told what ReThink does before turning anything on. A notice stays on their phone while it runs.</p>
-  <p>If your child is old enough to decide about their own data where you live (16 in Ireland, 13 in some other countries), talk with them and get their agreement before linking their phone. ReThink is meant to keep children safe, not to watch them in secret.</p>
+  <p>ReThink accounts are for parents and carers aged 18 or over. Children don't make accounts. A parent sets ReThink up and links the child's phone, and the child is told what ReThink does before turning anything on. A notice stays on their phone while it runs.</p>
+  <p>If your child is old enough to decide about their own data where you live (13 in the UK, 16 in Ireland), talk with them and get their agreement before linking their phone. ReThink is meant to keep children safe, not to watch them in secret.</p>
 
   <h2>Security</h2>
-  <p>Everything is sent over HTTPS. Passwords are hashed, each phone has its own key, and repeated guesses are slowed down.</p>
+  <p>Everything is sent over HTTPS. Passwords are hashed, common and easily guessed passwords aren't allowed, each phone has its own key, and repeated guesses are slowed down. On phones, ReThink's sign-in is kept in the phone's secure storage, and ReThink needs a passcode to open. The passcode stays on the phone, scrambled, and is never sent to ReThink. If you use Face ID, Touch ID or a fingerprint to open ReThink instead, the phone checks it itself: ReThink is only told whether it matched.</p>
 
   <h2>Changes and contact</h2>
   <p>If this policy changes, the date above changes, and important changes are shown in ReThink first. Contact details will be added here before ReThink launches in the app stores.</p>

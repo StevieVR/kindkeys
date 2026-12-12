@@ -72,6 +72,12 @@ test("sign up, sign in, sign out", async () => {
   assert.equal((await s.call("POST", "/v1/auth/signup", { email: "PARENT@example.com", password: "another one", name: "X" })).status, 409);
   assert.equal((await s.call("POST", "/v1/auth/signup", { email: "nope", password: "another one", name: "X" })).status, 400);
   assert.equal((await s.call("POST", "/v1/auth/signup", { email: "a@b.co", password: "short", name: "X" })).status, 400);
+  // Easily guessed passwords aren't allowed.
+  for (const easy of ["password123", "12345678", "Qwertyuiop", "aaaaaaaaaa", "someone@example.com", "someone1"]) {
+    const r = await s.call("POST", "/v1/auth/signup", { email: easy.includes("@") ? easy : `${easy === "someone1" ? "someone1" : "x" + easy.length}@example.com`, password: easy, name: "X" });
+    assert.equal(r.status, 400, easy);
+    assert.match(r.body.error, /too easy/);
+  }
   assert.equal((await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "wrong password" })).status, 401);
   const again = await s.call("POST", "/v1/auth/signin", { email: "Parent@Example.com", password: "correct horse" });
   assert.equal(again.status, 200);
@@ -596,4 +602,32 @@ test("a child asks to change their name and picture; a parent decides", async ()
   const policy = (await s.call("GET", `/v1/children/${childId}/policy`, undefined, token)).body.policy;
   await s.call("PUT", `/v1/children/${childId}/policy`, { policy: { ...policy, phone: { ...policy.phone, requests: false } } }, token);
   assert.equal((await s.call("POST", "/v1/device/profile", { name: "Al" }, deviceToken)).status, 403);
+});
+
+test("a child's whole date of birth", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  // An older app's year alone still works.
+  assert.equal((await s.call("GET", `/v1/children/${childId}`, undefined, token)).body.child.birthYear, 2014);
+  assert.equal((await s.call("GET", `/v1/children/${childId}`, undefined, token)).body.child.birthDate, null);
+  const made = await s.call("POST", "/v1/children", { name: "Maya", birthDate: "2017-03-09" }, token);
+  assert.equal(made.status, 201);
+  assert.equal(made.body.child.birthDate, "2017-03-09");
+  assert.equal(made.body.child.birthYear, 2017);
+  // Not a real day, in the future, or too long ago: refused.
+  for (const bad of ["2017-02-30", "2017-3-9", "09/03/2017", "2027-01-01", "1990-01-01", 20170309]) {
+    assert.equal((await s.call("POST", "/v1/children", { name: "X", birthDate: bad }, token)).status, 400, String(bad));
+  }
+  // Changed, then taken away.
+  assert.equal((await s.call("PATCH", `/v1/children/${childId}`, { birthDate: "2014-11-30" }, token)).status, 200);
+  let c = (await s.call("GET", `/v1/children/${childId}`, undefined, token)).body.child;
+  assert.deepEqual([c.birthDate, c.birthYear], ["2014-11-30", 2014]);
+  assert.equal((await s.call("PATCH", `/v1/children/${childId}`, { name: "Alex" }, token)).status, 200);
+  c = (await s.call("GET", `/v1/children/${childId}`, undefined, token)).body.child;
+  assert.equal(c.birthDate, "2014-11-30", "a change to something else keeps it");
+  const exported = await s.call("GET", "/v1/me/export", undefined, token);
+  assert.equal(exported.body.children.find((x: any) => x.id === childId).birthDate, "2014-11-30");
+  assert.equal((await s.call("PATCH", `/v1/children/${childId}`, { birthDate: null }, token)).status, 200);
+  c = (await s.call("GET", `/v1/children/${childId}`, undefined, token)).body.child;
+  assert.deepEqual([c.birthDate, c.birthYear], [null, null]);
 });

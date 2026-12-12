@@ -53,7 +53,7 @@ function show(...kids) {
     bar.nav.hidden = !withTabs;
     if (appears && animate && m !== "tab") bar.nav.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" });
   }
-  if (!animate) return;
+  if (!animate) return quietly();
   const from = m === "push" ? "translateX(32px)" : m === "pop" ? "translateX(-32px)" : m === "tab" ? "translateY(16px)" : m === "reveal" ? "translateY(4px)" : "translateY(10px)";
   // The new page waits for the old one to be gone (see leave()), so the two are never on the screen together. A
   // page taking the place of its loading shapes ("reveal") fades up as they fade away: they're only grey shapes.
@@ -62,6 +62,30 @@ function show(...kids) {
   settled = performance.now() + (timing.delay || 0) + timing.duration;
   // Each part moves by itself rather than the whole page, as it always has.
   for (const el of parts) if (el instanceof Element) el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], timing);
+}
+
+/**
+ * A page drawn again in place (the family's news fetched every so often) looks just as it did: what the pointer is
+ * over is shown hovered at once, rather than starting from rest and sliding out again (the pictures on the screen
+ * time card, the cards stacked behind requests, a card's lifted shadow).
+ */
+let quietTimer = 0, pointer = null;
+addEventListener("pointermove", (e) => { pointer = e.pointerType === "mouse" ? [e.clientX, e.clientY] : null; }, { passive: true });
+document.addEventListener("mouseout", (e) => { if (!e.relatedTarget) pointer = null; });
+function quietly() {
+  $app.classList.add("redrawn");
+  // The browser only sees the pointer over the new cards a moment later, so until then they're marked hovered.
+  const held = [];
+  for (let el = pointer && document.elementFromPoint(...pointer); el && el !== $app; el = el.parentElement) {
+    if (el.matches(".stat, .stack, .child-card")) el.classList.add("hover"), held.push(el);
+  }
+  cancelAnimationFrame(quietTimer);
+  quietTimer = requestAnimationFrame(() => {
+    quietTimer = requestAnimationFrame(() => {
+      $app.classList.remove("redrawn");
+      for (const el of held) el.classList.remove("hover");
+    });
+  });
 }
 
 /**
@@ -334,6 +358,11 @@ function popover(btn, card, done) {
     const grow = card.animate([{ clipPath: `inset(${up ? rest : 0}px ${rt}px ${up ? 0 : rest}px ${l}px round 10px)` }, { clipPath: "inset(0px 0px 0px 0px round 14px)" }],
       { duration: 300, easing: IOS_EASE });
     grow.onfinish = () => card.classList.add("grown");
+    // The choices come in as it opens out, rather than showing cut off at its growing edge.
+    for (const k of card.children) {
+      k.animate([{ opacity: 0, transform: `translateY(${up ? 4 : -4}px)` }, { opacity: 1, transform: "none" }],
+        { duration: 220, delay: 90, easing: "ease-out", fill: "backwards" });
+    }
   }
   btn.setAttribute("aria-expanded", "true");
   let open = true;
@@ -369,18 +398,22 @@ function popover(btn, card, done) {
  * tick by the chosen one, as the apps' pull-down menus do. options are [value, words] pairs; onPick(value) runs
  * when a different one is picked. Arrows, Home, End and Enter work too.
  */
-function picker(options, value, onPick) {
+function picker(options, value, onPick, { placeholder, name, start } = {}) {
   let current = value, shut = null;
-  const wordsFor = (v) => options.find(([x]) => x === v)?.[1];
-  const btn = pill(wordsFor(current) ?? "", "listbox");
+  // An option can have shorter words for the pill than in the menu: [value, words, pill words].
+  const wordsFor = (v) => { const o = options.find(([x]) => x === v); return o && (o[2] ?? o[1]); };
+  const btn = pill(wordsFor(current) ?? placeholder ?? "", "listbox");
+  if (current == null && placeholder) btn.classList.add("placeholder");
+  const label = () => { if (name) btn.setAttribute("aria-label", current == null ? name : `${name}, ${wordsFor(current)}`); };
+  label();
   btn.addEventListener("click", () => (shut ? shut("away") : open()));
   btn.addEventListener("keydown", (e) => { if (!shut && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); open(); } });
 
   function open() {
-    let active = Math.max(0, options.findIndex(([x]) => x === current));
+    let active = Math.max(0, options.findIndex(([x]) => x === (current ?? start)));
     const items = options.map(([v, text], k) => h("div", { role: "option", id: newId(), "aria-selected": String(v === current),
       onclick: () => pick(v), onpointermove: () => activate(k) }, glyph("check", 16, 2.6), h("span", {}, text)));
-    const menu = h("div", { class: "menu", role: "listbox", tabindex: -1, "aria-labelledby": btn.getAttribute("aria-labelledby") || btn.firstChild.id,
+    const menu = h("div", { class: "menu", role: "listbox", tabindex: -1, ...(name ? { "aria-label": name } : { "aria-labelledby": btn.getAttribute("aria-labelledby") || btn.firstChild.id }),
       onkeydown: (e) => {
         const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
         if (step) activate(active + step);
@@ -407,9 +440,70 @@ function picker(options, value, onPick) {
     if (v === current) return;
     current = v;
     btn.say(wordsFor(v));
+    btn.classList.remove("placeholder");
+    label();
     onPick(v);
   }
   return btn;
+}
+
+/**
+ * A child's date of birth: pills for the day, the month and the year, in the order this device writes dates, and
+ * a button that clears them. value is "YYYY-MM-DD" or null. The element's read() gives the date, null if none was
+ * chosen, or throws if only some of it was.
+ */
+function birthPicker(value) {
+  let [y, m, d] = value ? value.split("-").map(Number) : [null, null, null];
+  const thisYear = new Date().getFullYear();
+  const days = () => (m ? new Date(y ?? 2000, m, 0).getDate() : 31); // no year yet: 29 February is allowed
+  const monthName = (k, month = "long") => new Date(2000, k - 1, 1).toLocaleDateString(undefined, { month });
+  const years = Array.from({ length: 17 }, (_, i) => thisYear - 2 - i);
+  if (y && !years.includes(y)) years.push(y), years.sort((a, b) => b - a);
+  let day, month, year;
+  const build = () => {
+    day = picker(Array.from({ length: days() }, (_, i) => [i + 1, String(i + 1)]), d, (v) => { d = v; changed(); }, { placeholder: "Day", name: "Day of birth" });
+    month = picker(Array.from({ length: 12 }, (_, i) => [i + 1, monthName(i + 1), monthName(i + 1, "short")]), m, (v) => { m = v; fit(); changed(); }, { placeholder: "Month", name: "Month of birth" });
+    year = picker(years.map((v) => [v, String(v)]), y, (v) => { y = v; fit(); changed(); }, { placeholder: "Year", name: "Year of birth", start: thisYear - 10 });
+  };
+  // A shorter month (or February outside a leap year) can't keep the 31st: the day comes down to its last.
+  const fit = () => {
+    if (d && d > days()) d = days();
+    const old = day;
+    day = picker(Array.from({ length: days() }, (_, i) => [i + 1, String(i + 1)]), d, (v) => { d = v; changed(); }, { placeholder: "Day", name: "Day of birth" });
+    old.replaceWith(day);
+  };
+  const clear = h("button", { type: "button", class: "picker clear", "aria-label": "Clear date of birth", onclick: () => {
+    y = m = d = null;
+    const [a, b, c] = [day, month, year];
+    build();
+    a.replaceWith(day); b.replaceWith(month); c.replaceWith(year);
+    changed();
+    month.focus();
+  } }, glyph("x", 14, 2.4));
+  const changed = () => { clear.hidden = !(y || m || d); };
+  build();
+  const order = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long", year: "numeric" }).formatToParts(new Date(2000, 10, 30))
+    .map((p) => p.type).filter((t) => t === "day" || t === "month" || t === "year");
+  const el = h("div", { class: "date-pills", role: "group", "aria-label": "Date of birth" }, order.map((t) => ({ day, month, year })[t]), clear);
+  changed();
+  el.read = () => {
+    if (!y && !m && !d) return null;
+    if (!(y && m && d)) throw new Error("Choose the day, month and year they were born, or clear the date.");
+    return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  };
+  return el;
+}
+
+/** A row for a date of birth: its words, and the pills beside them (under them, on a narrow screen). */
+const dateRow = (pills) => { const r = row(h("div", { class: "grow" }, "Date of birth"), pills); r.classList.add("date"); return r; };
+
+/** A child's age in years, from their date of birth (or only the year, which older apps gave). */
+function ageOf(c) {
+  if (c.birthDate) {
+    const [y, m, d] = c.birthDate.split("-").map(Number), t = new Date();
+    return t.getFullYear() - y - (t.getMonth() + 1 < m || (t.getMonth() + 1 === m && t.getDate() < d) ? 1 : 0);
+  }
+  return c.birthYear ? new Date().getFullYear() - c.birthYear : null;
 }
 
 /**
@@ -442,9 +536,10 @@ function ruler(values, value, onPick, { say, mark, none, action, start, gap = 10
       "aria-labelledby": btn.getAttribute("aria-labelledby") || btn.firstChild.id }, track, h("div", { class: "pointer" }));
     const shown = h("div", { class: "shown", "aria-hidden": "true" });
     const set = h("button", { type: "button", class: "btn small", onclick: () => shut("set") }, action || "Done");
+    const cancel = h("button", { type: "button", class: "btn small secondary", onclick: () => shut("escape") }, "Cancel");
     const card = h("div", { class: "ruler", role: "dialog", "aria-labelledby": scale.getAttribute("aria-labelledby") },
-      scale, h("div", { class: "foot" }, h("div", { class: "buttons" }, set,
-        none ? h("button", { type: "button", class: "btn small secondary", onclick: () => shut("none") }, none) : null), shown));
+      scale, h("div", { class: "foot" }, shown, h("div", { class: "buttons" }, cancel,
+        none ? h("button", { type: "button", class: "btn small secondary", onclick: () => shut("none") }, none) : null, set)));
 
     const clamp = (i) => Math.max(0, Math.min(last, i));
     let width = 0;
@@ -569,9 +664,18 @@ function times(keep) {
 const errorBox = () => h("div", { class: "error", hidden: true });
 /** Says what went wrong under a form, and shakes the form's fields, as a head shakes no. */
 function showError(box, e) {
-  box.textContent = e.message || String(e);
+  const text = e.message || String(e), was = !box.hidden;
+  if (was && box.textContent === text) return shake(box.closest("form")?.querySelector(".list") || box);
+  box.textContent = text;
   box.hidden = false;
   shake(box.closest("form")?.querySelector(".list") || box);
+  if (still()) return;
+  if (was) return box.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
+  // Opening out from nothing: its height grows, so what's under it slides down rather than jumping.
+  const height = box.offsetHeight, cs = getComputedStyle(box);
+  box.animate([{ height: "0px", marginTop: "0px", marginBottom: "0px", opacity: 0, transform: "translateY(-4px)" },
+    { height: `${height}px`, marginTop: cs.marginTop, marginBottom: cs.marginBottom, opacity: 1, transform: "none" }],
+    { duration: 260, easing: IOS_EASE });
 }
 
 // ---- small movements: what's changed, shown gently. Each one stands still with Reduce Motion. ----------------
@@ -726,12 +830,15 @@ function authPage(mode = "signin") {
       try {
         if (mode === "signup") {
           const r = await api("POST", "/v1/auth/signup", { name: name.value, email: email.value, password: password.value, deviceName: "Web browser" });
+          await leaveAuth();
           recoveryPage(r.recoveryKey, r.token);
         } else if (mode === "recover") {
           const r = await api("POST", "/v1/auth/recover", { email: email.value, recoveryKey: key.value, newPassword: password.value });
+          await leaveAuth();
           recoveryPage(r.recoveryKey, r.token);
         } else {
           const r = await api("POST", "/v1/auth/signin", { email: email.value, password: password.value, deviceName: "Web browser" });
+          await leaveAuth();
           signedIn(r.token);
         }
       } catch (e2) {
@@ -741,7 +848,9 @@ function authPage(mode = "signin") {
       }
     },
   },
-  section(null, [mode === "signup" ? row(name) : null, row(email), mode === "recover" ? row(key) : null, row(password)].filter(Boolean)),
+  section(null, [mode === "signup" ? row(name) : null, row(email), mode === "recover" ? row(key) : null, row(password)].filter(Boolean),
+    mode === "signup" ? ["By creating an account, you confirm you're 18 or over and have read the ",
+      h("a", { href: "/privacy.html", target: "_blank", rel: "noopener" }, "Privacy Policy"), "."] : null),
   err, submit);
   show(h("div", { class: "center-page" },
     logo(),
@@ -753,10 +862,31 @@ function authPage(mode = "signin") {
       mode !== "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signin"); } }, "Sign in instead") : null,
       mode !== "signup" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signup"); } }, "Create an account") : null,
       mode === "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("recover"); } }, "Forgot password?") : null)));
-  (mode === "signup" ? name : email).focus();
-  if (mode === "signin" && !titleShown) { titleShown = true; revealWords($app.querySelector("h1")); }
+  (mode === "signup" ? name : email).focus({ preventScroll: true });
+  if (!titleShown) {
+    // Opening the website: the logo settles in, the title appears word by word, and the rest rises in after it.
+    titleShown = true;
+    if (mode === "signin") revealWords($app.querySelector("h1"));
+    const page = $app.querySelector(".center-page");
+    if (page && !still()) {
+      page.querySelector(".logo")?.animate([{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "none" }],
+        { duration: 620, easing: "cubic-bezier(.34, 1.5, .64, 1)", fill: "backwards" });
+      [...page.children].filter((el) => !el.matches(".logo, h1")).forEach((el, i) => el.animate(
+        [{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }],
+        { duration: 520, delay: 180 + i * 70, easing: IOS_EASE, fill: "backwards" }));
+    }
+  }
 }
 let titleShown = false;
+
+/** Signed in (or the account made): the sign-in page lifts away and fades before what's next comes in. */
+async function leaveAuth() {
+  const page = $app.querySelector(".center-page");
+  if (!page || still()) return;
+  await page.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-10px) scale(.985)" }],
+    { duration: 260, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" }).finished.catch(() => {});
+  move = "reveal";
+}
 
 /** ReThink's logo on its own, in the text colour (black, or white in dark mode), so it sits on the page. */
 function logo() {
@@ -767,7 +897,7 @@ function logo() {
 }
 
 function recoveryPage(key, token) {
-  move = "push";
+  move = move === "reveal" ? "reveal" : "push";
   const saved = toggle(false, (on) => { cont.disabled = !on; });
   const cont = h("button", { class: "btn", disabled: true, onclick: () => signedIn(token) }, "Continue");
   show(h("div", { class: "center-page" },
@@ -1127,21 +1257,20 @@ const attempt = (what, run) => async (...args) => {
 function addChildDialog() {
   const err = errorBox();
   const name = h("input", { type: "text", placeholder: "First name" });
-  let born = new Date().getFullYear() - 10;
-  const year = picker(Array.from({ length: 16 }, (_, i) => new Date().getFullYear() - 3 - i).map((y) => [y, String(y)]), born, (y) => { born = y; });
+  const born = birthPicker(null);
   const dlg = h("dialog", { oncancel: (e) => { e.preventDefault(); dismiss(dlg); } }, h("form", {
     class: "inner", method: "dialog",
     onsubmit: async (e) => {
       e.preventDefault();
       try {
-        const r = await api("POST", "/v1/children", { name: name.value, birthYear: born });
+        const r = await api("POST", "/v1/children", { name: name.value, birthDate: born.read() ?? undefined });
         dismiss(dlg);
         await refresh();
         open(() => choosePage(r.child));
       } catch (e2) { showError(err, e2); }
     },
   }, h("h1", { class: "large", style: "font-size:28px" }, "Add Child"),
-  section(null, [row(name), row(h("div", { class: "grow" }, "Year of birth"), year)]), err,
+  section(null, [row(name), dateRow(born)], "Optional. It's used to show their age."), err,
   h("div", { class: "buttons" }, h("button", { class: "btn secondary", type: "button", onclick: () => { dismiss(dlg); } }, "Cancel"),
     h("button", { class: "btn", type: "submit" }, "Add"))));
   document.body.append(dlg);
@@ -1330,7 +1459,7 @@ async function childPage(id) {
     const edit = () => childProfileDialog(c, () => { refresh(); childPage(id); });
     show(nav("", close, h("button", { class: "action", type: "button", onclick: edit }, "Edit")),
       h("div", { class: "hero wide-page" }, h("button", { class: "face-button", type: "button", title: `Edit ${c.name}'s Profile`, onclick: edit }, avatar(c, 84)),
-        h("div", {}, h("h2", {}, c.name), c.birthYear ? h("p", {}, `Age ${new Date().getFullYear() - c.birthYear}`) : null)),
+        h("div", {}, h("h2", {}, c.name), ageOf(c) != null ? h("p", {}, `Age ${ageOf(c)}`) : null)),
       // Two columns on a computer: screen time and limits on the left, everything else on the right.
       h("div", { class: "cols wide-page" }, h("div", { class: "col" },
       screenTime,
@@ -1623,7 +1752,9 @@ function settingsPage() {
       buttonRow("Join a Family", joinDialog, false, "users"),
     ]),
     section("Appearance", [row(themeIcon, h("div", { class: "grow" }, "Theme"),
-      picker([["light", "Light"], ["dark", "Dark"], ["system", "Automatic"]], window.theme.get(), (t) => { window.theme.set(t); swapIcon(themeIcon, THEME_ICON[t]); }))],
+      picker([["light", "Light"], ["dark", "Dark"], ["system", "Automatic"]], window.theme.get(), (t) => {
+        setTimeout(async () => { await window.theme.set(t); swapIcon(themeIcon, THEME_ICON[t]); }, CLOSE + 20);
+      }))],
     "Automatic follows this device's light or dark setting."),
     section("Privacy", [
       linkRow(() => { location.href = "/privacy.html"; }, icon("file-text"), h("div", { class: "grow" }, "Privacy Policy")),
@@ -1658,7 +1789,7 @@ function promptDialog(title, text, fields, submitLabel, run, danger) {
  * their email. save({ name, email, password, photo }) gets photo undefined (as it was), null (taken away) or
  * base64 JPEG.
  */
-function profileDialog({ title, who, withEmail, save }) {
+function profileDialog({ title, who, withEmail, withBirth, save }) {
   const err = errorBox();
   let photo, pictured = !!who.photo;
   const face = h("div", { class: "face" }, avatar(who, 96));
@@ -1689,6 +1820,7 @@ function profileDialog({ title, who, withEmail, save }) {
   const email = withEmail ? h("input", { type: "email", value: who.email, placeholder: "Email", autocomplete: "email", "aria-label": "Email" }) : null;
   const password = withEmail ? h("input", { type: "password", placeholder: "Current password", autocomplete: "current-password", "aria-label": "Current password" }) : null;
   const passwordRow = password ? row(password) : null;
+  const born = withBirth ? birthPicker(who.birthDate ?? null) : null;
   const emailNote = withEmail ? h("p", { class: "notice", hidden: true }, "To change your email, enter your current password.") : null;
   if (email) {
     passwordRow.hidden = true;
@@ -1705,7 +1837,7 @@ function profileDialog({ title, who, withEmail, save }) {
       e.preventDefault();
       saveBtn.disabled = true;
       try {
-        await save({ name: name.value.trim(), email: email?.value.trim(), password: password?.value || undefined, photo });
+        await save({ name: name.value.trim(), email: email?.value.trim(), password: password?.value || undefined, photo, birthDate: born?.read() });
         dismiss(dlg);
         toast("Profile saved", "check");
       } catch (e2) { showError(err, e2); }
@@ -1713,7 +1845,7 @@ function profileDialog({ title, who, withEmail, save }) {
     },
   }, h("h1", { class: "large", style: "font-size:28px" }, title),
   h("div", { class: "edit-face" }, face, h("div", { class: "buttons" }, choose, remove), file),
-  section(null, [row(name), email ? row(email) : null, passwordRow]), emailNote, err,
+  section(null, [row(name), email ? row(email) : null, passwordRow, born ? dateRow(born) : null]), emailNote, err,
   h("div", { class: "buttons" }, h("button", { class: "btn secondary", type: "button", onclick: () => { dismiss(dlg); } }, "Cancel"), saveBtn)));
   document.body.append(dlg);
   dlg.showModal();
@@ -1734,9 +1866,10 @@ function myProfileDialog() {
 
 /** A child's profile, changed by their parent (a child's own changes, from their phone, come as requests). */
 function childProfileDialog(c, after) {
-  profileDialog({ title: `${c.name}'s Profile`, who: c, withEmail: false, save: async ({ name, photo }) => {
+  profileDialog({ title: `${c.name}'s Profile`, who: c, withEmail: false, withBirth: true, save: async ({ name, photo, birthDate }) => {
     if (!name) throw new Error("Enter their name.");
-    if (name !== c.name) await api("PATCH", `/v1/children/${c.id}`, { name });
+    const change = { ...(name !== c.name ? { name } : {}), ...(birthDate !== (c.birthDate ?? null) ? { birthDate } : {}) };
+    if (Object.keys(change).length) await api("PATCH", `/v1/children/${c.id}`, change);
     if (photo !== undefined) await api(photo ? "PUT" : "DELETE", `/v1/children/${c.id}/photo`, photo ? { photo } : undefined);
     after?.();
   } });
@@ -1760,5 +1893,6 @@ function deleteDialog() {
     async (password) => { await api("DELETE", "/v1/me", { password }); signOut(); }, true);
 }
 
-refresh();
+// Signed in: the page's shape now, the family once it's fetched. Signed out: the sign-in page, drawn once.
+if (state.token) refresh();
 render();

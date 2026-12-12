@@ -11,4 +11,11 @@
         
         <item name="android:textCursorDrawable">@null</item>
     </style>
+
+    <!-- A date of birth: Android's day, month and year wheels (shown in the app's own dialog). -->
+    <style name="BirthDateWheels" parent="android:Widget.Material.Light.DatePicker">
+        <item name="android:datePickerMode">spinner</item>
+        <item name="android:calendarViewShown">false</item>
+        <item name="android:spinnersShown">true</item>
+    </style>
 </resources>

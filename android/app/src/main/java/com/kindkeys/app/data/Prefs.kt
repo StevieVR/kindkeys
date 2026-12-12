@@ -100,6 +100,34 @@ class Prefs(context: Context) {
         get() = sp.getLong("last_location_at", 0)
         set(v) = sp.edit().putLong("last_location_at", v).apply()
 
+    /** The child this phone belongs to: its id on the server, to check that a parent helping here is theirs. */
+    var childId: String?
+        get() = str("child_id")
+        set(v) = put("child_id", v)
+
+    // ---- this phone's passcode for opening ReThink ----------------------------------------------------
+    // Only a salted hash is kept, in this app's private storage, and it never leaves the phone.
+    var passcodeHash: String?
+        get() = str("passcode_hash")
+        set(v) = put("passcode_hash", v)
+    var passcodeSalt: String?
+        get() = str("passcode_salt")
+        set(v) = put("passcode_salt", v)
+    /** Wrong passcodes in a row, and when the next try is allowed after too many. */
+    var passcodeFails: Int
+        get() = sp.getInt("passcode_fails", 0)
+        set(v) = sp.edit().putInt("passcode_fails", v).apply()
+    var passcodeWaitUntil: Long
+        get() = sp.getLong("passcode_wait_until", 0)
+        set(v) = sp.edit().putLong("passcode_wait_until", v).apply()
+    /** Fingerprint or face instead of typing the passcode. */
+    var biometricUnlock: Boolean
+        get() = sp.getBoolean("biometric_unlock", false)
+        set(v) = sp.edit().putBoolean("biometric_unlock", v).apply()
+
+    /** Someone is signed in here (a parent) or this is a linked child's phone: either way it needs a passcode. */
+    val needsPasscode get() = (role == ROLE_PARENT && parentToken != null) || isLinkedChild
+
     val isLinkedChild get() = role == ROLE_CHILD && deviceToken != null
     val rules get() = Rules(policy)
 

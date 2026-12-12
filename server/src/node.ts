@@ -48,8 +48,14 @@ const publicDir = join(root, "public");
 
 const server = createServer(async (req, res) => {
   try {
+    // Read no more than the API ever takes (64 KB, with room to spare), so a huge upload can't fill this computer's memory.
     const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk as Buffer);
+    let size = 0;
+    for await (const chunk of req) {
+      size += (chunk as Buffer).length;
+      if (size > 256 * 1024) { res.writeHead(413, { "Content-Type": "application/json" }).end('{"error":"Too large"}'); req.destroy(); return; }
+      chunks.push(chunk as Buffer);
+    }
     const headers: Record<string, string> = {};
     if (req.headers.authorization) headers.authorization = req.headers.authorization;
     if (req.headers["content-type"]) headers["content-type"] = req.headers["content-type"];
@@ -67,7 +73,8 @@ const server = createServer(async (req, res) => {
       return;
     }
     // The parent website.
-    const path = decodeURIComponent(new URL(request.url).pathname);
+    let path: string;
+    try { path = decodeURIComponent(new URL(request.url).pathname); } catch { res.writeHead(400).end(); return; }
     let file = resolve(publicDir, "." + (path.endsWith("/") ? path + "index.html" : path));
     if (!file.startsWith(publicDir + sep) || !existsSync(file) || !statSync(file).isFile()) file = join(publicDir, "index.html");
     // The font never changes, so browsers may keep it (as public/_headers says for Cloudflare).

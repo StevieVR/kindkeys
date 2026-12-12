@@ -51,6 +51,8 @@ final class ReThinkFlowTests: XCTestCase {
         find(app.staticTexts["Waiting for Approval"], in: app, "the waiting-for-approval screen", timeout: 20)
         shot("waiting-for-approval", app)
         try approveAsParent(server: server, token: parent, linkID: linkID)
+        // Then the child creates a passcode for opening ReThink on this iPhone.
+        TestPasscode.create(app)
         let openSettings = find(app.buttons["setup.openSettings"], in: app, "the keyboard setup screen", timeout: 20)
         shot("linked", app)
 
@@ -100,6 +102,7 @@ final class ReThinkFlowTests: XCTestCase {
         } else {
             app.activate()
         }
+        TestPasscode.unlockIfAsked(app)
         let practice = textBox(in: app, labelled: "Type here with ReThink")
         practice.tap()
         useReThinkKeyboard(in: app)
@@ -154,6 +157,7 @@ final class ReThinkFlowTests: XCTestCase {
 
         // 5. ReThink shows the keyboard is working, and the parent was told about the message.
         app.activate()
+        TestPasscode.unlockIfAsked(app, wait: 3)
         sleep(2)
         shot("app-status", app)
         let alerts = try serverCall("GET", server + "/v1/alerts", token: parent)

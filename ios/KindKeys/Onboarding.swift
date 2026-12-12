@@ -92,6 +92,14 @@ struct AccountFormView: View {
         return mode == .signUp ? .newPassword : .password
     }
 
+    /// Parents only, with the privacy policy a tap away.
+    private var agreement: AttributedString {
+        let base = SharedStore.shared.api.base
+        let policy = base.hasPrefix("http") ? "[Privacy Policy](\(base)/privacy.html)" : "Privacy Policy"
+        let words = "By creating an account, you confirm you're 18 or over and have read the \(policy)."
+        return (try? AttributedString(markdown: words)) ?? AttributedString(words)
+    }
+
     private var ready: Bool {
         email.contains("@") && password.count >= 8 && (mode == .signIn || !name.trimmingCharacters(in: .whitespaces).isEmpty)
     }
@@ -129,6 +137,7 @@ struct AccountFormView: View {
                     ErrorText(message: error)
                     if mode == .signUp {
                         Text("Use 8 or more characters for your password. Your email is only used to sign in, and your children see your name when they link their phones.")
+                        Text(agreement)
                     }
                 }
             }

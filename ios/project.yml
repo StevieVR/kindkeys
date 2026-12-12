@@ -46,6 +46,7 @@ targets:
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: ReThink connects to a test server on your Wi-Fi when you set one up.
         NSCameraUsageDescription: ReThink uses the camera to scan the code on your parent's phone.
+        NSFaceIDUsageDescription: ReThink can use Face ID to open instead of asking for your passcode, if you turn it on.
         NSLocationWhenInUseUsageDescription: Your parent turned on location sharing in ReThink, so they can see where this iPhone is.
         NSLocationAlwaysAndWhenInUseUsageDescription: Your parent turned on location sharing in ReThink. Allowing it all the time lets them see where this iPhone is even when ReThink is closed.
         # rethink://link?... from the QR code on a parent's phone opens ReThink.

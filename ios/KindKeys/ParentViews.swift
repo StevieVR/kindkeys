@@ -168,7 +168,7 @@ struct AddChildView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    @State private var year = Calendar.current.component(.year, from: Date()) - 10
+    @State private var born: Date?
     @State private var busy = false
     @State private var error: String?
     @State private var created: Child?
@@ -182,10 +182,11 @@ struct AddChildView: View {
                 }
                 Section {
                     TextField("First Name", text: $name).textContentType(.givenName).accessibilityIdentifier("child.name")
-                    Picker("Year of Birth", selection: $year) {
-                        let now = Calendar.current.component(.year, from: Date())
-                        ForEach((now - 18)...(now - 3), id: \.self) { Text(String($0)).tag($0) }
-                    }
+                }
+                Section {
+                    BirthDateRow(date: $born)
+                } footer: {
+                    Text("Optional. It's used to show their age.")
                 }
                 Section { ErrorText(message: error) }
             }
@@ -211,7 +212,9 @@ struct AddChildView: View {
         defer { busy = false }
         struct Reply: Codable { let child: Child }
         do {
-            let r: Reply = try await model.api.post("/v1/children", token: token, json: ["name": name, "birthYear": year])
+            var body: [String: Any] = ["name": name]
+            if let born { body["birthDate"] = Child.birthFormat.string(from: born) }
+            let r: Reply = try await model.api.post("/v1/children", token: token, json: body)
             await model.refreshFamily()
             created = r.child
         } catch {
@@ -493,7 +496,8 @@ struct ChildDetailView: View {
         }
         .sheet(isPresented: $editing) {
             if let child = detail?.child {
-                ProfileEditor(title: "\(child.name)'s Profile", name: child.name, photo: child.photo, maxName: 40) { c in
+                ProfileEditor(title: "\(child.name)'s Profile", name: child.name, photo: child.photo, maxName: 40,
+                              withBirth: true, birthDate: child.birthDate) { c in
                     try await model.saveChildProfile(child, c)
                     await load()
                 }
@@ -563,8 +567,8 @@ struct ChildDetailView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Edit \(child.name)'s Profile")
                 Text(child.name).font(.title2.bold())
-                if let y = child.birthYear {
-                    Text("Age \(Calendar.current.component(.year, from: Date()) - y)").foregroundStyle(.secondary)
+                if let age = child.age {
+                    Text("Age \(age)").foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity)

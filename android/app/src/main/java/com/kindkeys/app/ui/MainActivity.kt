@@ -148,10 +148,26 @@ class MainActivity : IosActivity() {
         var name: EditText? = null
         lateinit var email: EditText
         lateinit var password: EditText
-        p.section(footer = if (signUp) "Use 8 or more characters for your password. Your email is only used to sign in." else null) {
-            if (signUp) name = field("Name", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_VARIATION_PERSON_NAME)
-            email = field("Email", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-            password = field("Password", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        if (signUp) name = p.outlined("Name", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_VARIATION_PERSON_NAME)
+        email = p.outlined("Email", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        password = p.outlined("Password", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, bottom = 8)
+        if (signUp) {
+            p.text("Use 8 or more characters for your password. Your email is only used to sign in.", 14f, R.color.muted, bottom = 8)
+                .apply { setPadding(dp(16), 0, dp(16), 0) }
+            // Parents only, and the policy a tap away.
+            val policy = "Privacy Policy"
+            val words = android.text.SpannableString("By creating an account, you confirm you're 18 or over and have read the $policy.")
+            val at = words.indexOf(policy)
+            words.setSpan(object : android.text.style.ClickableSpan() {
+                override fun onClick(v: View) {
+                    runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(prefs.serverUrl.trimEnd('/') + "/privacy.html"))) }
+                }
+                override fun updateDrawState(ds: android.text.TextPaint) { ds.color = col(R.color.ink); ds.isUnderlineText = true }
+            }, at, at + policy.length, 0)
+            p.text(words, 14f, R.color.muted, bottom = 16).apply {
+                setPadding(dp(16), 0, dp(16), 0)
+                movementMethod = android.text.method.LinkMovementMethod.getInstance()
+            }
         }
         val err = p.error()
         p.button(if (signUp) "Create Account" else "Sign In") { b ->
@@ -162,7 +178,7 @@ class MainActivity : IosActivity() {
             bg({ prefs.api.post(if (signUp) "/v1/auth/signup" else "/v1/auth/signin", null, body) }) { r ->
                 b.enabled(true)
                 r.onSuccess { j -> if (signUp) recoveryKey(j.getString("recoveryKey"), j.getString("token")) else becomeParent(j.getString("token")) }
-                    .onFailure { err.text = friendly(it); err.visibility = View.VISIBLE }
+                    .onFailure { err.showError(friendly(it)) }
             }
         }
         if (!signUp) p.add(TextView(this).apply {
@@ -179,11 +195,9 @@ class MainActivity : IosActivity() {
         lateinit var email: EditText
         lateinit var key: EditText
         lateinit var password: EditText
-        p.section {
-            email = field("Email", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-            key = field("Recovery key", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-            password = field("New password", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        }
+        email = p.outlined("Email", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        key = p.outlined("Recovery key", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        password = p.outlined("New password", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, bottom = 8)
         val err = p.error()
         p.button("Reset Password") { b ->
             b.enabled(false)
@@ -191,7 +205,7 @@ class MainActivity : IosActivity() {
             bg({ prefs.api.post("/v1/auth/recover", null, body) }) { r ->
                 b.enabled(true)
                 r.onSuccess { j -> recoveryKey(j.getString("recoveryKey"), j.getString("token")) }
-                    .onFailure { err.text = friendly(it); err.visibility = View.VISIBLE }
+                    .onFailure { err.showError(friendly(it)) }
             }
         }
     }
@@ -221,7 +235,8 @@ class MainActivity : IosActivity() {
     private fun becomeParent(token: String) {
         prefs.parentToken = token
         prefs.role = Prefs.ROLE_PARENT
-        replaceWith(Intent(this, ParentActivity::class.java).putExtra("welcome", true))
+        // A passcode for opening ReThink on this phone comes first.
+        LockScreen.require(this) { replaceWith(Intent(this, ParentActivity::class.java).putExtra("welcome", true)) }
     }
 
     // ---- linking a child's phone ------------------------------------------------------------------------
@@ -269,7 +284,7 @@ class MainActivity : IosActivity() {
         lateinit var boxes: CodeBoxes
         boxes = CodeBoxes(this) { code ->
             err.visibility = View.GONE
-            claim(JSONObject().put("code", code), prefs.serverUrl) { e -> err.text = e; err.visibility = View.VISIBLE; boxes.clear() }
+            claim(JSONObject().put("code", code), prefs.serverUrl) { e -> err.showError(e); boxes.clear() }
         }
         p.add(boxes, bottom = 20)
         boxes.post { boxes.focus() }
@@ -325,6 +340,7 @@ class MainActivity : IosActivity() {
                                 prefs.deviceToken = j.getString("deviceToken")
                                 prefs.role = Prefs.ROLE_CHILD
                                 prefs.childName = j.optJSONObject("child")?.optString("name") ?: child
+                                prefs.childId = j.optJSONObject("child")?.optString("id")?.ifEmpty { null }
                                 prefs.deviceName = j.optJSONObject("device")?.optString("name") ?: deviceName
                                 prefs.familyName = family
                                 prefs.setupDone = false
@@ -335,7 +351,8 @@ class MainActivity : IosActivity() {
                                 spinner.removeAllViews()
                                 spinner.addView(SuccessCheck(this@MainActivity, 56), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
                                 status.swapText("Approved")
-                                main.postDelayed({ if (screen == "waiting") setup() }, if (Motion.reduced(this@MainActivity)) 300 else 1300)
+                                // Then the child chooses a passcode for opening ReThink, and on to setting up.
+                                main.postDelayed({ if (screen == "waiting") LockScreen.require(this@MainActivity) { setup() } }, if (Motion.reduced(this@MainActivity)) 300 else 1300)
                             }
                             "denied" -> { stopPolling(); ended("Not Approved", "Your parent didn't approve this phone. Ask them for a new code to try again.") }
                             "expired" -> { stopPolling(); ended("Code Expired", "It took too long to approve. Ask your parent for a new code.") }
@@ -597,6 +614,15 @@ class MainActivity : IosActivity() {
                 ), listOf(host))
             }
         }
+        p.section("Passcode", "You need it to open ReThink. If you forget it, a parent can help.") {
+            action("Change Passcode") { LockScreen.change(this@MainActivity) }
+            if (Biometrics.available(this@MainActivity)) {
+                lateinit var sw: ToggleSwitch
+                sw = toggle("Unlock with Fingerprint or Face", prefs.biometricUnlock, icon("fingerprint")) { on ->
+                    LockScreen.setBiometrics(this@MainActivity, on) { now -> if (now != on) sw.set(now, animate = true) }
+                }
+            }
+        }
         p.section {
             action("Set Up Again") { setup() }
             action("Unlink This Phone", destructive = true) { unlinkWithCode() }
@@ -723,9 +749,14 @@ class MainActivity : IosActivity() {
                         setTextColor(col(R.color.muted)); setPadding(0, dp(8), 0, dp(16))
                     })
                     body.postDelayed({ close() }, 1800)
-                }) { e -> send.enabled(true); err.text = e; err.visibility = View.VISIBLE; err.shake() }
+                }) { e -> send.enabled(true); err.showError(e) }
             }
-            addView(send)
+            // Cancel beside Ask, as Material's sheets do: the sheet goes and nothing is asked.
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(capsule("Cancel", prominent = false) { close() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+                addView(send, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
 

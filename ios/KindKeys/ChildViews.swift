@@ -190,6 +190,7 @@ struct ClaimView: View {
                     store.deviceToken = token
                     store.deviceName = status.device?.name
                     store.childName = status.child?.name ?? reply.child.name
+                    store.childId = status.child?.id
                     approved = true
                     try? await Task.sleep(nanoseconds: 1_300_000_000)
                     model.setRole("child")
@@ -470,6 +471,7 @@ struct ChildHomeView: View {
                         Button { asking = .site } label: { SettingsRow(symbol: "safari.fill", title: "Ask to Visit a Website") }
                     }
                 }
+                PasscodeSection(footer: "You need it to open ReThink. If you forget it, a parent can help.")
                 Section {
                     Button("Unlink This iPhone", role: .destructive) { unlinking = true }
                 } footer: {

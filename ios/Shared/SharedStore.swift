@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// Settings shared by the ReThink app and the keyboard through an App Group.
 /// (The keyboard can only read these after "Allow Full Access" is switched on.)
@@ -39,9 +40,20 @@ final class SharedStore {
 
     // MARK: Parent
 
+    /// The parent's sign-in, kept in the Keychain (encrypted, on this iPhone only), not in the shared settings file
+    /// the keyboard can read. A sign-in an older version kept there moves across the first time it's needed.
     var parentToken: String? {
-        get { defaults.string(forKey: "parent_token") }
-        set { defaults.set(newValue, forKey: "parent_token") }
+        get {
+            if let t = Keychain.get("parent_token") { return t }
+            guard let old = defaults.string(forKey: "parent_token") else { return nil }
+            Keychain.set("parent_token", old)
+            defaults.removeObject(forKey: "parent_token")
+            return old
+        }
+        set {
+            Keychain.set("parent_token", newValue)
+            defaults.removeObject(forKey: "parent_token")
+        }
     }
 
     var parentNotifications: Bool {
@@ -150,11 +162,61 @@ final class SharedStore {
 
     var isLinkedChild: Bool { role == "child" && deviceToken != nil }
 
-    /// Forgets everything but a test server.
+    /// The child this iPhone belongs to: its id on the server, to check that a parent helping here is theirs.
+    var childId: String? {
+        get { defaults.string(forKey: "child_id") }
+        set { defaults.set(newValue, forKey: "child_id") }
+    }
+
+    // MARK: - This iPhone's passcode for opening ReThink
+    // Only a salted hash is kept, in the Keychain, and it never leaves the iPhone.
+
+    var passcodeHash: String? {
+        get { Keychain.get("passcode_hash") }
+        set { Keychain.set("passcode_hash", newValue) }
+    }
+
+    var passcodeSalt: String? {
+        get { Keychain.get("passcode_salt") }
+        set { Keychain.set("passcode_salt", newValue) }
+    }
+
+    /// Wrong passcodes in a row, and when the next try is allowed after too many.
+    var passcodeFails: Int {
+        get { defaults.integer(forKey: "passcode_fails") }
+        set { defaults.set(newValue, forKey: "passcode_fails") }
+    }
+
+    var passcodeWaitUntil: Date? {
+        get { defaults.object(forKey: "passcode_wait_until") as? Date }
+        set { defaults.set(newValue, forKey: "passcode_wait_until") }
+    }
+
+    /// Face ID or Touch ID instead of typing the passcode.
+    var biometricUnlock: Bool {
+        get { defaults.bool(forKey: "biometric_unlock") }
+        set { defaults.set(newValue, forKey: "biometric_unlock") }
+    }
+
+    /// A parent is signed in here, or this is a linked child's iPhone: either way it needs a passcode.
+    var needsPasscode: Bool { (role == "parent" && parentToken != nil) || isLinkedChild }
+
+    /// Forgets everything but a test server: the settings, and the sign-in and passcode in the Keychain.
     func clear() {
         let server = defaults.string(forKey: "server_url")
         for key in defaults.dictionaryRepresentation().keys { defaults.removeObject(forKey: key) }
+        Keychain.removeAll()
+        defaults.set(true, forKey: "keychain_owned")
         if let server { serverURL = server }
+    }
+
+    /// iOS keeps Keychain items when an app is deleted, but not its settings: after ReThink is installed again,
+    /// forget a sign-in or passcode left from before. (A sign-in an older version kept in the settings still
+    /// moves across afterwards.)
+    func forgetKeychainFromEarlierInstall() {
+        guard !defaults.bool(forKey: "keychain_owned") else { return }
+        Keychain.removeAll()
+        defaults.set(true, forKey: "keychain_owned")
     }
 
     // MARK: - Alerts waiting to be uploaded
@@ -227,7 +289,42 @@ final class SharedStore {
             policyVersion = reply.policyVersion
         }
         childName = reply.child.name
+        childId = reply.child.id
         childPhoto = reply.child.photo
         lastCheckin = Date()
+    }
+}
+
+/// Secrets kept in the iPhone's Keychain: encrypted, readable once the iPhone has been unlocked after it starts
+/// (so background checks still work), and never copied to another device.
+enum Keychain {
+    private static let service = "com.kindkeys.app"
+
+    private static func query(_ key: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key]
+    }
+
+    static func get(_ key: String) -> String? {
+        var q = query(key)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// Forgets everything ReThink keeps in the Keychain.
+    static func removeAll() {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
+    }
+
+    /// Keeps [value] under [key], or forgets it when nil.
+    static func set(_ key: String, _ value: String?) {
+        SecItemDelete(query(key) as CFDictionary)
+        guard let value else { return }
+        var add = query(key)
+        add[kSecValueData as String] = Data(value.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(add as CFDictionary, nil)
     }
 }

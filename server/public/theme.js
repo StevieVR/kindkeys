@@ -12,10 +12,14 @@
   window.theme = {
     get: read,
     /** Switches to "light", "dark" or "system", crossfading the page where the browser can. */
+    /** Returns a promise that settles once the crossfade has finished. */
     set(t) {
       try { localStorage.setItem("theme", t); } catch {}
-      if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(apply);
-      else apply();
+      if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        return document.startViewTransition(apply).finished.catch(() => {});
+      }
+      apply();
+      return Promise.resolve();
     },
   };
   dark.addEventListener("change", apply);

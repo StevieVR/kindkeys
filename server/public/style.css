@@ -94,6 +94,12 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .picker:active { transform: scale(.97); }
 .picker .glyph { color: var(--label3); }
 .picker.placeholder { color: var(--label2); }
+/* A date of birth: a pill each for the day, month and year, and a round one that clears them. */
+.date-pills { display: flex; justify-content: flex-end; gap: 6px; margin-left: auto; }
+.row.date { flex-wrap: wrap; row-gap: 8px; }
+.row.date .grow { white-space: nowrap; flex: 1 0 auto; }
+.picker.clear { padding: 0; width: 35px; justify-content: center; border-radius: 50%; color: var(--label2); }
+.picker.clear[hidden] { display: none; }
 /* The card a pill opens: a menu or a ruler, rising out of the pill. */
 .pop { position: fixed; z-index: 40; margin: 0; background: var(--sheet); border: 1px solid var(--edge); border-radius: 14px;
   box-shadow: var(--lift); transform-origin: top right; animation: menu-in .2s var(--ease); }
@@ -214,7 +220,9 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .qr svg { display: block; width: 212px; height: auto; }
 .code { font-size: 44px; font-weight: 700; letter-spacing: 6px; font-variant-numeric: tabular-nums; text-align: center; padding: 18px 0 6px; }
 .badge { background: var(--red); color: #fff; border-radius: 999px; font-size: 13px; font-weight: 600; padding: 1px 8px; }
-.error { color: var(--red); font-size: 14px; margin: 8px 4px; }
+.error { color: var(--red); font-size: 14px; margin: 8px 4px; overflow: hidden; }
+/* Under a group of boxes: close under them, not after the group's whole gap. */
+.section + .error { margin: -18px 4px 16px; }
 .notice { color: var(--label2); font-size: 14px; font-variant-numeric: tabular-nums; }
 .sos-title { color: var(--red); font-weight: 600; }
 .key { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 22px; font-weight: 600; text-align: center; padding: 18px; user-select: all; }
@@ -372,8 +380,11 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   /* The children's pictures, overlapping, in the corner of the screen time card. */
   .stat { position: relative; }
   .faces { display: none; position: absolute; top: 14px; right: 16px; }
-  .faces .avatar { box-shadow: 0 0 0 2px var(--cell); transition: transform .4s var(--ease); }
+  /* Each picture on its own layer, so sliding apart doesn't make their round edges shimmer. */
+  .faces .avatar { box-shadow: 0 0 0 2px var(--cell); transition: transform .45s var(--ease); will-change: transform; backface-visibility: hidden; transform: translate3d(0, 0, 0); }
   .faces .avatar + .avatar { margin-left: -9px; }
+  /* A page drawn again in place shows what's hovered as it was, with nothing sliding (app.js quietly()). */
+  .redrawn .faces .avatar, .redrawn .stack > i, .redrawn .stat, .redrawn .child-card { transition: none !important; }
   .stat .label { display: flex; align-items: center; gap: 8px; color: var(--label2); font-size: 13px; font-weight: 600; }
   .stat .num { font-size: 30px; font-weight: 700; letter-spacing: -.025em; margin-top: 10px; font-variant-numeric: tabular-nums; line-height: 1.1; }
   .stat .sub { color: var(--label2); font-size: 13px; margin-top: 4px; }
@@ -421,9 +432,9 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   .tabs button:hover:not(.on) { color: var(--label); }
   .side-item:hover:not(.on) { background: var(--fill); color: var(--label); }
   .side-item:hover:not(.on) .glyph { color: var(--label); }
-  button.stat:hover, .child-card:hover:not(.add) { box-shadow: var(--lift); }
-  .stack:hover > .near { opacity: 1; transform: translateY(9px) scale(.95) rotate(-1.2deg); }
-  .stack:hover > .far { opacity: .6; transform: translateY(17px) scale(.9) rotate(1.6deg); }
-  .stat:hover .faces .avatar { transform: translateX(calc(var(--k) * -12px)); }
+  button.stat:is(:hover, .hover), .child-card:is(:hover, .hover):not(.add) { box-shadow: var(--lift); }
+  .stack:is(:hover, .hover) > .near { opacity: 1; transform: translateY(9px) scale(.95) rotate(-1.2deg); }
+  .stack:is(:hover, .hover) > .far { opacity: .6; transform: translateY(17px) scale(.9) rotate(1.6deg); }
+  .stat:is(:hover, .hover) .faces .avatar { transform: translate3d(calc(var(--k) * -12px), 0, 0); }
   .child-card.add:hover { border-color: var(--label3); color: var(--label); }
 }

@@ -271,18 +271,19 @@ class ParentActivity : IosActivity() {
 
     private fun addChild() {
         val name = EditText(this).apply { hint = "First name"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS }
-        val year = EditText(this).apply { hint = "Year of birth (optional)"; inputType = InputType.TYPE_CLASS_NUMBER }
+        var born: String? = null
+        val date = birthField("Date of birth (optional)") { born = it }
         iosAlert("Add Child", "Next, you'll link their phone.", listOf(
             AlertButton("Cancel", AlertButton.CANCEL),
             AlertButton("Add") {
                 val body = JSONObject().put("name", name.text.toString().trim())
-                year.text.toString().toIntOrNull()?.let { body.put("birthYear", it) }
+                born?.let { body.put("birthDate", it) }
                 call({ a, t -> a.post("/v1/children", t, body) }) { j ->
                     refresh()
                     open { chooseFeatures(j.getJSONObject("child")) }
                 }
             },
-        ), listOf(name, year))
+        ), listOf(name, date))
     }
 
     /** Straight after Add Child: everything ReThink can do on the child's phone, on or off, before a phone is linked. */
@@ -372,7 +373,8 @@ class ParentActivity : IosActivity() {
             contentDescription = "$name's picture. Double-tap to change it."
         }, bottom = 8, width = dp(84), gravity = Gravity.CENTER_HORIZONTAL)
         p.titleAfter(p.text(name, 28f, weight = 400, center = true, bottom = 2))
-        if (!c.isNull("birthYear")) p.text("Age ${LocalDate.now().year - c.optInt("birthYear")}", 15f, R.color.muted, center = true, bottom = 22) else p.space(18)
+        val age = c.age()
+        if (age != null) p.text("Age $age", 15f, R.color.muted, center = true, bottom = 22) else p.space(18)
 
         // Screen time
         val today = d.optJSONObject("today") ?: JSONObject()
@@ -962,6 +964,15 @@ class ParentActivity : IosActivity() {
             row(me.optString("name"), sub = me.optString("email"), icon = avatar(me.optString("name"), 56, me.photo()), chevron = true, bold = true) { open { editMe() } }
             action("Change Password") { changePassword() }
         }
+        p.section("Passcode", "You need it to open ReThink on this phone.") {
+            action("Change Passcode") { LockScreen.change(this@ParentActivity) }
+            if (Biometrics.available(this@ParentActivity)) {
+                lateinit var sw: ToggleSwitch
+                sw = toggle("Unlock with Fingerprint or Face", prefs.biometricUnlock, icon("fingerprint")) { on ->
+                    LockScreen.setBiometrics(this@ParentActivity, on) { now -> if (now != on) sw.set(now, animate = true) }
+                }
+            }
+        }
         val parents = f?.optJSONArray("parents") ?: JSONArray()
         val organiser = me?.optString("role") == "organiser"
         p.section(f?.optJSONObject("family")?.optString("name") ?: "Family", "Parents in your family see the same children, alerts and requests.") {
@@ -1052,11 +1063,14 @@ class ParentActivity : IosActivity() {
     private fun editChild(c: JSONObject) {
         val id = c.getString("id")
         val p = page(Page(this, "${c.optString("name")}'s Profile", back = { backTo { childPage(id) } }))
-        profileEditor(p, c.optString("name"), c.photo(), null, 40, null, "Save") { ch, done ->
+        profileEditor(p, c.optString("name"), c.photo(), null, 40, null, "Save", withBirth = true, birthDate = c.birthDate()) { ch, done ->
             val t = token ?: return@profileEditor signOut()
             val a = api
+            val change = JSONObject()
+            if (ch.name != c.optString("name")) change.put("name", ch.name)
+            if (ch.birthDate != c.birthDate()) change.put("birthDate", ch.birthDate ?: JSONObject.NULL)
             bg({
-                if (ch.name != c.optString("name")) a.patch("/v1/children/$id", t, JSONObject().put("name", ch.name))
+                if (change.length() > 0) a.patch("/v1/children/$id", t, change)
                 when (ch.photo) {
                     null -> {}
                     "" -> a.delete("/v1/children/$id/photo", t)
@@ -1145,6 +1159,8 @@ class ParentActivity : IosActivity() {
         val saved = runCatching { contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) } ?: error("no file") }
         iosAlert(if (saved.isSuccess) "Data Saved" else "Couldn't Save the File", if (saved.isSuccess) "Your family's data is in the file you chose." else null, listOf(AlertButton("OK")))
     }
+
+    override fun signOutForPasscode() = signOut(remote = true)
 
     private fun signOut(remote: Boolean = false) {
         val t = token

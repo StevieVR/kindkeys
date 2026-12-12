@@ -475,6 +475,7 @@ struct ParentSettingsTab: View {
                         NavigationLink("Change Password") { ChangePasswordView() }
                     }
                 }
+                PasscodeSection(footer: "You need it to open ReThink on this iPhone.")
                 Section {
                     ForEach(model.family?.parents ?? []) { p in
                         LabeledContent(p.id == model.family?.me.id ? "\(p.name) (You)" : p.name, value: p.role == "organiser" ? "Organiser" : "Parent")

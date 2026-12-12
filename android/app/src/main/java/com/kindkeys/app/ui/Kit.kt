@@ -164,6 +164,8 @@ class Glyph(ctx: Context, name: String, private var color: Int, filled: Boolean 
             "download" to R.drawable.ms_download,
             "doc.text" to R.drawable.ms_description,
             "house" to R.drawable.ms_home,
+            "fingerprint" to R.drawable.ms_fingerprint,
+            "backspace" to R.drawable.ms_backspace,
         )
 
         fun resource(name: String, filled: Boolean = false) =
@@ -193,12 +195,13 @@ fun Context.iconBox(name: String, size: Int = 24) = FrameLayout(this).apply {
  */
 fun Context.avatar(name: String?, size: Int = 40, photo: String? = null, bitmap: android.graphics.Bitmap? = null) = FrameLayout(this).apply {
     contentDescription = name
-    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(col(R.color.indicator)) }
+    // No picture: the same grey silhouette as on iPhone and the website.
+    background = Silhouette()
     // The picture is cut to the circle.
     outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
     clipToOutline = true
     val put = { b: android.graphics.Bitmap, fade: Boolean ->
-        removeAllViews() // the picture in place of the letter
+        removeAllViews()
         val img = ImageView(context).apply {
             setImageBitmap(b); scaleType = ImageView.ScaleType.CENTER_CROP
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -206,13 +209,6 @@ fun Context.avatar(name: String?, size: Int = 40, photo: String? = null, bitmap:
         addView(img, FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER)) // exactly the circle, whatever the picture's own size
         if (fade && !Motion.reduced(context)) { img.alpha = 0f; img.animate().alpha(1f).setDuration(220).start() }
     }
-    val letter = name?.trim()?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
-    if (letter != null) addView(TextView(context).apply {
-        text = letter.toString(); gravity = Gravity.CENTER; typeface = Fonts.medium; setTextColor(col(R.color.ink))
-        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dpf(size * 0.42f))
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-    else addView(glyphView("person", col(R.color.ink), (size * 0.55f).toInt()), FrameLayout.LayoutParams(dp((size * 0.55f).toInt()), dp((size * 0.55f).toInt()), Gravity.CENTER))
     when {
         bitmap != null -> put(bitmap, false)
         photo != null -> Photos.cached(photo)?.let { put(it, false) } ?: Photos.load(context, photo) { b -> if (b != null) put(b, true) }
@@ -220,6 +216,136 @@ fun Context.avatar(name: String?, size: Int = 40, photo: String? = null, bitmap:
     minimumWidth = dp(size)
     minimumHeight = dp(size)
     layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+}
+
+/**
+ * Someone with no picture: a white head and shoulders on a grey circle that darkens downwards, drawn to the same
+ * proportions as the iPhone app's and the website's (a 100-wide circle: head r 18 at 50,40; shoulders 35 × 31 at
+ * 50,96).
+ */
+class Silhouette : android.graphics.drawable.Drawable() {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val white = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val clip = android.graphics.Path()
+
+    override fun onBoundsChange(bounds: android.graphics.Rect) {
+        paint.shader = android.graphics.LinearGradient(0f, bounds.top.toFloat(), 0f, bounds.bottom.toFloat(),
+            0xFFA8A8AD.toInt(), 0xFF85858A.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        clip.reset()
+        clip.addOval(android.graphics.RectF(bounds), android.graphics.Path.Direction.CW)
+    }
+
+    override fun draw(canvas: android.graphics.Canvas) {
+        val b = bounds
+        val u = b.width() / 100f
+        canvas.save()
+        canvas.clipPath(clip)
+        canvas.drawOval(android.graphics.RectF(b), paint)
+        canvas.drawCircle(b.left + 50 * u, b.top + 40 * u, 18 * u, white)
+        canvas.drawOval(b.left + 15 * u, b.top + 65 * u, b.left + 85 * u, b.top + 127 * u, white)
+        canvas.restore()
+    }
+
+    override fun getOutline(outline: android.graphics.Outline) = outline.setOval(bounds)
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha; white.alpha = alpha }
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter; white.colorFilter = colorFilter }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+}
+
+/**
+ * Material 3's outlined text field: a fine outline with 4dp corners and the label inside it, which, once there's
+ * something typed or the box is chosen, goes small into a gap in the top edge. While it's chosen, the outline is
+ * thicker and black (white in dark mode). [edit] is the box itself.
+ */
+class OutlinedField(ctx: Context, label: String) : FrameLayout(ctx) {
+    val edit = EditText(ctx)
+    private val name = TextView(ctx)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val box = RectF()
+    private val gap = RectF()
+    private var up = 0f // 0: the label in the box; 1: small, in the top edge
+    private var moving: android.animation.ValueAnimator? = null
+
+    init {
+        setWillNotDraw(false)
+        clipChildren = false
+        clipToPadding = false
+        // Room above the outline for the label once it's risen into the edge.
+        setPadding(0, ctx.dp(8), 0, 0)
+        edit.id = View.generateViewId()
+        edit.background = null
+        edit.textSize = 16f
+        edit.typeface = Fonts.regular
+        edit.setTextColor(ctx.col(R.color.ink))
+        edit.setPadding(ctx.dp(16), ctx.dp(16), ctx.dp(16), ctx.dp(16))
+        addView(edit, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        name.text = label
+        name.textSize = 16f
+        name.typeface = Fonts.regular
+        name.pivotX = 0f
+        name.pivotY = 0f
+        name.labelFor = edit.id // what the box is called, for TalkBack
+        name.isClickable = false
+        addView(name, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        edit.setOnFocusChangeListener { _, _ -> settle(true) }
+        edit.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = settle(true)
+        })
+        settle(false)
+    }
+
+    private val raised get() = edit.hasFocus() || edit.text.isNotEmpty()
+
+    private fun settle(animate: Boolean) {
+        name.setTextColor(context.col(if (edit.hasFocus()) R.color.ink else R.color.muted))
+        val to = if (raised) 1f else 0f
+        moving?.cancel()
+        if (!animate || !isLaidOut || Motion.reduced(context)) { up = to; place(); invalidate(); return }
+        moving = android.animation.ValueAnimator.ofFloat(up, to).apply {
+            duration = 180
+            interpolator = Motion.standard
+            addUpdateListener { up = it.animatedValue as Float; place(); invalidate() }
+            start()
+        }
+    }
+
+    /** The label: in the box, where typing starts; or small, centred on the top edge, a little in from the corner. */
+    private fun place() {
+        val scale = 1f - 0.25f * up
+        name.scaleX = scale
+        name.scaleY = scale
+        val inside = edit.top + (edit.height - name.height) / 2f
+        val onEdge = edit.top - name.height * 0.75f / 2f
+        name.translationX = context.dpf(16f) - context.dpf(4f) * up
+        name.translationY = inside + (onEdge - inside) * up
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        place()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val focused = edit.hasFocus()
+        stroke.strokeWidth = context.dpf(if (focused) 2f else 1f)
+        stroke.color = context.col(if (focused) R.color.ink else R.color.outline)
+        val half = stroke.strokeWidth / 2
+        box.set(half, edit.top + half, width - half, edit.bottom - half)
+        val radius = context.dpf(4f)
+        canvas.save()
+        if (up > 0f) {
+            // The gap in the top edge the label sits in, opening as it rises.
+            val w = (name.width * 0.75f + context.dpf(8f)) * up
+            gap.set(context.dpf(12f), edit.top - context.dpf(4f), context.dpf(12f) + w, edit.top + context.dpf(4f))
+            canvas.clipOutRect(gap)
+        }
+        canvas.drawRoundRect(box, radius, radius, stroke)
+        canvas.restore()
+    }
 }
 
 // ---- the switch ------------------------------------------------------------------------------------------
@@ -597,6 +723,15 @@ class Page(
     fun subtitle(t: CharSequence, center: Boolean = false) = text(t, 15f, R.color.muted, center = center, bottom = 20).apply { setPadding(ctx.dp(4), 0, ctx.dp(4), 0) }
 
     fun error() = text("", 15f, R.color.danger, top = 0, bottom = 12).apply { visibility = View.GONE; setPadding(ctx.dp(16), 0, ctx.dp(16), 0) }
+
+    /** Material 3's outlined text box, on the page itself, with its label in it (see [OutlinedField]). */
+    fun outlined(label: String, value: String = "", type: Int = InputType.TYPE_CLASS_TEXT, bottom: Int = 16): EditText {
+        val f = OutlinedField(ctx, label)
+        f.edit.inputType = type
+        f.edit.setText(value)
+        add(f, bottom = bottom)
+        return f.edit
+    }
 
     fun space(h: Int) = View(ctx).also { content.addView(it, LinearLayout.LayoutParams(1, ctx.dp(h))) }
 
@@ -1002,6 +1137,7 @@ private class IosDialog(activity: Activity, private val bottom: Boolean) : Dialo
             if (bottom) topMargin = context.dp(72)
         })
         show()
+        OpenDialogs.add(this)
         screen.requestApplyInsets()
         if (Motion.reduced(context)) { dim.alpha = DIM; return }
         ValueAnimator.ofInt(0, DIM).apply { duration = 250; addUpdateListener { dim.alpha = it.animatedValue as Int }; start() }
@@ -1028,9 +1164,25 @@ private class IosDialog(activity: Activity, private val bottom: Boolean) : Dialo
         out.withEndAction { gone() }.start()
     }
 
-    private fun gone() { if (isShowing) runCatching { super.dismiss() } }
+    private fun gone() { OpenDialogs.remove(this); if (isShowing) runCatching { super.dismiss() } }
 
     companion object { const val DIM = 0x52 } // Material's scrim: black at 32%
+}
+
+/** Dialogs on screen, so the passcode screen can hide them while ReThink is locked and bring them back after. */
+object OpenDialogs {
+    private val open = ArrayList<java.lang.ref.WeakReference<Dialog>>()
+
+    fun add(d: Dialog) { open.add(java.lang.ref.WeakReference(d)) }
+    fun remove(d: Dialog) { open.removeAll { it.get() == null || it.get() === d } }
+
+    fun hide(hidden: Boolean) {
+        for (d in open.mapNotNull { it.get() }) d.window?.let { w ->
+            w.decorView.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+            if (hidden) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+            else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        }
+    }
 }
 
 /** A text button for a dialog: words in the text colour (red for [red]) on a pill that ripples. */
@@ -1068,7 +1220,8 @@ fun Activity.iosAlert(title: String, message: String? = null, buttons: List<Aler
         f.setTextColor(col(R.color.ink)); f.setHintTextColor(col(R.color.faint))
         card.addView(f, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
     }
-    val side = buttons.size <= 2
+    // Side by side when they fit (two, or three short ones like Remove, Cancel and Done), as Material's are.
+    val side = buttons.size <= 2 || (buttons.size == 3 && buttons.sumOf { it.label.length } <= 18)
     val row = LinearLayout(this).apply {
         orientation = if (side) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         gravity = Gravity.END
@@ -1540,8 +1693,43 @@ abstract class IosActivity : Activity() {
         })
     }
 
+    /** The passcode screen over this one, while it's shown. */
+    var lockScreen: LockScreen? = null
+
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android 13 and later: the list of recent apps shows a blank card for ReThink, not a family's alerts and rules.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+    }
+
+    // Before the screen is drawn again: the passcode screen goes over it if ReThink is locked.
+    override fun onStart() {
+        super.onStart()
+        AppLock.started()
+        LockScreen.check(this)
+    }
+
+    override fun onStop() {
+        AppLock.stopped()
+        super.onStop()
+    }
+
+    // Sent to another app (Settings, a browser, the photo picker): a few minutes away before ReThink asks again.
+    @Deprecated("Deprecated in Java")
+    override fun startActivityForResult(intent: android.content.Intent, requestCode: Int, options: android.os.Bundle?) {
+        if (intent.component?.packageName != packageName) AppLock.allowAway = AppLock.LONG
+        @Suppress("DEPRECATION") super.startActivityForResult(intent, requestCode, options)
+    }
+
+    /** A parent who forgot their passcode, or got it wrong too often: signed out here, to sign in again. */
+    open fun signOutForPasscode() {
+        val prefs = com.kindkeys.app.data.Prefs(this)
+        val t = prefs.parentToken
+        val api = prefs.api
+        if (t != null) bg({ runCatching { api.post("/v1/auth/signout", t) } }) {}
+        com.kindkeys.app.data.ParentFeedWorker.setEnabled(this, false)
+        prefs.clear()
+        replaceWith(android.content.Intent(this, MainActivity::class.java))
     }
 
     /** Says how the next page should arrive: set by buttons, rows and Back just before they change the page. */
@@ -1738,6 +1926,7 @@ abstract class IosActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        lockScreen?.let { it.handleBack(); return }
         val b = back
         if (b != null) { hint(Move.POP); b() } else @Suppress("DEPRECATION") super.onBackPressed()
     }

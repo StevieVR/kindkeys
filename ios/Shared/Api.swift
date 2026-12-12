@@ -25,6 +25,8 @@ struct Child: Codable, Identifiable, Hashable {
     let id: String
     var name: String
     var birthYear: Int?
+    /// Their whole date of birth, "YYYY-MM-DD", when their parent gave it.
+    var birthDate: String?
     var color: String
     /// Their profile picture's id, if they have one.
     var photo: String?
@@ -33,6 +35,27 @@ struct Child: Codable, Identifiable, Hashable {
     var alertsToday: Int?
     var pendingRequests: Int?
     var policy: Policy?
+}
+
+extension Child {
+    /// Their age in years, from their date of birth (or only the year, which older versions gave).
+    var age: Int? {
+        if let s = birthDate, let d = Child.birthFormat.date(from: s) {
+            return Calendar.current.dateComponents([.year], from: d, to: Date()).year
+        }
+        if let y = birthYear { return Calendar.current.component(.year, from: Date()) - y }
+        return nil
+    }
+
+    /// Dates of birth as the server keeps them: "2017-03-09", on the day as it is here.
+    static let birthFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
 }
 
 struct DeviceStatus: Codable, Hashable {
