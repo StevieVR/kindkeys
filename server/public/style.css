@@ -86,7 +86,6 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .row input[type=text], .row input[type=email], .row input[type=password], .row input[type=number] {
   flex: 1; border: 0; background: none; outline: none; padding: 4px 0; min-width: 0; }
 .row input::placeholder { color: var(--label3); }
-.row:has(> input:focus) { box-shadow: inset 3px 0 0 var(--tint); }
 /* A choice: a soft pill with the chosen value and up-and-down arrows, opening a menu card (app.js picker()). */
 .picker { display: inline-flex; align-items: center; gap: 6px; flex: none; border: 0; border-radius: 10px; padding: 7px 9px 7px 12px;
   background: var(--fill); color: var(--label); font-size: 15px; font-weight: 500; white-space: nowrap; cursor: pointer;
@@ -333,6 +332,10 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   .side-item .glyph { color: var(--label2); transition: color .15s; }
   .side-item .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .side-item.on { background: var(--fill2); color: var(--label); font-weight: 600; }
+  /* The grey pill behind the page you're on, sliding from item to item (app.js sidebar()); the items sit over it. */
+  .side-lens { position: absolute; left: 0; top: 0; border-radius: 10px; background: var(--fill2); pointer-events: none; transform-origin: 50% 50%; }
+  .sidebar.lensed .side-item { position: relative; z-index: 1; }
+  .sidebar.lensed .side-item.on { background: none; }
   .side-item.on .glyph { color: var(--label); }
   .side-item:active { transform: scale(.98); }
   .side-item small { color: var(--label3); font-size: 12.5px; font-variant-numeric: tabular-nums; }

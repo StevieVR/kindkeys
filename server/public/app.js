@@ -22,8 +22,8 @@ function h(tag, attrs = {}, ...kids) {
 }
 
 // How the next page arrives: "push" slides in from the right, "pop" from the left, "fade" fades in, "tab" fades
-// up under a tab bar that stays put, "reveal" fades up over its loading shapes, "instant" and null show it at once
-// (a page from a computer's sidebar, a refresh). Set just before the page changes, used by the next show().
+// up under a tab bar (or a computer's sidebar) that stays put, "reveal" fades up over its loading shapes, null shows
+// it at once (a refresh). Set just before the page changes, used by the next show().
 let move = null;
 /** When the page now arriving will be in place (performance.now() time): it isn't drawn again before then. */
 let settled = 0;
@@ -42,7 +42,7 @@ function show(...kids) {
   if (withTabs) parts = parts.filter((p) => p !== bar.nav);
   const m = move;
   move = null;
-  const animate = !!m && m !== "instant" && !reduceMotion.matches && !!$app.animate;
+  const animate = !!m && !reduceMotion.matches && !!$app.animate;
   if (animate) leave(m);
   $app.replaceChildren(...parts);
   sidebar();
@@ -907,15 +907,41 @@ function sidebar() {
       item("add", glyph("plus", 18, 2), "Add Child", addChildDialog)),
     f?.me ? h("div", { class: "side-foot" }, avatar(f.me.name, 32),
       h("div", { class: "grow" }, h("div", { class: "who" }, f.me.name), h("div", { class: "sub" }, f.me.email))) : "");
+  slideSideLens();
 }
 
-/** One of the three main pages: from the sidebar (at once), from a child's page too, or from a button on the page. */
-function sideGo(id, fromPage = false) {
+/** The grey pill behind the sidebar item for the page you're on: it slides from item to item on a gentle spring, as
+ * the tab bar's does on a phone, a little longer while it moves. */
+let sideLens = null, sideLensAt = null;
+function slideSideLens() {
+  sideLens ||= h("span", { class: "side-lens", "aria-hidden": "true" });
+  side.classList.add("lensed");
+  side.prepend(sideLens);
+  const on = side.querySelector(".side-item.on");
+  if (!on || !on.offsetParent) { sideLens.hidden = true; sideLensAt = null; return; }
+  sideLens.hidden = false;
+  const y1 = on.offsetTop, y0 = sideLensAt;
+  sideLensAt = y1;
+  Object.assign(sideLens.style, { left: `${on.offsetLeft}px`, width: `${on.offsetWidth}px`, height: `${on.offsetHeight}px`, transform: `translateY(${y1}px)` });
+  if (y0 === null || Math.abs(y1 - y0) < 1 || reduceMotion.matches || !sideLens.animate) return;
+  for (const a of sideLens.getAnimations()) a.cancel();
+  const w0 = (2 * Math.PI) / 0.42, z = 0.84, wd = w0 * Math.sqrt(1 - z * z), ms = 560, frames = [];
+  for (let i = 0; i <= 36; i++) {
+    const t = (i / 36) * (ms / 1000);
+    const p = 1 - Math.exp(-z * w0 * t) * (Math.cos(wd * t) + ((z * w0) / wd) * Math.sin(wd * t));
+    const stretch = 1 + 0.18 * Math.sin(Math.PI * Math.min(t / 0.28, 1));
+    frames.push({ transform: `translateY(${y0 + (y1 - y0) * p}px) scaleY(${stretch})` });
+  }
+  sideLens.animate(frames, { duration: ms, easing: "linear" });
+}
+
+/** One of the three main pages: from the sidebar, from a child's page too, or from a button on the page. */
+function sideGo(id) {
   if (!state.view && state.tab === id) return;
   if (!state.view) scrolls[state.tab] = window.scrollY;
   state.view = null;
   state.tab = id;
-  move = fromPage ? "tab" : "instant"; // a sidebar changes the page at once, as on a Mac or iPad
+  move = "tab";
   render();
   window.scrollTo(0, scrolls[id] || 0);
   refresh();
@@ -924,7 +950,7 @@ function sideGo(id, fromPage = false) {
 /** A child's page, from the sidebar. */
 function sideChild(id) {
   if (state.view && state.childId === id) return;
-  move = "instant";
+  move = "tab";
   open(() => childPage(id));
 }
 
@@ -995,7 +1021,7 @@ function familyDashboard() {
     state.loadError && !f ? h("div", { class: "error" }, state.loadError) : null,
     h("div", { class: "stats" },
       stat("hourglass", "Screen Time Today", total, "min", kids.length ? `Across ${count(kids.length, "child", "children")}` : "No children yet", null, faces),
-      stacked(today.length, stat("bell", "Alerts Today", today.length, null, today.length ? "See them in Alerts" : "Nothing worrying today", () => sideGo("alerts", true))),
+      stacked(today.length, stat("bell", "Alerts Today", today.length, null, today.length ? "See them in Alerts" : "Nothing worrying today", () => sideGo("alerts"))),
       stacked(state.requests.length, stat("message-square", "Requests", state.requests.length, null, state.requests.length ? "Waiting for you" : "None waiting"))),
     sosSection(),
     h("div", { class: "dash" },
@@ -1010,7 +1036,7 @@ function familyDashboard() {
               h("div", { style: "display:flex;gap:8px" }, h("strong", { class: "grow" + (a.level === "sos" ? " sos-title" : "") }, a.childName || "ReThink"), h("span", { class: "notice" }, ago(when(a)))),
               h("div", { class: "clamp" }, a.message))))
             : [row(h("div", { class: "notice" }, "No alerts. You'll see one here if a hurtful message is sent, or one suggests your child is struggling."))]),
-          recent.length ? linkRow(() => sideGo("alerts", true), h("div", { class: "grow" }, "See All Alerts")) : null,
+          recent.length ? linkRow(() => sideGo("alerts"), h("div", { class: "grow" }, "See All Alerts")) : null,
         ].filter(Boolean)))));
 }
 
