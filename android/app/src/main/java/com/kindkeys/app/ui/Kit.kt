@@ -1168,8 +1168,11 @@ fun Activity.iosAlert(title: String, message: String? = null, buttons: List<Aler
 }
 
 /**
- * Cloudflare's "not a robot" check (Turnstile), in a dialog. Its box is ReThink's own captcha.html page, from
- * ReThink's server, in a web view that goes nowhere else; the page hands the answer back here.
+ * Cloudflare's "not a robot" check (Turnstile), in a dialog. Cloudflare's box stays hidden (its "interaction-only"
+ * mode): ReThink's own animation shows while Cloudflare checks in the background, then a tick, and the dialog
+ * closes. Only if Cloudflare wants a person to tick its box does the box show, in place of the animation. The box
+ * is ReThink's own captcha.html page, from ReThink's server, in a web view that goes nowhere else; the page hands
+ * the answer back here.
  */
 @android.annotation.SuppressLint("SetJavaScriptEnabled")
 fun Activity.robotCheck(siteKey: String, message: String, done: (String?) -> Unit) {
@@ -1179,9 +1182,33 @@ fun Activity.robotCheck(siteKey: String, message: String, done: (String?) -> Uni
     val page = "$base/captcha.html"
     val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
+    val main = android.os.Handler(android.os.Looper.getMainLooper())
     var dialog: Dialog? = null
+
+    // The animation: Material 3 Expressive's loading shape while Cloudflare checks, then a tick in a circle.
+    val spinner = Spinner(this, 48)
+    val tick = ImageView(this).apply {
+        setImageResource(R.drawable.ms_check)
+        imageTintList = ColorStateList.valueOf(col(R.color.bg))
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(col(R.color.ink)) }
+        setPadding(dp(10), dp(10), dp(10), dp(10))
+        visibility = View.GONE
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    val mark = FrameLayout(this).apply {
+        addView(spinner, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
+        addView(tick, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
+    }
+    val label = TextView(this).apply {
+        text = "Checking you're not a robot\u2026"
+        textSize = 15f; typeface = Fonts.regular; setTextColor(col(R.color.muted)); gravity = Gravity.CENTER
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+
     val web = android.webkit.WebView(this)
     web.setBackgroundColor(Color.TRANSPARENT)
+    web.alpha = 0f // Cloudflare's box, out of sight unless it needs a person
+    web.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     web.settings.javaScriptEnabled = true
     web.settings.domStorageEnabled = true
     web.settings.allowFileAccess = false
@@ -1191,15 +1218,42 @@ fun Activity.robotCheck(siteKey: String, message: String, done: (String?) -> Uni
         override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): Boolean =
             request.isForMainFrame && !request.url.toString().startsWith(page)
     }
+
+    var revealed = false
+    var errors = 0
+    // Cloudflare wants a person to tick its box: show it where the animation was.
+    fun reveal() {
+        if (revealed || answered) return
+        revealed = true
+        mark.visibility = View.GONE
+        web.alpha = 1f
+        web.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        label.text = message
+    }
+    fun passed(answer: String) {
+        if (answered) return
+        label.text = "Done"
+        if (revealed) { finish(answer); dialog?.dismiss(); return }
+        spinner.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(150).start()
+        tick.visibility = View.VISIBLE; tick.alpha = 0f; tick.scaleX = 0.4f; tick.scaleY = 0.4f
+        tick.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(350)
+            .setInterpolator(android.view.animation.OvershootInterpolator(2.5f)).start()
+        main.postDelayed({ finish(answer); dialog?.dismiss() }, 700)
+    }
     web.addJavascriptInterface(object {
         @android.webkit.JavascriptInterface
         fun done(kind: String, value: String) {
-            web.post {
-                when {
-                    kind == "answer" && value.isNotEmpty() -> { finish(value); dialog?.dismiss() }
-                    kind == "expired" || kind == "error" -> web.reload()
+            main.post {
+                when (kind) {
+                    "answer" -> if (value.isNotEmpty()) passed(value)
+                    "show" -> reveal()
+                    "expired" -> web.reload()
+                    "error" -> if (++errors < 3) web.reload() else {
+                        mark.visibility = View.GONE
+                        label.text = "The check didn't load. Cancel, then try again."
+                    }
                     // Fit the frame to Cloudflare's box, all of it (a page's CSS pixels are dp in a WebView).
-                    kind == "size" -> value.toIntOrNull()?.let { h ->
+                    "size" -> value.toIntOrNull()?.let { h ->
                         web.layoutParams = web.layoutParams.apply { height = dp(h.coerceIn(40, 240)) }
                     }
                 }
@@ -1207,9 +1261,22 @@ fun Activity.robotCheck(siteKey: String, message: String, done: (String?) -> Uni
         }
     }, "ReThinkCheck")
     web.loadUrl("$page?key=${android.net.Uri.encode(siteKey)}&theme=${if (dark) "dark" else "light"}")
-    val holder = FrameLayout(this).apply { addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(65))) }
-    dialog = iosAlert("Quick Check", message, listOf(AlertButton("Cancel") { finish(null) }), extra = holder)
-    dialog.setOnDismissListener { finish(null); web.destroy() }
+    main.postDelayed({
+        if (!answered && !revealed && errors < 3) label.text = "Still checking\u2026 Make sure you're online."
+    }, 15_000)
+
+    // The animation and Cloudflare's box share one place; the words go underneath.
+    val stage = FrameLayout(this).apply {
+        addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(65), Gravity.CENTER))
+        addView(mark, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
+    }
+    val extra = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+    }
+    dialog = iosAlert("Quick Check", null, listOf(AlertButton("Cancel") { finish(null) }), extra = extra)
+    dialog.setOnDismissListener { main.removeCallbacksAndMessages(null); finish(null); web.destroy() }
 }
 
 /**

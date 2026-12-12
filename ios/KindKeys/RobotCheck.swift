@@ -2,8 +2,11 @@ import SwiftUI
 import UIKit
 import WebKit
 
-/// Shows Cloudflare's "not a robot" check (Turnstile) in a sheet when the server asks for it. Its box is ReThink's
-/// own captcha.html page, from ReThink's server, in a web view that goes nowhere else; the page hands back the answer.
+/// Shows Cloudflare's "not a robot" check (Turnstile) in a sheet when the server asks for it. Cloudflare's box stays
+/// hidden (its "interaction-only" mode): ReThink's own spinner shows while Cloudflare checks in the background, then a
+/// tick, and the sheet closes. Only if Cloudflare wants a person to tick its box does the box show, in the spinner's
+/// place. The box is ReThink's own captcha.html page, from ReThink's server, in a web view that goes nowhere else;
+/// the page hands back the answer.
 enum RobotCheckSheet {
     static func register() {
         RobotCheck.ask = { key, message in await show(key, message) }
@@ -22,7 +25,7 @@ enum RobotCheckSheet {
             let host = UIHostingController(rootView: RobotCheckView(page: page, pagePrefix: base + "/captcha.html", message: message,
                                                                     finish: session.finish))
             host.isModalInPresentation = true // only Cancel closes it, so the waiting request always hears back
-            host.sheetPresentationController?.detents = [.medium()]
+            host.sheetPresentationController?.detents = [.custom { _ in 250 }]
             host.sheetPresentationController?.prefersGrabberVisible = false
             session.host = host
             top.present(host, animated: true)
@@ -58,18 +61,48 @@ private struct RobotCheckView: View {
     let pagePrefix: String
     let message: String
     let finish: (String?) -> Void
+
+    private enum Phase { case checking, slow, needsYou, done, failed }
+    @State private var phase = Phase.checking
     @State private var height: CGFloat = 65 // Cloudflare's box; the page says how tall it really is
+    @State private var errors = 0
+
+    private var words: String {
+        switch phase {
+        case .checking: "Checking you're not a robot…"
+        case .slow: "Still checking… Make sure you're online."
+        case .needsYou: message
+        case .done: "Done"
+        case .failed: "The check didn't load. Cancel, then try again."
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
-                Text(message)
+            VStack(spacing: 14) {
+                ZStack {
+                    // Cloudflare's box, out of sight unless it needs a person.
+                    CheckWebView(page: page, pagePrefix: pagePrefix, onEvent: event)
+                        .frame(height: height)
+                        .opacity(phase == .needsYou ? 1 : 0)
+                        .accessibilityHidden(phase != .needsYou)
+                        .accessibilityLabel("Cloudflare check")
+                    if phase == .done {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 44))
+                            .foregroundStyle(.green)
+                            .transition(.scale(scale: 0.4).combined(with: .opacity))
+                    } else if phase == .checking || phase == .slow {
+                        ProgressView().controlSize(.large).tint(Color(.systemGray))
+                            .transition(.opacity)
+                    }
+                }
+                .frame(minHeight: 65)
+                Text(words)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                CheckWebView(page: page, pagePrefix: pagePrefix, finish: finish) { height = min(max($0, 40), 240) }
-                    .frame(height: height)
-                    .accessibilityLabel("Cloudflare check")
+                    .contentTransition(.opacity)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
@@ -79,6 +112,33 @@ private struct RobotCheckView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { finish(nil) } }
             }
+            .task {
+                try? await Task.sleep(for: .seconds(15))
+                if phase == .checking { withAnimation { phase = .slow } }
+            }
+        }
+    }
+
+    /// What the check page says: the answer, that Cloudflare needs a person, its box's height, or a problem.
+    private func event(_ kind: String, _ value: String, _ web: WKWebView?) {
+        switch kind {
+        case "answer" where !value.isEmpty && phase != .done:
+            let shown = phase == .needsYou
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { phase = .done }
+            if shown { finish(value); return }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { finish(value) }
+        case "show" where phase != .done:
+            withAnimation { phase = .needsYou }
+        case "size":
+            if let h = Double(value) { height = min(max(CGFloat(h), 40), 240) }
+        case "expired":
+            web?.reload()
+        case "error":
+            errors += 1
+            if errors < 3 { web?.reload() } else { withAnimation { phase = .failed } }
+        default:
+            break
         }
     }
 }
@@ -86,10 +146,9 @@ private struct RobotCheckView: View {
 private struct CheckWebView: UIViewRepresentable {
     let page: URL
     let pagePrefix: String
-    let finish: (String?) -> Void
-    let resize: (CGFloat) -> Void
+    let onEvent: (String, String, WKWebView?) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(pagePrefix: pagePrefix, finish: finish, resize: resize) }
+    func makeCoordinator() -> Coordinator { Coordinator(pagePrefix: pagePrefix, onEvent: onEvent) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -112,20 +171,16 @@ private struct CheckWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let pagePrefix: String
-        let finish: (String?) -> Void
-        let resize: (CGFloat) -> Void
+        let onEvent: (String, String, WKWebView?) -> Void
 
-        init(pagePrefix: String, finish: @escaping (String?) -> Void, resize: @escaping (CGFloat) -> Void) {
+        init(pagePrefix: String, onEvent: @escaping (String, String, WKWebView?) -> Void) {
             self.pagePrefix = pagePrefix
-            self.finish = finish
-            self.resize = resize
+            self.onEvent = onEvent
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let kind = body["kind"] as? String else { return }
-            if kind == "answer", let value = body["value"] as? String, !value.isEmpty { finish(value) }
-            else if kind == "error" || kind == "expired" { message.webView?.reload() }
-            else if kind == "size", let value = body["value"] as? String, let h = Double(value) { resize(CGFloat(h)) }
+            onEvent(kind, body["value"] as? String ?? "", message.webView)
         }
 
         // The page itself may load only ReThink's check page; Cloudflare's box inside it is a frame of its own.

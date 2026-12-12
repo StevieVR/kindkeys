@@ -41,7 +41,8 @@ To update, run `npm run deploy` (the Worker, then the website and API). New file
 
 **The "not a robot" check** (Cloudflare Turnstile) uses Cloudflare's test keys, which always pass, until real
 ones are set. Make a free Turnstile widget in the Cloudflare dashboard (hostname `rethink-family.pages.dev`,
-plus `localhost` for testing), then give Pages its keys: `npx wrangler pages secret put TURNSTILE_SITE_KEY`
+plus `localhost` for testing; mode Managed, or Invisible, which the privacy page's link to Cloudflare's Turnstile
+Privacy Addendum allows), then give Pages its keys: `npx wrangler pages secret put TURNSTILE_SITE_KEY`
 and `npx wrangler pages secret put TURNSTILE_SECRET` in `server/pages`. On this computer, set the same two
 environment variables before `node src/node.ts`.
 
