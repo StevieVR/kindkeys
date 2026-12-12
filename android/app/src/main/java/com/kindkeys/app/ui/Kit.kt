@@ -1196,6 +1196,7 @@ fun Activity.robotCheck(siteKey: String, message: String, done: (String?) -> Uni
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     val mark = FrameLayout(this).apply {
+        clipChildren = false // the tick's bounce takes it a little past its box
         addView(spinner, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
         addView(tick, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
     }
@@ -1267,6 +1268,7 @@ fun Activity.robotCheck(siteKey: String, message: String, done: (String?) -> Uni
 
     // The animation and Cloudflare's box share one place; the words go underneath.
     val stage = FrameLayout(this).apply {
+        clipChildren = false
         addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(65), Gravity.CENTER))
         addView(mark, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
     }
