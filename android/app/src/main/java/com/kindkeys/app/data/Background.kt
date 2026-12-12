@@ -119,7 +119,7 @@ object Sync {
         if (!Prefs(app).isLinkedChild || !queued.compareAndSet(false, true)) return
         io.execute {
             queued.set(false)
-            try { run(app) } catch (_: Exception) { /* no signal, or the server's busy: the next check tries again */ }
+            try { run(app) } catch (e: Exception) { android.util.Log.w("ReThink", "Check-in didn't finish: ${e.javaClass.simpleName} ${e.message}") } // the next check tries again
         }
     }
 

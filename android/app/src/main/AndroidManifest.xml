@@ -23,6 +23,12 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- The home screen app, so time on the home screen isn't counted as screen time and a locked
+             phone's lock screen covers it too. Android hides it otherwise. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <!-- usesCleartextTraffic: only used when you type a server on your own computer or home

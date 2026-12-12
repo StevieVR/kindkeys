@@ -94,7 +94,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             when (i.action) {
                 Intent.ACTION_SCREEN_OFF -> if (::blocker.isInitialized) blocker.hide()
                 Intent.ACTION_SCREEN_ON -> if (prefs.isLinkedChild) Sync.soon(this@GuardService)
-                Intent.ACTION_USER_PRESENT -> { usageAt = 0; foreground?.let { check(it) } }
+                Intent.ACTION_USER_PRESENT -> { usageAt = 0; inFront()?.let { check(it) } }
             }
         }
     }
@@ -302,7 +302,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             val screenOn = getSystemService(PowerManager::class.java).isInteractive
             if (screenOn && prefs.isLinkedChild) {
                 usageAt = 0
-                foreground?.let { check(it) }
+                inFront()?.let { check(it) }
                 Sync.due(this@GuardService)
             }
             handler.postDelayed(this, 30_000)
@@ -322,8 +322,16 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         if (prefs.locked != wasLocked) usageAt = 0
         wasLocked = prefs.locked
         usageAt = 0
-        foreground?.let { check(it) }
+        inFront()?.let { check(it) }
     }
+
+    /**
+     * The app in front: the last one seen opening, or, when none has been seen since ReThink started (or the phone
+     * was already on its home screen when it was locked), whichever window Android says is active.
+     */
+    private fun inFront(): String? = foreground ?: runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+        ?.takeIf { it !in ignored && it != packageName }
+        ?.also { foreground = it }
 
     // ---- checking messages -----------------------------------------------------------------------------
 

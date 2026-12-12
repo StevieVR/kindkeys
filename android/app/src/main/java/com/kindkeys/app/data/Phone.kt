@@ -52,12 +52,16 @@ object Usage {
     fun today(c: Context, now: Long = System.currentTimeMillis()): Day {
         if (!hasAccess(c)) return Day(emptyMap(), emptyMap())
         val start = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val events = runCatching { c.getSystemService(UsageStatsManager::class.java).queryEvents(start, now) }.getOrNull()
+        // Asked for a year past now, keeping only what's happened by now: if the phone's clock was ever set ahead and
+        // back (by a child, say), Android files today's records under that future date, and asking up to now alone
+        // would leave them out, showing no screen time until then.
+        val events = runCatching { c.getSystemService(UsageStatsManager::class.java).queryEvents(start, now + 366 * 86_400_000L) }.getOrNull()
             ?: return Day(emptyMap(), emptyMap())
         val list = ArrayList<Shown>()
         val e = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
+            if (e.timeStamp > now) continue
             val kind = when (e.eventType) {
                 UsageEvents.Event.ACTIVITY_RESUMED -> Shown.RESUMED
                 UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> Shown.PAUSED
@@ -66,6 +70,7 @@ object Usage {
             }
             list += Shown(e.packageName ?: continue, e.className, kind, e.timeStamp)
         }
+        list.sortBy { it.at } // records filed under different dates come back one date at a time
         return count(list, start, now, ignored(c))
     }
 
