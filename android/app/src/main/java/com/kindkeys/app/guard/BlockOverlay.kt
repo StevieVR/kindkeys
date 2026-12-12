@@ -132,14 +132,9 @@ class BlockOverlay(private val service: AccessibilityService) {
     }
 
     /**
-     * A phone a parent locked: like the phone's own lock screen, the time and date, then why, and what still works:
-     * calls (Phone opens the dialer, for emergencies too) and the apps the parent always allows. It covers the
-     * home screen too, and goes the moment the parent unlocks the phone.
-     */
-    /**
      * The parent's lock, like a phone's own lock screen: the time and date in white over the phone's wallpaper,
-     * blurred, with a padlock. Nothing to tap. (Emergency calls still work through Android's own emergency
-     * button, and calls and always-allowed apps opened some other way aren't blocked.)
+     * blurred, with a padlock. Nothing to tap, and nothing behind it shows. It covers the home screen too, and goes
+     * the moment the parent unlocks the phone. (Calls and always-allowed apps aren't blocked.)
      */
     private fun showLocked(block: Block, pkg: String) {
         target = pkg
@@ -175,56 +170,51 @@ class BlockOverlay(private val service: AccessibilityService) {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             contentDescription = block.title
         }
-        // The wallpaper, blurred, when the phone can blur windows (Android 12 and later, unless battery saver or
-        // the phone turned blurs off); otherwise a blur-like wash of the wallpaper's own colours, never see-through.
-        val blurs = android.os.Build.VERSION.SDK_INT >= 31 && wm.isCrossWindowBlurEnabled
-        fun backdrop(blurOn: Boolean) {
-            frame.background = if (blurOn) android.graphics.drawable.ColorDrawable(0x33000000) else wallpaperWash()
-        }
-        backdrop(blurs)
-        val params = WindowManager.LayoutParams(
+        // The wallpaper, blurred: Android doesn't let apps read the wallpaper picture, and blurring windows would blur
+        // the apps behind (and phones can turn it off), so it's the wallpaper's own colours, softly blended, which is
+        // what a heavily blurred wallpaper looks like. Never see-through.
+        frame.background = wallpaperBlur()
+        wm.addView(frame, WindowManager.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER,
-            PixelFormat.TRANSLUCENT,
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.OPAQUE,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             if (android.os.Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             if (android.os.Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
-                flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                blurBehindRadius = ctx.dp(48)
-            }
-        }
-        wm.addView(frame, params)
+        })
         view = frame
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
-            // Blurs can be switched off while it's up (battery saver): the wash takes over, so nothing shows through.
-            val listener = java.util.function.Consumer<Boolean> { on -> main.post { if (view === frame) backdrop(on) } }
-            wm.addCrossWindowBlurEnabledListener(ctx.mainExecutor, listener)
-            stopListening = { wm.removeCrossWindowBlurEnabledListener(listener) }
-        }
     }
 
-    /** Undoes what [showLocked] set up when its cover goes. */
-    private var stopListening: (() -> Unit)? = null
-
     /**
-     * A soft wash of the wallpaper's main colours, darkened a little for white text: what a heavily blurred
-     * wallpaper looks like. (Android no longer lets apps read the wallpaper itself, but it does share its colours.)
+     * The wallpaper's main colours (which Android shares, unlike the picture), as soft glows over a wash of them,
+     * darkened a little for white text: what the wallpaper looks like heavily blurred.
      */
-    private fun wallpaperWash(): android.graphics.drawable.Drawable {
+    private fun wallpaperBlur(): android.graphics.drawable.Drawable {
         val colors = if (android.os.Build.VERSION.SDK_INT >= 27) runCatching {
             android.app.WallpaperManager.getInstance(ctx).getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM)
         }.getOrNull() else null
         val first = colors?.primaryColor?.toArgb() ?: 0xFF3A4A5C.toInt()
         val second = colors?.secondaryColor?.toArgb() ?: first
         val third = colors?.tertiaryColor?.toArgb() ?: second
-        fun dim(c: Int) = androidx.core.graphics.ColorUtils.blendARGB(c or 0xFF000000.toInt(), android.graphics.Color.BLACK, 0.28f)
-        return android.graphics.drawable.GradientDrawable(
-            android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(dim(first), dim(second), dim(third)),
-        )
+        fun dim(c: Int, by: Float) = androidx.core.graphics.ColorUtils.blendARGB(c or 0xFF000000.toInt(), android.graphics.Color.BLACK, by)
+        val size = ctx.resources.displayMetrics.run { maxOf(widthPixels, heightPixels) }.toFloat()
+        fun glow(c: Int, x: Float, y: Float, reach: Float) = android.graphics.drawable.GradientDrawable().apply {
+            gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
+            val at = dim(c, 0.25f)
+            this.colors = intArrayOf(at, at and 0x00FFFFFF) // fades to clear
+            setGradientCenter(x, y)
+            gradientRadius = size * reach
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(
+            android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(dim(second, 0.3f), dim(first, 0.4f))),
+            glow(third, 0.15f, 0.12f, 0.55f),
+            glow(second, 0.9f, 0.45f, 0.5f),
+            glow(first, 0.3f, 0.95f, 0.6f),
+        ))
     }
 
     /** Puts [page] over the whole screen, so nothing behind it shows or can be tapped. */
@@ -252,8 +242,6 @@ class BlockOverlay(private val service: AccessibilityService) {
 
     fun hide() {
         main.removeCallbacks(leaveLater)
-        stopListening?.invoke()
-        stopListening = null
         view?.let { runCatching { wm.removeView(it) } }
         view = null
         shownKey = null
