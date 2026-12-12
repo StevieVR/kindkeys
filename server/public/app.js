@@ -1570,12 +1570,14 @@ async function childPage(id) {
       bars.forEach((b, k) => { b.classList.toggle("today", k === i); b.setAttribute("aria-pressed", String(k === i)); });
       if (fade) for (const el of [dayName, total, ...appRows]) el.animate?.([{ opacity: 0.3 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
     };
-    const bars = week.days.map((x, i) => h("button", { type: "button", class: "bar", style: `height:${(x.minutes / max) * 90}%`,
+    const bars = week.days.map((x, i) => h("button", { type: "button", class: "bar", style: `height:${(x.minutes / max) * 100}%`,
       "aria-label": `${DAYS[new Date(x.day + "T12:00:00").getDay()]}: ${minutes(x.minutes)}`,
       onclick: () => { if (picked !== i) { picked = i; showDay(i, !reduceMotion.matches); } } }));
-    const summary = h("div", { class: "row", style: "display:block" }, dayName, total, extra,
-      counted ? h("div", { class: "bars" + (risen ? "" : " rise") }, week.days.map((x, i) => h("div", {}, bars[i],
-        h("small", { "aria-hidden": "true" }, DAYS[new Date(x.day + "T12:00:00").getDay()].slice(0, 1))))) : null);
+    const chart = counted ? h("div", { class: "bars" + (risen ? "" : " rise") }, week.days.map((x, i) => h("div", {},
+      h("span", { class: "track" }, bars[i]), h("small", { "aria-hidden": "true" }, DAYS[new Date(x.day + "T12:00:00").getDay()].slice(0, 1))))) : null;
+    // Once they've risen they stay up: nothing can start the rise over (the page being left is a moved copy).
+    chart?.addEventListener("animationend", (e) => { if (e.target === bars[bars.length - 1]) chart.classList.remove("rise"); });
+    const summary = h("div", { class: "row", style: "display:block" }, dayName, total, extra, chart);
     const screenTime = section("Screen Time", [summary, giveRow], hasIPhone ? `Screen time is counted on Android phones. For iPhones, see Apple's Screen Time on your own iPhone (Settings › Screen Time › ${c.name}).` : null);
     showDay(picked, false);
     // Their picture or the Edit button: their name and picture.

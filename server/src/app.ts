@@ -557,6 +557,10 @@ async function updateMe(c: Ctx, who: Parent): Promise<Result> {
     if (await c.db.first("SELECT id FROM parents WHERE email = ? AND id != ?", email, who.id)) throw new HttpError(409, "Another account already uses that email.");
   }
   await c.db.run("UPDATE parents SET name = ?, email = ? WHERE id = ?", name, email, who.id);
+  // The family's name was made from theirs ("Sam's Family"): it follows a new first name, unless someone chose
+  // another family name since.
+  const was = `${who.name.split(/\s+/)[0]}'s Family`, now = `${name.split(/\s+/)[0]}'s Family`;
+  if (now !== was) await c.db.run("UPDATE families SET name = ? WHERE id = ? AND name = ?", now, who.familyId, was);
   return [200, { me: meJson({ ...who, name, email }) }];
 }
 

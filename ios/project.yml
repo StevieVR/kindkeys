@@ -38,6 +38,9 @@ targets:
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        # Animations at up to 120 frames a second on iPhones with ProMotion (without it, iOS keeps an app's own
+        # animations to 60).
+        CADisableMinimumFrameDurationOnPhone: true
         # The server built into the app: ReThink's own, on Cloudflare (see server/README.md). Test builds pass
         # -server <address> instead, and Welcome › Server Settings can change it.
         RTServerURL: "https://rethink-family.pages.dev"

@@ -457,6 +457,9 @@ struct ChildDetailView: View {
     @State private var week: [UsageDay] = []
     /// The day whose bar was tapped ("yyyy-MM-dd"), or nil for today.
     @State private var pickedDay: String?
+    /// The week's bars rise from the bottom the first time the page shows them.
+    @State private var barsUp = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var error: String?
     @State private var addingPhone = false
     @State private var confirmRemove = false
@@ -602,10 +605,20 @@ struct ChildDetailView: View {
                     Text("Includes \(minutesText(b)) of extra time").font(.footnote).foregroundStyle(.secondary)
                 }
                 if counted {
-                    Chart(week) { day in
-                        BarMark(x: .value("Day", date(of: day.day), unit: .day), y: .value("Minutes", day.minutes))
-                            .foregroundStyle(day.day == picked ? Color.ink : Color(uiColor: .systemGray3))
-                            .cornerRadius(4)
+                    Chart {
+                        ForEach(week, id: \.day) { day in
+                            BarMark(x: .value("Day", date(of: day.day), unit: .day), y: .value("Minutes", barsUp ? day.minutes : 0))
+                                .foregroundStyle(day.day == picked ? Color.ink : Color(uiColor: .systemGray3))
+                                .cornerRadius(4)
+                        }
+                        // Unseen, at the week's most: the scale on the right stays put while the bars rise.
+                        RuleMark(y: .value("Minutes", week.map(\.minutes).max() ?? 0))
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                    }
+                    .onAppear {
+                        guard !barsUp else { return }
+                        if reduceMotion { barsUp = true } else { withAnimation(.smooth(duration: 0.7).delay(0.15)) { barsUp = true } }
                     }
                     .chartOverlay { proxy in
                         GeometryReader { geo in

@@ -40,6 +40,9 @@ button, .switch, .row.link, .row.button { touch-action: manipulation; }
 main { max-width: 680px; margin: 0 auto; padding: 0 16px 128px; }
 /* The page being left, fading out where it was (app.js leave()). */
 .leaving { position: fixed; z-index: 4; overflow: hidden; pointer-events: none; padding: 0 16px; box-sizing: border-box; transform-origin: 50% 0; }
+/* The page being left is moved into this copy, and moving would start its animations over (the screen time bars
+   dropping to nothing and rising again as it fades): it goes as it was. */
+.leaving * { animation: none !important; }
 button, input, select { font: inherit; color: inherit; letter-spacing: inherit; }
 a { color: var(--tint); text-decoration: none; font-weight: 500; }
 svg.glyph { display: block; flex: none; }
@@ -190,22 +193,26 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 /* Screen time. */
 .big { font-size: 32px; font-weight: 700; letter-spacing: -.02em; }
 .bars { display: flex; align-items: flex-end; gap: 8px; height: 110px; margin: 12px 0 4px; }
-.bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 6px; }
+.bars > div { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; gap: 6px; }
+/* Each bar stands at the bottom of a track as tall as the chart above its letter. */
+.bars .track { flex: 1; align-self: stretch; min-height: 0; display: flex; align-items: flex-end; }
 .bars .bar { width: 100%; border-radius: 6px; background: var(--gray3); min-height: 3px; border: 0; padding: 0; display: block;
   cursor: pointer; transition: background-color .22s ease-out, transform .15s var(--ease); }
 .bars .bar.today { background: var(--label); }
 .bars .bar:active { transform: scaleY(.97); transform-origin: bottom; }
 .bars .bar:focus-visible { outline: 2px solid var(--label); outline-offset: 2px; }
 .bars small { color: var(--label2); font-size: 11px; font-weight: 500; }
-/* When a child's page opens, the week's bars rise from the bottom one after another. */
+/* When a child's page opens, the week's bars rise from the bottom one after another: each slides up out of its
+   track rather than growing, which the graphics card does smoothly, a fraction of a pixel at a time. */
+.bars.rise .track { overflow: hidden; }
 .bars.rise .bar { animation: bar-rise .75s cubic-bezier(.2, .8, .2, 1) .12s backwards; }
-.bars.rise div:nth-child(2) .bar { animation-delay: .16s; }
-.bars.rise div:nth-child(3) .bar { animation-delay: .2s; }
-.bars.rise div:nth-child(4) .bar { animation-delay: .24s; }
-.bars.rise div:nth-child(5) .bar { animation-delay: .28s; }
-.bars.rise div:nth-child(6) .bar { animation-delay: .32s; }
-.bars.rise div:nth-child(7) .bar { animation-delay: .36s; }
-@keyframes bar-rise { from { height: 0; } }
+.bars.rise > div:nth-child(2) .bar { animation-delay: .16s; }
+.bars.rise > div:nth-child(3) .bar { animation-delay: .2s; }
+.bars.rise > div:nth-child(4) .bar { animation-delay: .24s; }
+.bars.rise > div:nth-child(5) .bar { animation-delay: .28s; }
+.bars.rise > div:nth-child(6) .bar { animation-delay: .32s; }
+.bars.rise > div:nth-child(7) .bar { animation-delay: .36s; }
+@keyframes bar-rise { from { transform: translateY(100%); } }
 @media (prefers-reduced-motion: reduce) { .bars.rise .bar { animation: none; } }
 
 /* Days of the week. */

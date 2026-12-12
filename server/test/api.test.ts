@@ -680,6 +680,14 @@ test("a parent's own picture, name and email", async () => {
   const moved = await s.call("PATCH", "/v1/me", { email: "New@Example.com", password: "correct horse" }, token);
   assert.equal(moved.body.me.email, "new@example.com");
   assert.equal((await s.call("POST", "/v1/auth/signin", { email: "new@example.com", password: "correct horse" })).status, 200);
+  // The family's name, made from the parent's, follows a new first name; one chosen by the family stays.
+  const familyName = async () => (await s.call("GET", "/v1/family", undefined, token)).body.family.name;
+  assert.equal(await familyName(), "Sam's Family");
+  await s.call("PATCH", "/v1/me", { name: "Jo Rivera" }, token);
+  assert.equal(await familyName(), "Jo's Family");
+  await s.call("PATCH", "/v1/family", { name: "The Riveras" }, token);
+  await s.call("PATCH", "/v1/me", { name: "Kim Rivera" }, token);
+  assert.equal(await familyName(), "The Riveras");
 });
 
 test("a child's picture: set by a parent, seen only in the family", async () => {

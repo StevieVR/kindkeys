@@ -117,7 +117,7 @@ class LockedNotice(private val service: AccessibilityService) {
         view = frame
         if (!Motion.reduced(ctx)) {
             bar.alpha = 0f; bar.translationY = ctx.dpf(24f); bar.scaleX = 0.96f; bar.scaleY = 0.96f
-            bar.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(Motion.emphasizedIn).start()
+            bar.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(Motion.emphasizedIn).withLayer().start()
         }
         handler.postDelayed(hide, 4000)
     }
@@ -127,7 +127,7 @@ class LockedNotice(private val service: AccessibilityService) {
         view = null
         val bar = (v as ViewGroup).getChildAt(0)
         if (Motion.reduced(ctx)) { runCatching { wm.removeView(v) }; return }
-        bar.animate().alpha(0f).translationY(ctx.dpf(12f)).setDuration(200).setInterpolator(Motion.emphasizedOut)
+        bar.animate().alpha(0f).translationY(ctx.dpf(12f)).setDuration(200).setInterpolator(Motion.emphasizedOut).withLayer()
             .withEndAction { runCatching { wm.removeView(v) } }.start()
     }
 

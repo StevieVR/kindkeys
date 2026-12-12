@@ -545,6 +545,20 @@ object Motion {
     /** Reduce Motion: Android's "Remove animations" (animator duration scale 0). */
     fun reduced(ctx: Context) =
         android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+    /**
+     * While a whole page moves and fades, the graphics card keeps a picture of it and just moves that, rather than
+     * every row being drawn again each frame (which can stutter). Not for a page with a map or other live view
+     * in it, which wouldn't show in the picture.
+     */
+    fun layer(v: View?, on: Boolean) {
+        if (v == null) return
+        if (!on) { if (v.layerType == View.LAYER_TYPE_HARDWARE) v.setLayerType(View.LAYER_TYPE_NONE, null); return }
+        if (v.layerType == View.LAYER_TYPE_NONE && !live(v)) v.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+    }
+
+    private fun live(v: View): Boolean = v is android.view.SurfaceView || v is android.view.TextureView || v is android.webkit.WebView ||
+        (v is ViewGroup && (0 until v.childCount).any { live(v.getChildAt(it)) })
 }
 
 // ---- pages -----------------------------------------------------------------------------------------
@@ -1098,11 +1112,11 @@ private class IosDialog(activity: Activity, private val bottom: Boolean) : Dialo
             content.translationY = context.resources.displayMetrics.heightPixels.toFloat()
             content.post {
                 content.translationY = (content.height + screen.paddingBottom).toFloat()
-                content.animate().translationY(0f).setDuration(400).setInterpolator(Motion.emphasizedIn).start()
+                content.animate().translationY(0f).setDuration(400).setInterpolator(Motion.emphasizedIn).withLayer().start()
             }
         } else {
             content.alpha = 0f; content.scaleX = 0.92f; content.scaleY = 0.92f
-            content.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(Motion.emphasizedIn).start()
+            content.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(Motion.emphasizedIn).withLayer().start()
         }
     }
 
@@ -1113,7 +1127,7 @@ private class IosDialog(activity: Activity, private val bottom: Boolean) : Dialo
         ValueAnimator.ofInt(dim.alpha, 0).apply { duration = 200; addUpdateListener { dim.alpha = it.animatedValue as Int }; start() }
         val out = if (bottom) c.animate().translationY((c.height + screen.paddingBottom).toFloat()).setDuration(200).setInterpolator(Motion.emphasizedOut)
         else c.animate().alpha(0f).setDuration(150).setInterpolator(Motion.standard)
-        out.withEndAction { gone() }.start()
+        out.withLayer().withEndAction { gone() }.start()
     }
 
     private fun gone() { OpenDialogs.remove(this); if (isShowing) runCatching { super.dismiss() } }
@@ -1610,7 +1624,8 @@ class BarChart(
         val top = context.dpf(6f)
         val bottom = height - context.dpf(20f)
         val max = maxOf(60, values.maxOrNull() ?: 0).toFloat()
-        val now = android.os.SystemClock.uptimeMillis()
+        // The time of this frame on the screen (not of drawing it), so each frame's step is even.
+        val now = android.view.animation.AnimationUtils.currentAnimationTimeMillis()
         if (risingSince == 0L) risingSince = now
         var rising = false
         values.forEachIndexed { i, v ->
@@ -1906,6 +1921,8 @@ abstract class IosActivity : androidx.appcompat.app.AppCompatActivity() {
         new.alpha = 0f
         new.translationX = shift
         if (push) slidingIn = new
+        Motion.layer(old, true)
+        Motion.layer(new, true)
         val anim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 300
             interpolator = android.view.animation.LinearInterpolator()
@@ -1914,6 +1931,7 @@ abstract class IosActivity : androidx.appcompat.app.AppCompatActivity() {
                 val move = Motion.standard.getInterpolation(f)
                 // The page coming in may have been swapped for its loaded content on the way (see show).
                 val incoming = if (push) slidingIn ?: new else new
+                if (incoming !== new) Motion.layer(incoming, true)
                 incoming.translationX = shift * (1 - move)
                 old.translationX = -shift * move
                 // The old page is gone by a third of the way; the new one fades in over the rest.
@@ -1926,6 +1944,7 @@ abstract class IosActivity : androidx.appcompat.app.AppCompatActivity() {
                     h.removeView(old); old.alpha = 1f; old.translationX = 0f
                     val arrived = if (push) slidingIn ?: new else new
                     arrived.translationX = 0f; arrived.alpha = 1f
+                    Motion.layer(old, false); Motion.layer(new, false); Motion.layer(arrived, false)
                     if (push) slidingIn = null
                 }
             })
@@ -1938,11 +1957,12 @@ abstract class IosActivity : androidx.appcompat.app.AppCompatActivity() {
     private fun fade(h: FrameLayout, old: View, new: View, ms: Long = 220) {
         new.alpha = 0f
         h.addView(new, match())
+        Motion.layer(new, true)
         val anim = android.animation.ObjectAnimator.ofFloat(new, View.ALPHA, 0f, 1f).apply {
             duration = ms
             interpolator = Motion.easeOut
             addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(a: android.animation.Animator) { running.remove(a); h.removeView(old); new.alpha = 1f }
+                override fun onAnimationEnd(a: android.animation.Animator) { running.remove(a); h.removeView(old); new.alpha = 1f; Motion.layer(new, false) }
             })
         }
         running.add(anim)
@@ -1965,6 +1985,8 @@ abstract class IosActivity : androidx.appcompat.app.AppCompatActivity() {
         body.alpha = 0f
         body.pivotX = h.width / 2f; body.pivotY = 0f
         body.scaleX = 0.96f; body.scaleY = 0.96f
+        Motion.layer(old, true)
+        Motion.layer(body, true)
         val out = android.animation.ObjectAnimator.ofFloat(old, View.ALPHA, 1f, 0f).apply {
             duration = 100
             interpolator = Motion.easeInOut
@@ -1985,6 +2007,7 @@ abstract class IosActivity : androidx.appcompat.app.AppCompatActivity() {
                     h.removeView(old); old.alpha = 1f
                     new.background = pageColour
                     body.alpha = 1f; body.scaleX = 1f; body.scaleY = 1f
+                    Motion.layer(old, false); Motion.layer(body, false)
                 }
             })
         }
