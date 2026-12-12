@@ -45,10 +45,14 @@ a { color: var(--tint); text-decoration: none; font-weight: 500; }
 svg.glyph { display: block; flex: none; }
 :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
 
-/* The bar at the top of a page further in: a back button on the page's colour, solid once you scroll under it. */
+/* The bar at the top of a page further in: a back button over frosted glass. What scrolls under it is blurred and
+   washed with the page's colour, most at the top, the frost thinning to nothing at the bar's bottom edge. */
 .nav { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; min-height: 60px;
-  margin: 0 -16px 2px; padding: max(10px, env(safe-area-inset-top)) 16px 10px; background: var(--bg-fade);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  margin: 0 -16px 2px; padding: max(10px, env(safe-area-inset-top)) 16px 10px; }
+.nav::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(var(--bg) 0%, var(--bg-fade) 45%, transparent 100%);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  mask-image: linear-gradient(#000 40%, transparent 100%); -webkit-mask-image: linear-gradient(#000 40%, transparent 100%); }
 .nav .back { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; padding: 0; cursor: pointer; color: var(--label);
   background: var(--cell); border: 1px solid var(--edge); box-shadow: var(--shadow); transition: background .15s, transform .15s; }
 .nav .spacer { flex: 1; }
@@ -66,6 +70,10 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--sep); }
 .row + .row.icon::before { left: 66px; }
 .row .grow { flex: 1; min-width: 0; }
+/* A phone's buttons go under its name when there isn't room beside it for the name to read well. */
+.row:has(> .device-actions) { flex-wrap: wrap; row-gap: 10px; }
+.row:has(> .device-actions) > .grow { flex: 1 1 170px; }
+.device-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .row .value { color: var(--label2); text-align: right; }
 .row .sub { color: var(--label2); font-size: 14px; margin-top: 2px; }
 .row.link, .row.button { cursor: pointer; transition: background .12s; }
@@ -94,7 +102,7 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 /* Growing out of its pill (app.js popover()): no shadow until it's grown, then the shadow fades in. */
 .pop.morph { animation: none; box-shadow: none; transition: box-shadow .25s ease-out; }
 .pop.morph.grown { box-shadow: var(--lift); }
-.pop.closing { animation: menu-out .13s ease-in forwards; pointer-events: none; }
+.pop.closing { animation: menu-out .16s ease-in forwards; pointer-events: none; }
 :root[data-theme="dark"] .pop { background: var(--cell2); }
 @keyframes menu-in { from { opacity: 0; transform: scale(.94); } }
 @keyframes menu-out { to { opacity: 0; transform: scale(.97); } }
@@ -148,7 +156,7 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .btn.small { display: inline-block; width: auto; padding: 8px 14px; font-size: 14px; border-radius: 10px; box-shadow: none; }
 .btn.danger { background: var(--red); color: #fff; }
 .btn.secondary.destructive { background: var(--red-soft); color: var(--red); }
-.row > .btn + .btn { margin-top: 0; } /* buttons side by side in a row line up */
+.row > .btn + .btn, .device-actions > .btn + .btn { margin-top: 0; } /* buttons side by side in a row line up */
 .btn:disabled { opacity: .4; cursor: default; }
 .btn + .btn { margin-top: 10px; }
 .buttons { display: flex; gap: 10px; }
@@ -197,7 +205,7 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .code { font-size: 44px; font-weight: 700; letter-spacing: 6px; font-variant-numeric: tabular-nums; text-align: center; padding: 18px 0 6px; }
 .badge { background: var(--red); color: #fff; border-radius: 999px; font-size: 13px; font-weight: 600; padding: 1px 8px; }
 .error { color: var(--red); font-size: 14px; margin: 8px 4px; }
-.notice { color: var(--label2); font-size: 14px; }
+.notice { color: var(--label2); font-size: 14px; font-variant-numeric: tabular-nums; }
 .sos-title { color: var(--red); font-weight: 600; }
 .key { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 22px; font-weight: 600; text-align: center; padding: 18px; user-select: all; }
 
@@ -246,6 +254,7 @@ dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
    Each stands still with Reduce Motion. ---- */
 .word { display: inline-block; }
 .btn.small.with-icon { display: inline-flex; align-items: center; gap: 6px; }
+.btn.small.with-icon .mark { display: grid; place-items: center; height: 1lh; }
 .btn .mark { display: grid; place-items: center; }
 
 /* A message at the bottom of the screen after something's done, above the tab bar when there is one. */
@@ -255,7 +264,7 @@ dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
 .toast { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 12px 18px 12px 14px; border-radius: 14px;
   background: var(--label); color: var(--bg); font-size: 15px; font-weight: 500; box-shadow: var(--lift);
   animation: toast-in .4s cubic-bezier(.34, 1.4, .64, 1); }
-.toast.closing { animation: toast-out .2s ease-in forwards; }
+.toast.closing { animation: toast-out .16s ease-in forwards; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(.94); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(.97); } }
 
@@ -276,9 +285,10 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
 
 /* Words that wait, with a light passing over them. */
 .shimmer-text { width: fit-content; margin: 18px auto 0; font-size: 14px; font-weight: 500; color: transparent;
-  background: linear-gradient(90deg, var(--label2) 0 40%, var(--label) 50%, var(--label2) 60% 100%) 100% 0 / 250% 100%;
-  -webkit-background-clip: text; background-clip: text; animation: text-shimmer 2.4s linear infinite; }
-@keyframes text-shimmer { to { background-position: 0 0; } }
+  background: linear-gradient(90deg, var(--label2) 0 42%, var(--label) 50%, var(--label2) 58% 100%) 100% 0 / 300% 100% no-repeat;
+  -webkit-background-clip: text; background-clip: text; animation: text-shimmer 2.8s ease-in-out infinite; }
+/* The light crosses in the first 70% of the time and is out of sight, waiting, for the rest. */
+@keyframes text-shimmer { 0% { background-position: 100% 0; } 70%, 100% { background-position: 0 0; } }
 
 /* Grey shapes while something loads; the light runs down them one after another, like a breath. */
 .bone { display: block; height: 12px; border-radius: 6px;
@@ -337,14 +347,14 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0 0 28px; }
   .stat { display: block; text-align: left; font: inherit; color: inherit; background: var(--cell); border: 1px solid var(--edge); border-radius: 16px;
     padding: 18px 20px; box-shadow: var(--shadow); }
-  button.stat { cursor: pointer; transition: background .15s, transform .15s var(--ease); }
+  button.stat { cursor: pointer; transition: box-shadow .2s, background .15s, transform .15s var(--ease); }
   button.stat:active { transform: scale(.985); }
   body.signed-in .toasts { left: calc(50% + 132px); bottom: 32px; }
   /* Something waiting: cards stacked behind its card, out of sight until the pointer's over it. */
   .stack { position: relative; display: grid; }
   .stack > .stat { position: relative; z-index: 1; }
   .stack > i { position: absolute; inset: 0; border-radius: 16px; background: var(--cell); border: 1px solid var(--edge); box-shadow: var(--shadow);
-    opacity: 0; transform-origin: 50% 100%; transition: transform .45s var(--ease), opacity .3s ease-out; }
+    opacity: 0; transform-origin: 50% 100%; transition: transform .4s var(--ease), opacity .4s var(--ease); }
   /* The children's pictures, overlapping, in the corner of the screen time card. */
   .stat { position: relative; }
   .faces { display: none; position: absolute; top: 14px; right: 16px; }

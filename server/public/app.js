@@ -69,7 +69,9 @@ function show(...kids) {
  * slides a little the other way when pages move sideways) in the moment before the new one comes. The copy can't
  * be clicked, and there's only ever one: a page left while the last is still going takes its place at once.
  */
-const GONE = 110; // how long the old page takes to go; the new one starts when it's gone
+/** How long anything closing takes to go (a page, a dialog and its shade, a menu, a toast), so all go together. */
+const CLOSE = 160;
+const GONE = CLOSE; // the old page; the new one starts when it's gone
 let ghost = null;
 function leave(m) {
   ghost?.remove();
@@ -82,7 +84,7 @@ function leave(m) {
   document.body.append(ghost);
   const to = m === "push" ? "translateX(-16px)" : m === "pop" ? "translateX(16px)" : m === "tab" ? "scale(.99)" : "none";
   const g = ghost, a = g.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: to }],
-    { duration: m === "reveal" ? 160 : GONE, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" });
+    { duration: GONE, easing: "ease-in", fill: "forwards" });
   a.onfinish = a.oncancel = () => { g.remove(); if (ghost === g) ghost = null; };
 }
 
@@ -302,7 +304,7 @@ function popover(btn, card, done) {
     done(how);
     if (reduceMotion.matches) return card.remove();
     card.classList.add("closing");
-    setTimeout(() => card.remove(), 130);
+    setTimeout(() => card.remove(), CLOSE);
   };
   const outside = (e) => { if (!card.contains(e.target) && !btn.contains(e.target)) close("away"); };
   const scrolled = (e) => { if (!card.contains(e.target)) close("away"); };
@@ -620,7 +622,7 @@ function toast(message, iconName = "check") {
     if (toastNow === go) toastNow = null;
     if (still()) return el.remove();
     el.classList.add("closing");
-    setTimeout(() => el.remove(), 200);
+    setTimeout(() => el.remove(), CLOSE);
   };
   toastNow = go;
   timer = setTimeout(go, 3500);
@@ -907,13 +909,13 @@ function sidebar() {
       h("div", { class: "grow" }, h("div", { class: "who" }, f.me.name), h("div", { class: "sub" }, f.me.email))) : "");
 }
 
-/** One of the three main pages, from the sidebar: from a child's page too. */
-function sideGo(id) {
+/** One of the three main pages: from the sidebar (at once), from a child's page too, or from a button on the page. */
+function sideGo(id, fromPage = false) {
   if (!state.view && state.tab === id) return;
   if (!state.view) scrolls[state.tab] = window.scrollY;
   state.view = null;
   state.tab = id;
-  move = "instant"; // a sidebar changes the page at once, as on a Mac or iPad
+  move = fromPage ? "tab" : "instant"; // a sidebar changes the page at once, as on a Mac or iPad
   render();
   window.scrollTo(0, scrolls[id] || 0);
   refresh();
@@ -993,7 +995,7 @@ function familyDashboard() {
     state.loadError && !f ? h("div", { class: "error" }, state.loadError) : null,
     h("div", { class: "stats" },
       stat("hourglass", "Screen Time Today", total, "min", kids.length ? `Across ${count(kids.length, "child", "children")}` : "No children yet", null, faces),
-      stacked(today.length, stat("bell", "Alerts Today", today.length, null, today.length ? "See them in Alerts" : "Nothing worrying today", () => sideGo("alerts"))),
+      stacked(today.length, stat("bell", "Alerts Today", today.length, null, today.length ? "See them in Alerts" : "Nothing worrying today", () => sideGo("alerts", true))),
       stacked(state.requests.length, stat("message-square", "Requests", state.requests.length, null, state.requests.length ? "Waiting for you" : "None waiting"))),
     sosSection(),
     h("div", { class: "dash" },
@@ -1008,7 +1010,7 @@ function familyDashboard() {
               h("div", { style: "display:flex;gap:8px" }, h("strong", { class: "grow" + (a.level === "sos" ? " sos-title" : "") }, a.childName || "ReThink"), h("span", { class: "notice" }, ago(when(a)))),
               h("div", { class: "clamp" }, a.message))))
             : [row(h("div", { class: "notice" }, "No alerts. You'll see one here if a hurtful message is sent, or one suggests your child is struggling."))]),
-          recent.length ? linkRow(() => sideGo("alerts"), h("div", { class: "grow" }, "See All Alerts")) : null,
+          recent.length ? linkRow(() => sideGo("alerts", true), h("div", { class: "grow" }, "See All Alerts")) : null,
         ].filter(Boolean)))));
 }
 
@@ -1055,7 +1057,7 @@ function dismiss(dlg) {
   if (dlg.classList.contains("closing")) return;
   if (reduceMotion.matches || !dlg.open) { dlg.close(); dlg.remove(); return; }
   dlg.classList.add("closing");
-  setTimeout(() => { dlg.close(); dlg.remove(); }, 160);
+  setTimeout(() => { dlg.close(); dlg.remove(); }, CLOSE);
 }
 const confirmDestructive = (title, message, action) =>
   ask(title, message, [{ label: "Cancel", value: false }, { label: action, value: true, kind: "destructive" }]);
@@ -1278,7 +1280,7 @@ async function childPage(id) {
             dev.status?.battery != null ? `${Math.round(dev.status.battery * 100)}% battery` : null,
             dev.status?.keyboardUsedAt ? `Keyboard used ${ago(dev.status.keyboardUsedAt)}` : null,
             ...Object.entries(dev.status?.protections || {}).filter(([, v]) => !v).map(([k]) => PROTECTION_OFF[k] || `${k} off`)].filter(Boolean).join(" · "))),
-          dev.platform === "android" ? lockButton(dev) : null,
+          h("div", { class: "device-actions" }, dev.platform === "android" ? lockButton(dev) : null,
           h("button", { class: "btn small secondary", onclick: attempt("Couldn't Play a Sound", async (e) => {
             const b = e.currentTarget;
             await api("POST", `/v1/devices/${dev.id}/commands`, { kind: "ring" });
@@ -1291,7 +1293,7 @@ async function childPage(id) {
               toast(`${dev.name} was unlinked`);
               childPage(id);
             }
-          }) }, "Unlink"))),
+          }) }, "Unlink")))),
         buttonRow("Add Phone", () => open(() => linkPage(c)), false, "plus"),
         c.devices?.length ? buttonRow("Unlink Code", attempt("Couldn't Make an Unlink Code", () => unlinkCodeDialog(c)), false, "key-round") : null,
       ].filter(Boolean), c.devices?.length ? `${c.name}'s phone can't be unlinked or signed out of ReThink without an unlink code from you. Make one only if you're happy for ReThink to stop looking after it.` : null),
