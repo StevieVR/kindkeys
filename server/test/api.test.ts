@@ -685,6 +685,16 @@ test("a parent's own picture, name and email", async () => {
   assert.equal(await familyName(), "Sam's Family");
   await s.call("PATCH", "/v1/me", { name: "Jo Rivera" }, token);
   assert.equal(await familyName(), "Jo's Family");
+  // Left behind by an earlier name (before it followed): it catches up the next time they save their name.
+  await s.call("PATCH", "/v1/family", { name: "Old's Family" }, token);
+  await s.call("PATCH", "/v1/me", { name: "Jo Rivera" }, token);
+  assert.equal(await familyName(), "Jo's Family");
+  // Another parent's name doesn't change it.
+  const other = await s.call("POST", "/v1/auth/signup", { email: "other.parent@example.com", password: "password two", name: "Pat" });
+  const inv = await s.call("POST", "/v1/family/invites", {}, token);
+  assert.equal((await s.call("POST", "/v1/family/join", { code: inv.body.code }, other.body.token)).status, 200);
+  await s.call("PATCH", "/v1/me", { name: "Pat Lee" }, other.body.token);
+  assert.equal(await familyName(), "Jo's Family");
   await s.call("PATCH", "/v1/family", { name: "The Riveras" }, token);
   await s.call("PATCH", "/v1/me", { name: "Kim Rivera" }, token);
   assert.equal(await familyName(), "The Riveras");

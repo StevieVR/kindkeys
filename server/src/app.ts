@@ -557,10 +557,15 @@ async function updateMe(c: Ctx, who: Parent): Promise<Result> {
     if (await c.db.first("SELECT id FROM parents WHERE email = ? AND id != ?", email, who.id)) throw new HttpError(409, "Another account already uses that email.");
   }
   await c.db.run("UPDATE parents SET name = ?, email = ? WHERE id = ?", name, email, who.id);
-  // The family's name was made from theirs ("Sam's Family"): it follows a new first name, unless someone chose
-  // another family name since.
-  const was = `${who.name.split(/\s+/)[0]}'s Family`, now = `${name.split(/\s+/)[0]}'s Family`;
-  if (now !== was) await c.db.run("UPDATE families SET name = ? WHERE id = ? AND name = ?", now, who.familyId, was);
+  // The family's name is made from the first name of the parent who set it up ("Sam's Family"): it follows theirs
+  // whenever they save it, so it catches up even if it was left behind before. One the family chose stays.
+  if (who.role === "organiser") {
+    const fam = await c.db.first("SELECT name FROM families WHERE id = ?", who.familyId);
+    const made = `${name.split(/\s+/)[0]}'s Family`;
+    if (fam && /^.+['’]s Family$/.test(fam.name) && fam.name !== made) {
+      await c.db.run("UPDATE families SET name = ? WHERE id = ?", made, who.familyId);
+    }
+  }
   return [200, { me: meJson({ ...who, name, email }) }];
 }
 
