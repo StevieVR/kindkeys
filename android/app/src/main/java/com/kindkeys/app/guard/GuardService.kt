@@ -60,7 +60,15 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     private var lastVerdict = Verdict.OK
     private var chatTitle: String? = null
     private var reportedText: String? = null
-    private var dismissedLevel: Int = -1
+    /** Which box the message is in, by app and box (not window), so leaving the app and coming back is the same box. */
+    private var fieldId: String? = null
+    /**
+     * The message whose warning was hidden. It stays hidden while that message is still being written, even after
+     * leaving the app or closing the keyboard, until the box is emptied (sent or deleted) or the message becomes a
+     * worry about the child's wellbeing. Tapping Send still asks "Are you sure?".
+     */
+    private var hidden: Hidden? = null
+    private class Hidden(val field: String, val start: String, val wellbeing: Boolean)
     private var ownClearAt = 0L
 
     // The app on screen, for the family's rules.
@@ -78,11 +86,24 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     private val searchReported = LinkedHashSet<String>()
     private val searchDone = Runnable { pendingSearch?.let { (t, pkg, v) -> reportSearch(t, pkg, v) }; pendingSearch = null }
 
+    // The warning card follows the text box as the keyboard opens and closes, and the app's layout settles.
+    private val reposition = Runnable { refreshOverlay() }
+    private fun settle() {
+        handler.removeCallbacks(reposition)
+        for (ms in longArrayOf(120, 320, 650)) handler.postDelayed(reposition, ms)
+    }
+
+    // Settings that could switch ReThink off, locked while uninstall protection is on.
+    private lateinit var notice: LockedNotice
+    private var settingsCheckAt = 0L
+    private var noticeAt = 0L
+
     override fun onServiceConnected() {
         instance = this
         classifier = ToxicityClassifier.get(this)
         overlay = WarningOverlay(this, this)
         blocker = BlockOverlay(this)
+        notice = LockedNotice(this)
         ignored += "com.android.systemui"
         getSystemService(InputMethodManager::class.java).inputMethodList.forEach { ignored += it.packageName }
         essentials = essentialApps()
@@ -98,6 +119,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         handler.removeCallbacksAndMessages(null)
         if (::overlay.isInitialized) overlay.hide()
         if (::blocker.isInitialized) blocker.hide()
+        if (::notice.isInitialized) notice.gone()
         Notifier.hideProtectionOn(this)
         SyncWorker.now(this)
         return super.onUnbind(intent)
@@ -112,11 +134,38 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> onTextChanged(e, pkg)
             AccessibilityEvent.TYPE_VIEW_CLICKED -> if (pkg != packageName) onClicked(e, pkg)
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                if (pkg != packageName) { if (pkg == fieldPkg) refreshOverlay() else overlay.hide() }
+                if (pkg != packageName) { if (pkg == fieldPkg) { refreshOverlay(); settle() } else overlay.hide() }
                 onAppShown(pkg, e)
+                if (pkg in SettingsLock.PACKAGES) checkSettings(force = true)
             }
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> refreshOverlay()
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> if (pkg in BROWSERS && pkg == foreground) checkWebsite(pkg)
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> { refreshOverlay(); settle() }
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                if (pkg in BROWSERS && pkg == foreground) checkWebsite(pkg)
+                if (pkg == fieldPkg && overlay.showing) { handler.removeCallbacks(reposition); handler.postDelayed(reposition, 60) }
+                if (pkg in SettingsLock.PACKAGES) checkSettings(force = false)
+            }
+        }
+    }
+
+    /** A locked Settings screen: straight back to the home screen, with a note saying why. */
+    private fun checkSettings(force: Boolean) {
+        if (!prefs.isLinkedChild || !prefs.setupDone) return
+        val rules = prefs.rules
+        if (!rules.uninstallProtection) return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - settingsCheckAt < 400) return
+        settingsCheckAt = now
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() !in SettingsLock.PACKAGES) return
+        val what = SettingsLock.locked(this, root, rules) ?: return
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        if (now - noticeAt > 2500) {
+            noticeAt = now
+            notice.show(when (what) {
+                "time" -> "Date and time are locked by your parent, so time limits stay right."
+                "developer", "reset", "users", "dns" -> "That setting is locked by your parent while ReThink protects this phone."
+                else -> "ReThink's settings are locked by your parent. Ask them if something needs changing."
+            })
         }
     }
 
@@ -263,8 +312,12 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             return
         }
         val key = pkg + "|" + (node.viewIdResourceName ?: "") + "|" + e.windowId
+        // Emptied while we watched (sent or deleted): the next message is warned about afresh. (A box that has
+        // only just appeared may be empty for a moment before the app puts its draft back, so that doesn't count.)
+        if (text.isBlank() && key == fieldKey && lastText.isNotBlank()) hidden = null
         if (key != fieldKey) resetField(key, pkg)
         fieldNode = node
+        fieldId = pkg + "|" + (node.viewIdResourceName ?: "")
 
         // The app emptied the box in one go after the text had several characters: it was sent.
         // (Deleting with backspace empties it one character at a time, so that's not counted.)
@@ -279,7 +332,6 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             if (lastVerdict.notifyParent && !before.notifyParent && chatTitle == null) {
                 chatTitle = node.window?.root?.let { ChatTitle.find(it, pkg, this) }
             }
-            if (lastVerdict.level.ordinal > dismissedLevel) dismissedLevel = -1
         }
         refreshOverlay()
     }
@@ -347,7 +399,15 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         lastVerdict = Verdict.OK
         chatTitle = null
         reportedText = null
-        dismissedLevel = -1
+    }
+
+    /** Is the warning for the message in the box hidden? See [hidden]. */
+    private fun isHidden(): Boolean {
+        val h = hidden ?: return false
+        if (h.field != fieldId) return false
+        if (lastVerdict.level == Level.WELLBEING && !h.wellbeing) return false
+        val n = minOf(12, h.start.length, lastText.length)
+        return n > 0 && lastText.trimStart().take(n).equals(h.start.trimStart().take(n), ignoreCase = true)
     }
 
     /** Would the parent be told if this were sent? Depends on the phone being linked and the parent's settings. */
@@ -371,7 +431,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             fieldBounds = fieldBounds,
             sendBounds = sendBounds,
             parentWillKnow = parentWillKnow(lastVerdict),
-            minimized = dismissedLevel >= lastVerdict.level.ordinal,
+            minimized = isHidden(),
             keyboardTop = keyboardTop(),
         )
     }
@@ -421,7 +481,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     }
 
     override fun onDismiss() {
-        dismissedLevel = lastVerdict.level.ordinal
+        fieldId?.let { hidden = Hidden(it, lastText, lastVerdict.level == Level.WELLBEING) }
         refreshOverlay()
     }
 

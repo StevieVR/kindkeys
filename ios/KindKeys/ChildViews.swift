@@ -60,6 +60,49 @@ struct ChildIntroView: View {
     }
 }
 
+/// Six boxes for a 6-digit code, like Apple's verification codes. complete runs when the sixth digit is typed.
+/// With dissolving, the digits blur and fade away (a wrong code going).
+struct CodeBoxes: View {
+    @Binding var code: String
+    var focused: FocusState<Bool>.Binding
+    var dissolving = false
+    var identifier = "child.code"
+    let complete: (String) -> Void
+
+    var body: some View {
+        ZStack {
+            TextField("", text: $code)
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+                .focused(focused)
+                .opacity(0.02)
+                .accessibilityIdentifier(identifier)
+                .onChange(of: code) { new in
+                    let clean = String(new.filter(\.isNumber).prefix(6))
+                    if clean != code { code = clean; return }
+                    if clean.count == 6 { complete(clean) }
+                }
+            HStack(spacing: 10) {
+                ForEach(0..<6, id: \.self) { i in
+                    let chars = Array(code)
+                    Text(i < chars.count ? String(chars[i]) : "")
+                        .font(.title.monospacedDigit().weight(.semibold))
+                        .blur(radius: dissolving ? 5 : 0)
+                        .scaleEffect(dissolving ? 1.25 : 1)
+                        .opacity(dissolving ? 0 : 1)
+                        .frame(width: 46, height: 58)
+                        .glassCard(radius: 14)
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(i == chars.count && focused.wrappedValue ? Color.ink : .clear, lineWidth: 2))
+                }
+            }
+            .animation(.snappy(duration: 0.2), value: code)
+            .allowsHitTesting(false)
+        }
+        .onTapGesture { focused.wrappedValue = true }
+    }
+}
+
 /// The 6-digit code, in boxes like Apple's verification codes.
 struct CodeEntryView: View {
     @State private var code = ""
@@ -70,31 +113,7 @@ struct CodeEntryView: View {
         VStack(spacing: 28) {
             PageHeader(symbol: "number", title: "Enter Code",
                        text: "Type the 6-digit code shown on your parent's phone.")
-            ZStack {
-                TextField("", text: $code)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
-                    .focused($focused)
-                    .opacity(0.02)
-                    .accessibilityIdentifier("child.code")
-                    .onChange(of: code) { new in
-                        code = String(new.filter(\.isNumber).prefix(6))
-                        if code.count == 6 { go = true }
-                    }
-                HStack(spacing: 10) {
-                    ForEach(0..<6, id: \.self) { i in
-                        let chars = Array(code)
-                        Text(i < chars.count ? String(chars[i]) : "")
-                            .font(.title.monospacedDigit().weight(.semibold))
-                            .frame(width: 46, height: 58)
-                            .glassCard(radius: 14)
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(i == chars.count && focused ? Color.ink : .clear, lineWidth: 2))
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-            .onTapGesture { focused = true }
+            CodeBoxes(code: $code, focused: $focused) { _ in go = true }
             Spacer()
         }
         .padding(24)
@@ -112,12 +131,18 @@ struct ClaimView: View {
     @State private var claim: ClaimReply?
     @State private var error: String?
     @State private var denied = false
+    @State private var approved = false
 
     var body: some View {
         VStack(spacing: 24) {
             Spacer()
             if let error {
                 PageHeader(symbol: "exclamationmark.triangle", title: "Couldn't Link", text: error)
+            } else if approved {
+                // A moment to see it worked, the tick bouncing in, before keyboard setup.
+                PageHeader(symbol: "checkmark.circle.fill", title: "Approved",
+                           text: "This iPhone is linked. Next, turn on ReThink Keyboard.")
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
             } else if denied {
                 PageHeader(symbol: "xmark.circle", title: "Not Approved",
                            text: "Your parent didn't approve this iPhone. Ask them for a new code.")
@@ -125,6 +150,9 @@ struct ClaimView: View {
                 PageHeader(symbol: "hourglass", title: "Waiting for Approval",
                            text: "Ask \(claim.parents.first ?? "your parent") to approve “\(UIDevice.current.name)” on their phone. It's for \(claim.child.name ?? "you") in \(claim.family.name ?? "your family").")
                 ProgressView().controlSize(.large)
+                Text("Waiting for \(claim.parents.first ?? "your parent")…")
+                    .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                    .shimmer()
             } else {
                 ProgressView("Checking the code…").controlSize(.large)
             }
@@ -132,6 +160,8 @@ struct ClaimView: View {
         }
         .padding(24)
         .navigationBarTitleDisplayMode(.inline)
+        .animation(.smooth, value: approved)
+        .sensoryFeedback(.success, trigger: approved)
         .task { await run() }
     }
 
@@ -160,6 +190,8 @@ struct ClaimView: View {
                     store.deviceToken = token
                     store.deviceName = status.device?.name
                     store.childName = status.child?.name ?? reply.child.name
+                    approved = true
+                    try? await Task.sleep(nanoseconds: 1_300_000_000)
                     model.setRole("child")
                     model.childNeedsSetup = true
                     Task { await ChildSync.shared.run() }
@@ -360,7 +392,7 @@ struct KeyboardSetupView: View {
 struct ChildHomeView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var keyboard = KeyboardStatus.shared
-    @State private var confirmUnlink = false
+    @State private var unlinking = false
     @State private var asking: AskKind?
     @State private var practice = ""
     @State private var confirmSOS = false
@@ -426,14 +458,15 @@ struct ChildHomeView: View {
                     }
                 }
                 Section {
-                    Button("Unlink This iPhone", role: .destructive) { confirmUnlink = true }
+                    Button("Unlink This iPhone", role: .destructive) { unlinking = true }
                 } footer: {
-                    Text("Your parent will be told if this iPhone is unlinked.")
+                    Text("Unlinking needs an unlink code from your parent.")
                 }
             }
             .navigationTitle("ReThink")
             .refreshable { await ChildSync.shared.run(force: true) }
             .sheet(item: $asking) { kind in AskView(kind: kind) }
+            .sheet(isPresented: $unlinking) { UnlinkView() }
             .confirmationDialog("Send SOS?", isPresented: $confirmSOS, titleVisibility: .visible) {
                 Button("Send SOS", role: .destructive) { Task { await sendSOS() } }
                 Button("Call 112") { if let url = URL(string: "tel://112") { openURL(url) } }
@@ -450,11 +483,6 @@ struct ChildHomeView: View {
                 Button("OK") {}
             } message: {
                 Text((sosError ?? "") + " Call your parent, or 112 or 999 if you're in danger.")
-            }
-            .confirmationDialog("Unlink this iPhone?", isPresented: $confirmUnlink, titleVisibility: .visible) {
-                Button("Unlink", role: .destructive) { Task { await model.unlinkChild() } }
-            } message: {
-                Text("ReThink will stop telling your parent about flagged messages, and they'll be told it was unlinked.")
             }
             .id(model.activations)
         }
@@ -488,6 +516,88 @@ struct ChildHomeView: View {
     }
 }
 
+/// Unlinking this iPhone: only with an unlink code from the parent's phone or computer, so ReThink can't just
+/// be switched off. A wrong code shakes and fades away; the right one shows a tick, then the welcome screen.
+struct UnlinkView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var code = ""
+    @State private var error: String?
+    @State private var busy = false
+    @State private var dissolving = false
+    @State private var shakes = 0
+    @State private var done = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let name = SharedStore.shared.childName.map { "\($0)'s" } ?? "your"
+        NavigationStack {
+            VStack(spacing: 24) {
+                if done {
+                    PageHeader(symbol: "checkmark.circle.fill", title: "Unlinked", text: "This iPhone is no longer linked to your family.")
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                } else {
+                    Text("Ask your parent for an unlink code. They'll find it in ReThink on their phone or computer, on \(name) page under Phones.")
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    CodeBoxes(code: $code, focused: $focused, dissolving: dissolving, identifier: "child.unlinkCode") { c in
+                        Task { await unlink(c) }
+                    }
+                    .keyframeAnimator(initialValue: 0.0, trigger: shakes) { content, x in
+                        content.offset(x: x)
+                    } keyframes: { _ in
+                        KeyframeTrack {
+                            CubicKeyframe(-10, duration: 0.07)
+                            CubicKeyframe(9, duration: 0.07)
+                            CubicKeyframe(-6, duration: 0.07)
+                            CubicKeyframe(3, duration: 0.07)
+                            CubicKeyframe(0, duration: 0.08)
+                        }
+                    }
+                    if busy { ProgressView() }
+                    ErrorText(message: error)
+                        .contentTransition(.opacity)
+                }
+                Spacer()
+            }
+            .padding(24)
+            .animation(.smooth, value: done)
+            .animation(.smooth, value: error)
+            .sensoryFeedback(.error, trigger: shakes)
+            .sensoryFeedback(.success, trigger: done)
+            .navigationTitle("Unlink This iPhone")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !done { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(busy || done)
+    }
+
+    private func unlink(_ c: String) async {
+        busy = true
+        defer { busy = false }
+        do {
+            try await model.unlinkChild(code: c)
+            focused = false
+            done = true
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            model.forgetLink()
+        } catch {
+            self.error = error.localizedDescription
+            if !reduceMotion { shakes += 1 }
+            // The wrong code blurs away, ready for another try.
+            withAnimation(.easeIn(duration: 0.22)) { dissolving = true }
+            try? await Task.sleep(nanoseconds: 260_000_000)
+            code = ""
+            dissolving = false
+        }
+    }
+}
+
 /// Asking a parent for more time or a website.
 struct AskView: View {
     let kind: ChildHomeView.AskKind
@@ -502,10 +612,26 @@ struct AskView: View {
         NavigationStack {
             Form {
                 if kind == .time {
-                    Picker("Extra Time", selection: $minutes) {
-                        ForEach([15, 30, 60], id: \.self) { Text(minutesText($0)).tag($0) }
+                    Section {
+                        // How much, large, changing as the slider moves; 5 minutes to 2 hours.
+                        VStack(spacing: 8) {
+                            Text(minutesText(minutes))
+                                .font(.system(size: 44, weight: .semibold, design: .rounded))
+                                .contentTransition(.numericText())
+                                .animation(.snappy, value: minutes)
+                                .frame(maxWidth: .infinity)
+                            Slider(value: Binding(get: { Double(minutes) }, set: { minutes = Int($0.rounded()) }), in: 5...120, step: 5) {
+                                Text("Extra Time")
+                            } minimumValueLabel: {
+                                Text("5 min").font(.caption).foregroundStyle(.secondary)
+                            } maximumValueLabel: {
+                                Text("2 hr").font(.caption).foregroundStyle(.secondary)
+                            }
+                            .accessibilityValue(minutesText(minutes))
+                            .sensoryFeedback(.selection, trigger: minutes)
+                        }
+                        .padding(.vertical, 6)
                     }
-                    .pickerStyle(.segmented)
                 } else {
                     TextField("Website (e.g. wikipedia.org)", text: $site)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -513,10 +639,17 @@ struct AskView: View {
                 Section {
                     TextField("Why? (optional)", text: $note, axis: .vertical)
                 } footer: {
-                    if sent { Label("Sent. You'll see the answer when your parent replies.", systemImage: "checkmark.circle.fill").foregroundStyle(Color.ink) }
+                    if sent {
+                        Label("Sent. You'll see the answer when your parent replies.", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(Color.ink)
+                            .symbolEffect(.bounce, value: sent)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                     ErrorText(message: error)
                 }
             }
+            .animation(.smooth, value: sent)
+            .sensoryFeedback(.success, trigger: sent)
             .navigationTitle(kind == .time ? "More Time" : "Website")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -526,7 +659,7 @@ struct AskView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 
     private func send() async {

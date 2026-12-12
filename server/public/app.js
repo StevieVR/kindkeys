@@ -22,9 +22,11 @@ function h(tag, attrs = {}, ...kids) {
 }
 
 // How the next page arrives: "push" slides in from the right, "pop" from the left, "fade" fades in, "tab" fades
-// up under a tab bar that stays put, null shows it at once (a refresh). Set just before the page changes, used by
-// the next show().
+// up under a tab bar that stays put, "reveal" fades up over its loading shapes, "instant" and null show it at once
+// (a page from a computer's sidebar, a refresh). Set just before the page changes, used by the next show().
 let move = null;
+/** When the page now arriving will be in place (performance.now() time): it isn't drawn again before then. */
+let settled = 0;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 // Safari on iPhone only shows :active (a button sinking as you press it) on pages that listen for touches.
 document.addEventListener("touchstart", () => {}, { passive: true });
@@ -40,45 +42,48 @@ function show(...kids) {
   if (withTabs) parts = parts.filter((p) => p !== bar.nav);
   const m = move;
   move = null;
-  const animate = m && !reduceMotion.matches && !!$app.animate;
+  const animate = !!m && m !== "instant" && !reduceMotion.matches && !!$app.animate;
   if (animate) leave(m);
   $app.replaceChildren(...parts);
   sidebar();
+  // Numbers marked to count up (the overview's, the first time it's shown) count from 0 to their value.
+  for (const el of $app.querySelectorAll("[data-count]")) countUp(el, Number(el.dataset.count), el.dataset.unit === "min" ? minutes : String);
   if (bar) {
     const appears = withTabs && bar.nav.hidden;
     bar.nav.hidden = !withTabs;
     if (appears && animate && m !== "tab") bar.nav.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" });
   }
   if (!animate) return;
-  const from = m === "push" ? "translateX(48px)" : m === "pop" ? "translateX(-48px)" : m === "tab" ? "translateY(8px) scale(.985)" : "translateY(10px)";
-  // A new tab waits for the old one to fade out first; other pages cross over it.
-  const timing = m === "tab" ? { duration: 260, delay: 90, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "backwards" } : { duration: m === "fade" ? 360 : 420, easing: IOS_EASE };
+  const from = m === "push" ? "translateX(32px)" : m === "pop" ? "translateX(-32px)" : m === "tab" ? "translateY(8px) scale(.985)" : m === "reveal" ? "translateY(4px)" : "translateY(10px)";
+  // The new page waits for the old one to be gone (see leave()), so the two are never on the screen together. A
+  // page taking the place of its loading shapes ("reveal") fades up as they fade away: they're only grey shapes.
+  const timing = m === "reveal" ? { duration: 260, easing: "ease-out" }
+    : { duration: m === "tab" ? 260 : 380, delay: GONE, easing: m === "tab" ? "cubic-bezier(.2, .8, .2, 1)" : IOS_EASE, fill: "backwards" };
+  settled = performance.now() + (timing.delay || 0) + timing.duration;
   // Each part moves by itself rather than the whole page, as it always has.
   for (const el of parts) if (el instanceof Element) el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], timing);
 }
 
 /**
- * The page being left goes too, rather than vanishing: a copy of it, where it is on the screen, fades out over
- * the new one (and slides the other way when pages move sideways). The copy can't be clicked.
+ * The page being left goes too, rather than vanishing: a copy of it, where it is on the screen, fades out (and
+ * slides a little the other way when pages move sideways) in the moment before the new one comes. The copy can't
+ * be clicked, and there's only ever one: a page left while the last is still going takes its place at once.
  */
+const GONE = 110; // how long the old page takes to go; the new one starts when it's gone
+let ghost = null;
 function leave(m) {
+  ghost?.remove();
+  ghost = null;
   if (!$app.firstChild) return;
   const r = $app.getBoundingClientRect();
-  const ghost = h("div", { class: "leaving", "aria-hidden": "true",
+  ghost = h("div", { class: "leaving", "aria-hidden": "true",
     style: `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${Math.min(r.height, innerHeight - r.top)}px` }, ...$app.childNodes);
   ghost.inert = true;
   document.body.append(ghost);
-  const to = m === "push" ? "translateX(-32px)" : m === "pop" ? "translateX(48px)" : m === "tab" ? "scale(.985)" : "none";
-  const a = ghost.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: to }],
-    { duration: m === "tab" ? 110 : 220, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" });
-  a.onfinish = a.oncancel = () => ghost.remove();
-}
-
-/** A placeholder while a page loads: shown without using up the page's arrival animation. */
-function showLoading(...kids) {
-  const m = move;
-  show(...kids);
-  move = m;
+  const to = m === "push" ? "translateX(-16px)" : m === "pop" ? "translateX(16px)" : m === "tab" ? "scale(.99)" : "none";
+  const g = ghost, a = g.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: to }],
+    { duration: m === "reveal" ? 160 : GONE, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" });
+  a.onfinish = a.oncancel = () => { g.remove(); if (ghost === g) ghost = null; };
 }
 
 async function api(method, path, body) {
@@ -117,6 +122,9 @@ const ICONS = {
   "chevron-right": '<path d="m9 18 6-6-6-6" />',
   "chevrons-up-down": '<path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" />',
   "lock": '<rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />',
+  "lock-open": '<rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 9.9-1" />',
+  "sun": '<circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />',
+  "monitor": '<rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" />',
   "key-round": '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />',
   "server": '<rect width="20" height="8" x="2" y="2" rx="2" ry="2" /><rect width="20" height="8" x="2" y="14" rx="2" ry="2" /><line x1="6" x2="6.01" y1="6" y2="6" /><line x1="6" x2="6.01" y1="18" y2="18" />',
   "log-out": '<path d="m16 17 5-5-5-5" /><path d="M21 12H9" /><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />',
@@ -165,7 +173,7 @@ const PROTECTION_OFF = {
   keyboard: "ReThink Keyboard off", keyboardInUse: "ReThink Keyboard not used for a day", fullAccess: "Full Access off",
   guard: "ReThink Protection off", usageAccess: "Screen Time Access off", deviceAdmin: "Uninstall Protection off",
   location: "Location off", notifications: "Notifications off", webFilter: "Website Filter off",
-  incoming: "Incoming Message Check off",
+  incoming: "Incoming Message Check off", autoTime: "Automatic date & time off", noDebugging: "Developer options on",
 };
 /** App categories a daily limit can be set for (Android's names), in the order they're shown. */
 const CATEGORIES = [["game", "Games"], ["social", "Social"], ["video", "Video & TV"], ["audio", "Music & Audio"], ["image", "Photos"], ["news", "News"]];
@@ -270,6 +278,16 @@ function popover(btn, card, done) {
   card.classList.toggle("up", up);
   card.style.top = `${up ? r.top - 6 - card.offsetHeight : r.bottom + 6}px`;
   card.style.left = `${Math.max(8, Math.min(innerWidth - card.offsetWidth - 8, r.right - card.offsetWidth))}px`;
+  // The card grows out of the pill: from a strip the pill's size, at the edge beside it, to the whole card. Its
+  // shadow fades in as it finishes (a clipped card can't show one).
+  if (!still() && card.classList.contains("menu")) {
+    card.classList.add("morph");
+    const c = card.getBoundingClientRect(), tall = Math.min(c.height, r.height);
+    const l = Math.max(0, r.left - c.left), rt = Math.max(0, c.right - r.right), rest = Math.max(0, c.height - tall);
+    const grow = card.animate([{ clipPath: `inset(${up ? rest : 0}px ${rt}px ${up ? 0 : rest}px ${l}px round 10px)` }, { clipPath: "inset(0px 0px 0px 0px round 14px)" }],
+      { duration: 300, easing: IOS_EASE });
+    grow.onfinish = () => card.classList.add("grown");
+  }
   btn.setAttribute("aria-expanded", "true");
   let open = true;
   const close = (how) => {
@@ -502,7 +520,126 @@ function times(keep) {
   return list;
 }
 const errorBox = () => h("div", { class: "error", hidden: true });
-function showError(box, e) { box.textContent = e.message || String(e); box.hidden = false; }
+/** Says what went wrong under a form, and shakes the form's fields, as a head shakes no. */
+function showError(box, e) {
+  box.textContent = e.message || String(e);
+  box.hidden = false;
+  shake(box.closest("form")?.querySelector(".list") || box);
+}
+
+// ---- small movements: what's changed, shown gently. Each one stands still with Reduce Motion. ----------------
+
+const still = () => reduceMotion.matches || !document.body.animate;
+
+function shake(el) {
+  if (!el || still()) return;
+  el.animate([{ transform: "none" }, { transform: "translateX(-8px)" }, { transform: "translateX(7px)" }, { transform: "translateX(-5px)" },
+    { transform: "translateX(3px)" }, { transform: "none" }], { duration: 420, easing: "ease-out" });
+}
+
+/** Changes an element's words by lifting the old ones out and the new ones up in their place ("Play Sound" to "Sent"). */
+function swapText(el, text) {
+  if ((el.swapTo ?? el.textContent) === text) return;
+  el.swapTo = text;
+  if (still()) { el.textContent = text; el.swapTo = undefined; return; }
+  const out = el.animate([{ opacity: 1, transform: "none", filter: "blur(0)" }, { opacity: 0, transform: "translateY(-35%)", filter: "blur(2px)" }],
+    { duration: 120, easing: "ease-in", fill: "forwards" });
+  out.onfinish = () => {
+    if (el.swapTo !== text) return; // changed again meanwhile: the later change finishes it
+    el.textContent = text;
+    el.swapTo = undefined;
+    out.cancel();
+    el.animate([{ opacity: 0, transform: "translateY(35%)", filter: "blur(2px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }],
+      { duration: 260, easing: "cubic-bezier(.2, .8, .2, 1)" });
+  };
+}
+
+/** Changes an icon: the new one springs in where the old one was. */
+function swapIcon(holder, name, size = 18, stroke = 2.2) {
+  const next = glyph(name, size, stroke);
+  const old = holder.querySelector("svg");
+  if (old) old.replaceWith(next); else holder.append(next);
+  if (!still()) next.animate([{ opacity: 0, transform: "scale(.4) rotate(-40deg)", filter: "blur(3px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }],
+    { duration: 360, easing: "cubic-bezier(.34, 1.56, .64, 1)" });
+}
+
+/** Counts a number up from 0 to its value, quickly at first and settling as it arrives. */
+function countUp(el, to, format) {
+  el.removeAttribute("data-count");
+  if (still() || !(to > 0)) return;
+  const start = performance.now(), ms = 900;
+  const step = (now) => {
+    if (!el.isConnected) return;
+    const t = Math.min(1, (now - start) / ms);
+    el.textContent = format(Math.round(to * (1 - Math.pow(1 - t, 4))));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  el.textContent = format(0);
+  requestAnimationFrame(step);
+}
+
+/** Brings a title in a word at a time, each rising out of a soft blur (the sign-in page's, once). */
+function revealWords(el) {
+  if (still()) return;
+  const words = el.textContent.split(/(\s+)/).filter(Boolean);
+  el.replaceChildren(...words.map((w) => (/^\s+$/.test(w) ? w : h("span", { class: "word" }, w))));
+  el.querySelectorAll(".word").forEach((s, i) => s.animate([{ opacity: 0, transform: "translateY(.25em)", filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }],
+    { duration: 640, delay: 120 + i * 80, easing: IOS_EASE, fill: "backwards" }));
+}
+
+/** Empties a text box by letting what's typed blur and drift apart, as after a wrong password. */
+function dissolveClear(input) {
+  if (!input.value) return;
+  if (still()) { input.value = ""; return; }
+  const a = input.animate([{ opacity: 1, filter: "blur(0)", letterSpacing: "0px" }, { opacity: 0, filter: "blur(5px)", letterSpacing: "6px" }],
+    { duration: 300, easing: "ease-in", fill: "forwards" });
+  a.onfinish = () => { input.value = ""; a.cancel(); input.focus(); };
+}
+
+/** A tick drawn in a circle, for something that's just been done (a phone linked). */
+function successCheck(size = 64) {
+  const svg = document.createElementNS(SVG, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 52 52", width: size, height: size, "aria-hidden": "true" })) svg.setAttribute(k, v);
+  svg.innerHTML = '<circle cx="26" cy="26" r="24" pathLength="1"/><path d="M15 27.5l7 7 15-15" pathLength="1"/>';
+  return h("div", { class: "success" }, svg);
+}
+
+/**
+ * A short message at the bottom of the screen, after something's done (a request answered, a phone locked):
+ * it rises in, and goes by itself after a few seconds. Screen readers read it out.
+ */
+let toasts = null, toastNow = null;
+function toast(message, iconName = "check") {
+  if (!toasts) { toasts = h("div", { class: "toasts", "aria-live": "polite" }); document.body.append(toasts); }
+  toastNow?.();
+  const el = h("div", { class: "toast" }, glyph(iconName, 18, 2.4), h("span", {}, message));
+  toasts.append(el);
+  let timer = 0;
+  const go = () => {
+    clearTimeout(timer);
+    if (toastNow === go) toastNow = null;
+    if (still()) return el.remove();
+    el.classList.add("closing");
+    setTimeout(() => el.remove(), 200);
+  };
+  toastNow = go;
+  timer = setTimeout(go, 3500);
+}
+
+/** Grey shapes where a list's rows will be, a soft light passing down them while they load. */
+function bones(rows = 3, from = 0) {
+  const bone = (cls, i, w) => h("i", { class: "bone" + (cls ? " " + cls : ""), style: `--i:${i}` + (w ? `;width:${w}%` : "") });
+  return h("div", { class: "list" }, Array.from({ length: rows }, (_, r) => h("div", { class: "row icon" }, bone("tile", from + r * 2),
+    h("div", { class: "grow" }, bone("", from + r * 2, 62 - r * 9), bone("", from + r * 2 + 1, 38)))));
+}
+/** A child's page while it loads: their picture, their name and two cards of rows, in grey. */
+const skeletonPage = () => h("div", { class: "skeleton", role: "status", "aria-label": "Loading" },
+  h("div", { class: "hero" }, h("i", { class: "bone face" }), h("i", { class: "bone name", style: "--i:1" })),
+  h("div", { class: "section" }, h("i", { class: "bone head", style: "--i:2" }), bones(2, 3)),
+  h("div", { class: "section" }, h("i", { class: "bone head", style: "--i:6" }), bones(3, 7)));
+
+/** Six numbers, popping up one after another (a code to type on a phone). */
+const digits = (code) => h("div", { class: "code digits" }, [...code].map((d, i) => h("span", { style: `--i:${i}`, class: i === 3 ? "gap" : null }, d)));
 
 function nav(title, back, action) {
   return h("div", { class: "nav" },
@@ -547,7 +684,11 @@ function authPage(mode = "signin") {
           const r = await api("POST", "/v1/auth/signin", { email: email.value, password: password.value, deviceName: "Web browser" });
           signedIn(r.token);
         }
-      } catch (e2) { showError(err, e2); submit.disabled = false; }
+      } catch (e2) {
+        showError(err, e2);
+        submit.disabled = false;
+        if (mode !== "signup") dissolveClear(password); // a wrong password goes, ready to type again
+      }
     },
   },
   section(null, [mode === "signup" ? row(name) : null, row(email), mode === "recover" ? row(key) : null, row(password)].filter(Boolean)),
@@ -563,7 +704,9 @@ function authPage(mode = "signin") {
       mode !== "signup" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signup"); } }, "Create an account") : null,
       mode === "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("recover"); } }, "Forgot password?") : null)));
   (mode === "signup" ? name : email).focus();
+  if (mode === "signin" && !titleShown) { titleShown = true; revealWords($app.querySelector("h1")); }
 }
+let titleShown = false;
 
 /** ReThink's logo on its own, in the text colour (black, or white in dark mode), so it sits on the page. */
 function logo() {
@@ -590,11 +733,20 @@ function recoveryPage(key, token) {
 
 async function refresh() {
   if (!state.token) return render();
+  const first = !state.family;
   try {
     const [family, alerts, requests] = await Promise.all([api("GET", "/v1/family"), api("GET", "/v1/alerts?limit=200"), api("GET", "/v1/requests")]);
     Object.assign(state, { family, alerts: alerts.alerts, requests: requests.requests });
   } catch (e) { state.loadError = e.message; }
-  if (!state.view) render();
+  if (state.view) return;
+  // A page still arriving (just gone back to, say) isn't drawn again until it's in place, or it would jump there.
+  const wait = settled - performance.now();
+  if (wait > 0) {
+    await new Promise((done) => setTimeout(done, wait));
+    if (state.view) return;
+  }
+  if (first && state.family) move = move || "reveal";
+  render();
 }
 setInterval(() => { if (state.token && !state.view && document.visibilityState === "visible") refresh(); }, 20000);
 
@@ -681,12 +833,23 @@ function requestRows(list) {
     h("div", { style: "font-weight:600" }, `${r.childName || "Your child"} is asking`),
     h("div", { class: "sub" }, requestText(r) + (r.note ? ` · “${r.note}”` : ""))),
   h("div", { class: "buttons" },
-    h("button", { class: "btn small secondary", onclick: () => decide(r, false) }, "Don't Allow"),
-    h("button", { class: "btn small", onclick: () => decide(r, true) }, "Allow"))));
+    h("button", { class: "btn small secondary", onclick: (e) => decide(r, false, e.currentTarget) }, "Don't Allow"),
+    h("button", { class: "btn small", onclick: (e) => decide(r, true, e.currentTarget) }, "Allow"))));
 }
 
-async function decide(r, approve) {
-  await api("POST", `/v1/requests/${r.id}`, { decision: approve ? "approve" : "deny" });
+/** Answers a request: a message says so, and its row folds away before the page is drawn again. */
+async function decide(r, approve, btn) {
+  const line = btn?.closest(".row");
+  for (const b of line?.querySelectorAll("button") || []) b.disabled = true;
+  try { await api("POST", `/v1/requests/${r.id}`, { decision: approve ? "approve" : "deny" }); }
+  catch (e) { for (const b of line?.querySelectorAll("button") || []) b.disabled = false; return tell("Couldn't Answer the Request", e.message); }
+  const who = r.childName || "Your child";
+  toast(approve ? `Allowed. ${who} will see it.` : `Not allowed. ${who} will see it.`, approve ? "check" : "x");
+  if (line && !still()) {
+    line.style.overflow = "hidden";
+    await line.animate([{ opacity: 1, height: line.offsetHeight + "px" }, { opacity: 0, height: "0px", minHeight: "0px", paddingTop: "0px", paddingBottom: "0px" }],
+      { duration: 260, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" }).finished.catch(() => {});
+  }
   await refresh();
   if (state.view) state.view();
 }
@@ -698,6 +861,7 @@ function familyPage() {
   return h("div", { class: "top" },
     h("h1", { class: "large" }, f?.family?.name || "Family"),
     state.loadError && !f ? h("div", { class: "error" }, state.loadError) : null,
+    !f && !state.loadError ? h("div", { class: "section" }, bones(3)) : null,
     sosSection(),
     state.requests.length ? section("Requests", requestRows(state.requests)) : null,
     kids.length ? section(null, kids.map((c) => linkRow(() => open(() => childPage(c.id)),
@@ -706,7 +870,7 @@ function familyPage() {
       : f ? section(null, [h("div", { class: "row center", style: "flex-direction:column;padding:24px" },
         h("div", { style: "font-weight:600" }, "Add Your First Child"),
         h("div", { class: "notice" }, "Then link their phone, choose their limits and get alerts."))]) : null,
-    section(null, [buttonRow("Add Child", addChildDialog, false, "plus")]));
+    f ? section(null, [buttonRow("Add Child", addChildDialog, false, "plus")]) : null);
 }
 
 // ---- a computer's screen: the sidebar and the overview -----------------------------------------------
@@ -740,7 +904,7 @@ function sidebar() {
         c.todayMinutes ? h("small", { "aria-label": `${minutes(c.todayMinutes)} today` }, short(c.todayMinutes)) : null)),
       item("add", glyph("plus", 18, 2), "Add Child", addChildDialog)),
     f?.me ? h("div", { class: "side-foot" }, avatar(f.me.name, 32),
-      h("div", { class: "grow" }, h("div", { class: "who" }, f.me.name), h("div", { class: "sub" }, f.me.email))) : null);
+      h("div", { class: "grow" }, h("div", { class: "who" }, f.me.name), h("div", { class: "sub" }, f.me.email))) : "");
 }
 
 /** One of the three main pages, from the sidebar: from a child's page too. */
@@ -749,7 +913,7 @@ function sideGo(id) {
   if (!state.view) scrolls[state.tab] = window.scrollY;
   state.view = null;
   state.tab = id;
-  move = "tab";
+  move = "instant"; // a sidebar changes the page at once, as on a Mac or iPad
   render();
   window.scrollTo(0, scrolls[id] || 0);
   refresh();
@@ -758,7 +922,7 @@ function sideGo(id) {
 /** A child's page, from the sidebar. */
 function sideChild(id) {
   if (state.view && state.childId === id) return;
-  move = "tab";
+  move = "instant";
   open(() => childPage(id));
 }
 
@@ -794,6 +958,7 @@ function childCard(c) {
       : h("div", { class: "foot" }, h("div", { class: "sub" }, `Link ${c.name}'s phone to see their screen time.`)));
 }
 
+let overviewCounted = false;
 /**
  * The Family page on a computer: the day at a glance (screen time, alerts and requests), then each child as a
  * card with their week, and on the right what's waiting for you: requests and the latest alerts.
@@ -803,18 +968,33 @@ function familyDashboard() {
   const kids = f?.children || [];
   const today = alertsToday();
   const total = kids.reduce((sum, c) => sum + (c.todayMinutes || 0), 0);
-  const stat = (mark, label, num, sub, onclick) => h(onclick ? "button" : "div", { class: "stat", type: onclick ? "button" : null, onclick },
-    h("div", { class: "label" }, glyph(mark, 16, 2.2), label), h("div", { class: "num" }, num), h("div", { class: "sub" }, sub));
+  // The numbers count up the first time the overview is shown, not each time you come back to it.
+  const counting = !!f && !overviewCounted;
+  if (counting) overviewCounted = true;
+  const number = (n, unit) => h("div", { class: "num", "data-count": counting ? n : null, "data-unit": unit || null }, unit === "min" ? minutes(n) : String(n));
+  const stat = (mark, label, n, unit, sub, onclick, extra) => h(onclick ? "button" : "div", { class: "stat", type: onclick ? "button" : null, onclick },
+    h("div", { class: "label" }, glyph(mark, 16, 2.2), label), number(n, unit), h("div", { class: "sub" }, sub), extra || null);
+  // Something waiting has cards stacked behind it, out of sight until the pointer's over it, then fanning out.
+  const stacked = (n, card) => (n ? h("div", { class: "stack" }, n > 1 ? h("i", { class: "far", "aria-hidden": "true" }) : null, h("i", { class: "near", "aria-hidden": "true" }), card) : card);
+  // The children's pictures overlap, and slide apart under the pointer.
+  const shown = kids.slice(0, 5);
+  const faces = shown.length > 1 ? h("div", { class: "faces", "aria-hidden": "true" }, shown.map((c, i) => {
+    const a = avatar(c.name, 28);
+    a.style.setProperty("--k", String(shown.length - 1 - i));
+    return a;
+  })) : null;
   const when = (a) => a.occurredAt || a.receivedAt;
   const recent = state.alerts.filter((a) => a.level !== "info").sort((a, b) => when(b) - when(a)).slice(0, 5);
+  const date = h("p", { class: "subtitle" }, new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
+  if (!f && !state.loadError) return h("div", { class: "top wide-page" }, h("h1", { class: "large" }, "Family"), date, h("div", { class: "section" }, bones(3)));
   return h("div", { class: "top wide-page" },
     h("h1", { class: "large" }, f?.family?.name || "Family"),
-    h("p", { class: "subtitle" }, new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })),
+    date,
     state.loadError && !f ? h("div", { class: "error" }, state.loadError) : null,
     h("div", { class: "stats" },
-      stat("hourglass", "Screen Time Today", minutes(total), kids.length ? `Across ${count(kids.length, "child", "children")}` : "No children yet"),
-      stat("bell", "Alerts Today", String(today.length), today.length ? "See them in Alerts" : "Nothing worrying today", () => sideGo("alerts")),
-      stat("message-square", "Requests", String(state.requests.length), state.requests.length ? "Waiting for you" : "None waiting")),
+      stat("hourglass", "Screen Time Today", total, "min", kids.length ? `Across ${count(kids.length, "child", "children")}` : "No children yet", null, faces),
+      stacked(today.length, stat("bell", "Alerts Today", today.length, null, today.length ? "See them in Alerts" : "Nothing worrying today", () => sideGo("alerts"))),
+      stacked(state.requests.length, stat("message-square", "Requests", state.requests.length, null, state.requests.length ? "Waiting for you" : "None waiting"))),
     sosSection(),
     h("div", { class: "dash" },
       h("div", { class: "section" }, h("div", { class: "header" }, "Children"),
@@ -985,7 +1165,7 @@ async function linkPage(child) {
     shown = page;
     countdown = offer && left() > 0 && page.startsWith("code") ? h("p", { class: "notice" }, clock()) : null;
     show(nav("", back), approved
-      ? h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, h("h1", { class: "large" }, "Phone Linked"),
+      ? h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, successCheck(), h("h1", { class: "large" }, "Phone Linked"),
         h("p", { class: "subtitle" }, `${link?.device?.name || "The phone"} now belongs to ${child.name}. Next, ${child.name} turns on ${link?.device?.platform === "android" ? "ReThink Protection" : "ReThink Keyboard"}: the app shows them how.`),
         h("button", { class: "btn", onclick: back }, "Done"))
       : page.startsWith("claimed")
@@ -996,7 +1176,8 @@ async function linkPage(child) {
         : h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, h("h1", { class: "large" }, `Link ${child.name}'s Phone`),
           h("p", { class: "subtitle" }, `On ${child.name}'s phone, open ReThink and choose to set up a child's phone, then scan this code with the phone's camera or type the numbers.`),
           offer ? qrCard(offer.url, `QR code for linking ${child.name}'s phone`) : null,
-          offer ? h("div", { class: "code" }, offer.code.slice(0, 3) + " " + offer.code.slice(3)) : h("p", {}, "…"),
+          offer ? digits(offer.code) : h("p", {}, "…"),
+          countdown ? h("p", { class: "shimmer-text" }, `Waiting for ${child.name}'s phone…`) : null,
           countdown || (offer ? h("button", { class: "btn small", onclick: start }, "Make a New Code") : null)));
   };
   const poll = async () => {
@@ -1025,12 +1206,23 @@ async function linkPage(child) {
 async function childPage(id) {
   const current = state.view;
   state.childId = id;
-  showLoading(nav("", close), h("p", { class: "notice" }, "Loading…"));
+  // Opening the page, the last one stays until this one's ready; only if that's slow do grey shapes stand in for
+  // it, and the page then fades up over them. Drawn again (after giving time, say), it just changes.
+  const arriving = move;
+  let shaped = false;
+  const slow = arriving ? setTimeout(() => {
+    if (state.view !== current) return;
+    shaped = true;
+    move = arriving;
+    show(nav("", close), skeletonPage());
+  }, 400) : 0;
   let d, week, apps;
   try {
     [d, week] = await Promise.all([api("GET", `/v1/children/${id}`), api("GET", `/v1/children/${id}/usage?days=7`)]);
-  } catch (e) { show(nav("", close), h("div", { class: "error" }, e.message)); return; }
+  } catch (e) { clearTimeout(slow); show(nav("", close), h("div", { class: "error" }, e.message)); return; }
+  clearTimeout(slow);
   if (state.view !== current) return;
+  move = shaped ? "reveal" : arriving;
   const c = d.child;
   const p = c.policy;
   const hasIPhone = (c.devices || []).some((x) => x.platform === "ios");
@@ -1051,12 +1243,13 @@ async function childPage(id) {
     const giveRow = row(h("div", { class: "grow" }, "Give Extra Time Today"), ruler(steps(5, 240, 5), null,
           attempt("Couldn't Give Extra Time", async (m) => {
             await api("POST", `/v1/children/${id}/bonus`, { minutes: m });
+            toast(`${c.name} has ${minutes(m)} more today`, "hourglass");
             childPage(id);
           }), { say: minutes, mark: (m) => (m % 30 ? null : short(m)), action: "Give Time", start: 30 }));
     const showDay = (i, fade) => {
       const x = week.days[i], last = week.days.length - 1, isToday = i === last;
-      dayName.textContent = isToday ? "Today" : i === last - 1 ? "Yesterday" : DAYS[new Date(x.day + "T12:00:00").getDay()];
-      total.textContent = minutes(isToday ? d.today.minutes : x.minutes);
+      const said = [isToday ? "Today" : i === last - 1 ? "Yesterday" : DAYS[new Date(x.day + "T12:00:00").getDay()], minutes(isToday ? d.today.minutes : x.minutes)];
+      [dayName.textContent, total.textContent] = said;
       extra.textContent = isToday && d.today.bonusMinutes ? `Includes ${minutes(d.today.bonusMinutes)} of extra time` : "";
       extra.hidden = !extra.textContent;
       for (const r of appRows) r.remove();
@@ -1085,13 +1278,23 @@ async function childPage(id) {
             dev.status?.battery != null ? `${Math.round(dev.status.battery * 100)}% battery` : null,
             dev.status?.keyboardUsedAt ? `Keyboard used ${ago(dev.status.keyboardUsedAt)}` : null,
             ...Object.entries(dev.status?.protections || {}).filter(([, v]) => !v).map(([k]) => PROTECTION_OFF[k] || `${k} off`)].filter(Boolean).join(" · "))),
-          dev.platform === "android" ? h("button", { class: "btn small secondary", onclick: attempt(`Couldn't ${dev.locked ? "Unlock" : "Lock"} the Phone`, async () => { await api("POST", `/v1/devices/${dev.id}/lock`, { locked: !dev.locked }); dev.locked = !dev.locked; draw(); }) }, dev.locked ? "Unlock" : "Lock") : null,
-          h("button", { class: "btn small secondary", onclick: attempt("Couldn't Play a Sound", async (e) => { const b = e.currentTarget; await api("POST", `/v1/devices/${dev.id}/commands`, { kind: "ring" }); b.textContent = "Sent"; }) }, "Play Sound"),
+          dev.platform === "android" ? lockButton(dev) : null,
+          h("button", { class: "btn small secondary", onclick: attempt("Couldn't Play a Sound", async (e) => {
+            const b = e.currentTarget;
+            await api("POST", `/v1/devices/${dev.id}/commands`, { kind: "ring" });
+            swapText(b, "Sent");
+            setTimeout(() => swapText(b, "Play Sound"), 2500);
+          }) }, "Play Sound"),
           h("button", { class: "btn small secondary destructive", onclick: attempt("Couldn't Unlink the Phone", async () => {
-            if (await confirmDestructive(`Unlink ${dev.name}?`, `ReThink stops looking after this phone for ${c.name}. You can link it again later with a new code.`, "Unlink")) { await api("DELETE", `/v1/devices/${dev.id}`); childPage(id); }
+            if (await confirmDestructive(`Unlink ${dev.name}?`, `ReThink stops looking after this phone for ${c.name}. You can link it again later with a new code.`, "Unlink")) {
+              await api("DELETE", `/v1/devices/${dev.id}`);
+              toast(`${dev.name} was unlinked`);
+              childPage(id);
+            }
           }) }, "Unlink"))),
         buttonRow("Add Phone", () => open(() => linkPage(c)), false, "plus"),
-      ]),
+        c.devices?.length ? buttonRow("Unlink Code", attempt("Couldn't Make an Unlink Code", () => unlinkCodeDialog(c)), false, "key-round") : null,
+      ].filter(Boolean), c.devices?.length ? `${c.name}'s phone can't be unlinked or signed out of ReThink without an unlink code from you. Make one only if you're happy for ReThink to stop looking after it.` : null),
       d.requests.length ? section("Requests", requestRows(d.requests.map((r) => ({ ...r, childName: c.name })))) : null,
       section("Daily Limits", [
         row(icon("hourglass"), h("div", { class: "grow" }, "Daily Limits"), toggle(st.enabled, set((v) => { st.enabled = v; draw(); }))),
@@ -1139,7 +1342,7 @@ async function childPage(id) {
             h("div", { class: "grow" }, h("div", {}, pl.name), h("div", { class: "sub" }, `Within ${pl.radius < 1000 ? pl.radius + " m" : pl.radius / 1000 + " km"}`)),
             mapLink(pl.lat, pl.lon, pl.name),
             h("button", { class: "btn small secondary", onclick: () => { p.location.places = p.location.places.filter((x) => x !== pl); save(); draw(); } }, "Remove"))),
-          p.location.places.length < 20 ? buttonRow("Add Place", () => placeDialog(c, d.location, (pl) => { p.location.places.push(pl); save(); draw(); }), false, "plus") : null,
+          p.location.places.length < 20 ? buttonRow("Add Place", () => placeDialog(c, d.location, (pl) => { p.location.places.push(pl); save(); draw(); toast(`${pl.name} added`, "map-pin"); }), false, "plus") : null,
         ] : []),
       ].filter(Boolean), `${c.name} is asked before their phone shares its location, and can see that it's on. Add places like Home or School to be told when they arrive or leave.`),
       section(`On ${c.name}'s Phone`, [
@@ -1154,11 +1357,52 @@ async function childPage(id) {
         "On your iPhone: Settings › Screen Time › ", c.name, ". Set Downtime, App Limits and Always Allowed, and in Content & Privacy Restrictions limit adult websites. An iPhone can't lock a keyboard in place, so you're told if ", c.name, " types with another keyboard or ReThink Keyboard isn't used for a day. ",
         h("a", { href: "https://support.apple.com/108806", target: "_blank", rel: "noopener noreferrer" }, "Apple's guide")))]) : null,
       section(null, [buttonRow(`Remove ${c.name}`, attempt(`Couldn't Remove ${c.name}`, async () => {
-        if (await confirmDestructive(`Remove ${c.name}?`, "This unlinks their phones and deletes their alerts, screen time and locations.", "Remove")) { await api("DELETE", `/v1/children/${id}`); close(); }
+        if (await confirmDestructive(`Remove ${c.name}?`, "This unlinks their phones and deletes their alerts, screen time and locations.", "Remove")) { await api("DELETE", `/v1/children/${id}`); close(); toast(`${c.name} was removed`, "trash-2"); }
       }), true)]))));
   };
   draw();
   risen = true;
+}
+
+/** Locks or unlocks an Android phone. It changes where it is: its lock opens or closes and its words lift over. */
+function lockButton(dev) {
+  const mark = h("span", { class: "mark" }, glyph(dev.locked ? "lock-open" : "lock", 15, 2.3)), words = h("span", {}, dev.locked ? "Unlock" : "Lock");
+  const b = h("button", { class: "btn small secondary with-icon", onclick: attempt("Couldn't Lock or Unlock the Phone", async () => {
+    b.disabled = true;
+    try { await api("POST", `/v1/devices/${dev.id}/lock`, { locked: !dev.locked }); } finally { b.disabled = false; }
+    dev.locked = !dev.locked;
+    swapIcon(mark, dev.locked ? "lock-open" : "lock", 15, 2.3);
+    swapText(words, dev.locked ? "Unlock" : "Lock");
+    toast(dev.locked ? `${dev.name} is locked` : `${dev.name} is unlocked`, dev.locked ? "lock" : "lock-open");
+  }) }, mark, words);
+  return b;
+}
+
+/**
+ * A code that lets a child's phone be unlinked: the child types it on their phone, under Unlink This Phone. Without
+ * one, the phone can't unlink itself or sign out. It works once, for 10 minutes.
+ */
+async function unlinkCodeDialog(child) {
+  const r = await api("POST", `/v1/children/${child.id}/unlink-code`);
+  const left = () => Math.max(0, Math.round((r.expiresAt - Date.now()) / 1000));
+  const runs = h("p", { class: "runs" });
+  const tick = () => {
+    const s = left();
+    runs.textContent = s ? `Runs out in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "This code has run out. Make a new one if you need it.";
+    if (!s) clearInterval(timer);
+  };
+  const timer = setInterval(tick, 1000);
+  tick();
+  const finish = () => { clearInterval(timer); dismiss(dlg); };
+  const title = newId();
+  const dlg = h("dialog", { class: "alert", role: "alertdialog", "aria-labelledby": title, oncancel: (e) => { e.preventDefault(); finish(); } },
+    h("div", { class: "inner" }, h("h2", { id: title }, "Unlink Code"),
+      h("p", {}, `Enter this on ${child.name}'s phone to unlink it from ReThink. It works once.`),
+      digits(r.code), runs,
+      h("div", { class: "buttons stacked" }, h("button", { class: "btn", type: "button", onclick: finish }, "Done"))));
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.querySelector(".btn").focus();
 }
 
 function scheduleSection(title, symbol, s, save, draw, footer) {
@@ -1295,10 +1539,13 @@ function alertsPage(childId) {
   return page;
 }
 
+const THEME_ICON = { light: "sun", dark: "moon", system: "monitor" };
+
 function settingsPage() {
   const f = state.family;
   const err = errorBox();
   const inviteBox = h("div", { class: "row", hidden: true, style: "display:block" });
+  const themeIcon = icon(THEME_ICON[window.theme.get()] || "moon"); // its icon changes with the theme chosen
   return h("div", { class: "top" }, h("h1", { class: "large" }, "Settings"),
     f ? section(null, [row(avatar(f.me.name, 56), h("div", { class: "grow" }, h("div", { style: "font-weight:600;font-size:20px" }, f.me.name), h("div", { class: "sub" }, f.me.email))),
       buttonRow("Change Password", changePasswordDialog)]) : null,
@@ -1313,8 +1560,8 @@ function settingsPage() {
       inviteBox,
       buttonRow("Join a Family", joinDialog, false, "users"),
     ]),
-    section("Appearance", [row(icon("moon"), h("div", { class: "grow" }, "Theme"),
-      picker([["light", "Light"], ["dark", "Dark"], ["system", "Automatic"]], window.theme.get(), (t) => window.theme.set(t)))],
+    section("Appearance", [row(themeIcon, h("div", { class: "grow" }, "Theme"),
+      picker([["light", "Light"], ["dark", "Dark"], ["system", "Automatic"]], window.theme.get(), (t) => { window.theme.set(t); swapIcon(themeIcon, THEME_ICON[t]); }))],
     "Automatic follows this device's light or dark setting."),
     section("Privacy", [
       linkRow(() => { location.href = "/privacy.html"; }, icon("file-text"), h("div", { class: "grow" }, "Privacy Policy")),
@@ -1347,13 +1594,13 @@ function promptDialog(title, text, fields, submitLabel, run, danger) {
 function changePasswordDialog() {
   promptDialog("Change Password", "You'll stay signed in here and be signed out everywhere else.",
     [h("input", { type: "password", placeholder: "Current password", autocomplete: "current-password" }), h("input", { type: "password", placeholder: "New password (8 or more characters)", autocomplete: "new-password" })],
-    "Save", (current, password) => api("POST", "/v1/me/password", { current, password }));
+    "Save", async (current, password) => { await api("POST", "/v1/me/password", { current, password }); toast("Password changed", "key-round"); });
 }
 
 function joinDialog() {
   promptDialog("Join a Family", "Enter the invite code another parent made. You'll leave your current family.",
     [h("input", { type: "text", placeholder: "XXXX-XXXX", autocomplete: "off" })], "Join",
-    async (code) => { await api("POST", "/v1/family/join", { code }); await refresh(); render(); });
+    async (code) => { await api("POST", "/v1/family/join", { code }); await refresh(); render(); toast(`You joined ${state.family?.family?.name || "the family"}`, "users"); });
 }
 
 function deleteDialog() {

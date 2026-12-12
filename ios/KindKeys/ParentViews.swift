@@ -447,6 +447,8 @@ struct ChildDetailView: View {
     @State private var confirmRemove = false
     @State private var addingPlace = false
     @State private var saving: Task<Void, Never>?
+    @State private var unlinkCode: UnlinkCode?
+    @State private var codeError: String?
 
     var body: some View {
         List {
@@ -475,7 +477,7 @@ struct ChildDetailView: View {
             } else if let error {
                 ErrorText(message: error)
             } else {
-                HStack { Spacer(); ProgressView(); Spacer() }
+                loading
             }
         }
         .navigationTitle(detail?.child.name ?? "")
@@ -502,6 +504,36 @@ struct ChildDetailView: View {
         .confirmationDialog("Remove \(detail?.child.name ?? "this child")?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { Task { await remove() } }
         }
+        .sheet(item: $unlinkCode) { c in UnlinkCodeView(childName: detail?.child.name ?? "your child", code: c) }
+        .alert("Couldn't Make an Unlink Code", isPresented: Binding(get: { codeError != nil }, set: { if !$0 { codeError = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(codeError ?? "")
+        }
+    }
+
+    /// While the page loads: grey shapes where the picture, screen time and phones will be, a light passing over them.
+    @ViewBuilder private var loading: some View {
+        Section {
+            VStack(spacing: 8) {
+                Circle().fill(Color(uiColor: .systemGray5)).frame(width: 80, height: 80)
+                Text("Child's name").font(.title2.bold())
+            }
+            .frame(maxWidth: .infinity)
+            .placeholderLook()
+            .accessibilityLabel("Loading")
+            .listRowBackground(Color.clear)
+        }
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Today").font(.subheadline)
+                Text("2 hr 30 min").font(.system(.largeTitle, design: .rounded).weight(.semibold))
+            }
+            .padding(.vertical, 6)
+            .placeholderLook()
+            SettingsRow(symbol: "hourglass.badge.plus", title: "Give Extra Time Today").placeholderLook()
+        }
+        Section { SettingsRow(symbol: "iphone", title: "Child's phone", value: "Seen just now").placeholderLook() }
     }
 
     // MARK: Sections
@@ -594,13 +626,29 @@ struct ChildDetailView: View {
     }
 
     private func phones(_ d: ChildDetail) -> some View {
-        Section("Phones") {
+        let linked = !(d.child.devices ?? []).isEmpty
+        return Section {
             ForEach(d.child.devices ?? []) { device in
                 NavigationLink { DeviceDetailView(device: device) } label: { DeviceRow(device: device) }
             }
             Button { addingPhone = true } label: { Label("Add Phone", systemImage: "plus.circle.fill") }
                 .accessibilityIdentifier("child.addPhone")
+            if linked {
+                Button { Task { await makeUnlinkCode() } } label: { Label("Unlink Code", systemImage: "key.fill") }
+            }
+        } header: {
+            Text("Phones")
+        } footer: {
+            if linked {
+                Text("\(d.child.name)'s phone can't be unlinked or signed out of ReThink without an unlink code from you. Make one only if you're happy for ReThink to stop looking after it.")
+            }
         }
+    }
+
+    private func makeUnlinkCode() async {
+        guard let token = model.token else { return }
+        do { unlinkCode = try await model.api.post("/v1/children/\(childId)/unlink-code", token: token) }
+        catch { codeError = error.localizedDescription }
     }
 
     private func limits(_ d: ChildDetail, policy: Binding<Policy>) -> some View {
@@ -795,6 +843,46 @@ struct DeviceRow: View {
     }
 }
 
+/// An unlink code from the server: six digits that work once, until expiresAt (ms).
+struct UnlinkCode: Codable, Identifiable {
+    let code: String
+    let expiresAt: Double
+    var id: String { code }
+}
+
+/// Shows an unlink code for the child to type on their phone, its numbers popping up, and how long it lasts.
+struct UnlinkCodeView: View {
+    let childName: String
+    let code: UnlinkCode
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let ends = dateFrom(ms: code.expiresAt)
+        NavigationStack {
+            VStack(spacing: 18) {
+                Text("Enter this on \(childName)'s phone to unlink it from ReThink. It works once.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                PoppingDigits(code: code.code)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let s = max(0, Int(ends.timeIntervalSince(context.date).rounded()))
+                    Text(s > 0 ? "Runs out in \(s / 60):\(String(format: "%02d", s % 60))" : "This code has run out. Make a new one.")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText(countsDown: true))
+                        .animation(.default, value: s)
+                }
+                Spacer()
+            }
+            .padding(24)
+            .navigationTitle("Unlink Code")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
 /// One linked phone: its health, and remote actions.
 struct DeviceDetailView: View {
     @State var device: Device
@@ -807,6 +895,7 @@ struct DeviceDetailView: View {
         "keyboard": "ReThink Keyboard", "keyboardInUse": "Keyboard In Use", "fullAccess": "Keyboard Full Access", "guard": "Message Check",
         "usageAccess": "Screen Time Access", "deviceAdmin": "Uninstall Protection", "location": "Location Access",
         "notifications": "Notifications", "webFilter": "Website Filter", "incoming": "Incoming Message Check",
+        "autoTime": "Automatic Date & Time", "noDebugging": "Developer Options Off",
     ]
 
     var body: some View {
@@ -839,15 +928,22 @@ struct DeviceDetailView: View {
             Section {
                 if !device.isIPhone {
                     Toggle(isOn: Binding(get: { device.locked }, set: { v in device.locked = v; Task { await lock(v) } })) {
-                        SettingsRow(symbol: "lock.fill", title: "Lock Phone Now")
+                        HStack(spacing: 14) {
+                            // The lock closes or opens with the switch.
+                            SettingsIcon(symbol: device.locked ? "lock.fill" : "lock.open.fill")
+                                .contentTransition(.symbolEffect(.replace))
+                            Text("Lock Phone Now")
+                        }
+                        .animation(.default, value: device.locked)
                     }
                 }
                 Button { Task { await command("ring") } } label: { Label("Play Sound", systemImage: "speaker.wave.2.fill") }
                 Button { Task { await command("locate") } } label: { Label("Update Location", systemImage: "location.fill") }
             } footer: {
-                if let sent { Text(sent) }
+                if let sent { Text(sent).transition(.opacity) }
                 else if device.isIPhone { Text("To lock an iPhone, use Downtime in Apple's Screen Time.") }
             }
+            .animation(.smooth, value: sent)
             Section {
                 Button("Unlink This Phone", role: .destructive) { confirmUnlink = true }
             }

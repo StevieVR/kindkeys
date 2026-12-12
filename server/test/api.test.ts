@@ -291,10 +291,40 @@ test("locking a phone, ringing it, and unlinking", async () => {
   assert.equal(check.body.commands[0].kind, "ring");
   await s.call("POST", `/v1/device/commands/${check.body.commands[0].id}/done`, {}, deviceToken);
   assert.deepEqual((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.commands, []);
-  // The child unlinking tells the parent.
-  assert.equal((await s.call("DELETE", "/v1/device", undefined, deviceToken)).status, 200);
+  // A child can't unlink without a code from their parent; wrong codes are refused, and the parent is told.
+  assert.equal((await s.call("DELETE", "/v1/device", undefined, deviceToken)).status, 403);
+  const { code } = (await s.call("POST", `/v1/children/${childId}/unlink-code`, {}, token)).body;
+  assert.match(code, /^\d{6}$/);
+  const wrong = code === "000000" ? "111111" : "000000";
+  assert.equal((await s.call("POST", "/v1/device/unlink", { code: wrong }, deviceToken)).status, 403);
+  assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).status, 200);
+  assert.equal((await s.call("POST", "/v1/device/unlink", { code }, deviceToken)).status, 200);
   assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).status, 401);
-  assert.equal((await s.call("GET", "/v1/alerts", undefined, token)).body.alerts[0].message, "ReThink was unlinked on Alex's iPhone.");
+  assert.equal((await s.call("GET", "/v1/alerts", undefined, token)).body.alerts[0].message, "Alex's iPhone was unlinked with your unlink code.");
+});
+
+test("guessing unlink codes is stopped after five tries", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  const { code } = (await s.call("POST", `/v1/children/${childId}/unlink-code`, {}, token)).body;
+  const wrong = code === "000000" ? "111111" : "000000";
+  for (let i = 0; i < 5; i++) assert.equal((await s.call("POST", "/v1/device/unlink", { code: wrong }, deviceToken)).status, 403);
+  // Even the right code waits now.
+  assert.equal((await s.call("POST", "/v1/device/unlink", { code }, deviceToken)).status, 429);
+});
+
+test("a phone that stops checking in is noticed", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  await linkedPhone(s, token, childId);
+  s.clock.now += 13 * 60 * 60_000; // an iPhone may be quiet for longer: nothing yet
+  assert.equal((await s.call("GET", "/v1/feed", undefined, token)).body.alerts.length, 0);
+  s.clock.now += 3 * 24 * 60 * 60_000;
+  const a = (await s.call("GET", "/v1/feed", undefined, token)).body.alerts;
+  assert.equal(a.length, 1);
+  assert.match(a[0].message, /hasn't checked in for 3 days/);
+  assert.equal((await s.call("GET", "/v1/feed", undefined, token)).body.alerts.length, 1); // told once
 });
 
 test("families can't see each other", async () => {

@@ -32,7 +32,11 @@ final class KeyboardViewController: UIInputViewController {
     private var lastDocument: UUID?
     private var laidOutWithSuggestions: Bool?
     private var verdict = Verdict.ok
-    private var dismissedLevel: Level?
+    private var dismissedLevel: Level? { didSet { if dismissedLevel == nil { Self.hidden = nil } } }
+    /// The warning hidden last, and how its message began. Kept while the keyboard is away (switching apps, say),
+    /// so coming back to the same message doesn't warn again: only another message, or a worse worry, does.
+    private static var hidden: (level: Level, start: String)?
+    private static func opening(_ text: String) -> String { String(text.drop(while: \.isWhitespace).prefix(12)).lowercased() }
     private var confirmingSend = false
     private var reportedText: String?
     /// Until then, the text box going empty is our own doing (delete key), not a sent message.
@@ -96,7 +100,11 @@ final class KeyboardViewController: UIInputViewController {
         lastDocument = documentID
         reportedText = nil
         confirmingSend = false
-        dismissedLevel = nil
+        if let h = Self.hidden, !currentText.isEmpty, Self.opening(currentText) == h.start {
+            dismissedLevel = h.level
+        } else {
+            dismissedLevel = nil
+        }
         autoSpace = false
         updateShift()
         classifyNow()
@@ -676,6 +684,7 @@ final class KeyboardViewController: UIInputViewController {
             confirmingSend = false
         } else {
             dismissedLevel = verdict.level
+            Self.hidden = (verdict.level, Self.opening(lastText))
         }
         refresh()
     }

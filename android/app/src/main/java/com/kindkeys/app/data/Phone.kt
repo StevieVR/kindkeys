@@ -167,6 +167,9 @@ object Protections {
         if (rules.locationOn) p.put("location", location(c))
         if (FilterVpn.wanted(rules)) p.put("webFilter", FilterVpn.allowed(c) && !privateDnsBypass(c))
         if (rules.incomingOn) p.put("incoming", incoming(c))
+        // Ways round ReThink it can't switch off itself, only notice: the parent is told if they change.
+        p.put("autoTime", Settings.Global.getInt(c.contentResolver, Settings.Global.AUTO_TIME, 1) == 1)
+        p.put("noDebugging", Settings.Global.getInt(c.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 0)
         val battery = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1

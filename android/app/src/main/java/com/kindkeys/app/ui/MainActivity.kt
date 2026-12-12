@@ -19,9 +19,11 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
+import android.view.ViewGroup
 import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.kindkeys.app.R
@@ -298,13 +300,15 @@ class MainActivity : IosActivity() {
 
     private fun waiting(claim: JSONObject, deviceName: String) {
         screen = "waiting"
+        currentFocus?.let { getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
         val child = claim.optJSONObject("child")?.optString("name").orEmpty()
         val family = claim.optJSONObject("family")?.optString("name").orEmpty()
         val parents = claim.optJSONArray("parents")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
         val who = when (parents.size) { 0 -> "your parent"; 1 -> parents[0]; else -> parents.dropLast(1).joinToString(", ") + " or " + parents.last() }
         val p = Page(this, null, back = { stopPolling(); linkChoice() }, large = false)
-        p.hero("iphone", "Waiting for Approval", "Ask $who to approve this phone on their phone or computer. It's linking to $child${if (family.isNotEmpty()) " in $family" else ""}.")
-        p.add(Spinner(this), gravity = Gravity.CENTER_HORIZONTAL, width = LinearLayout.LayoutParams.WRAP_CONTENT)
+        p.hero("iphone", "Waiting for Approval", "Ask $who to approve this phone on their phone or computer. It's linking to $child${if (family.isNotEmpty()) " in $family" else ""}.").shimmer()
+        val spinner = FrameLayout(this).apply { addView(Spinner(this@MainActivity), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)) }
+        p.add(spinner, bottom = 12)
         val status = p.text("", 15f, R.color.muted, center = true)
         val id = claim.getString("claimId")
         val token = claim.getString("claimToken")
@@ -327,7 +331,11 @@ class MainActivity : IosActivity() {
                                 SyncWorker.schedule(this@MainActivity)
                                 SyncWorker.now(this@MainActivity)
                                 Notifier.showProtectionOn(this@MainActivity)
-                                setup()
+                                // Approved: a tick draws itself where the spinner was, then on to setting up.
+                                spinner.removeAllViews()
+                                spinner.addView(SuccessCheck(this@MainActivity, 56), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+                                status.swapText("Approved")
+                                main.postDelayed({ if (screen == "waiting") setup() }, if (Motion.reduced(this@MainActivity)) 300 else 1300)
                             }
                             "denied" -> { stopPolling(); ended("Not Approved", "Your parent didn't approve this phone. Ask them for a new code to try again.") }
                             "expired" -> { stopPolling(); ended("Code Expired", "It took too long to approve. Ask your parent for a new code.") }
@@ -571,29 +579,21 @@ class MainActivity : IosActivity() {
         }
 
         val requests = if (!rules.requestsOn) null else p.section("Ask Your Parent") {
-            action("Ask for More Time", icon = icon("hourglass")) {
-                val options = listOf(15, 30, 60)
-                iosMenu("How much more time?", options.map { Rules.duration(it) }) { i -> ask(JSONObject().put("kind", "time").put("detail", JSONObject().put("minutes", options[i]))) }
-            }
+            action("Ask for More Time", icon = icon("hourglass")) { askForTime() }
             action("Ask to Visit a Website", icon = icon("globe")) {
                 val host = EditText(this@MainActivity).apply { hint = "example.com"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
                 iosAlert("Ask to Visit a Website", "Your parent will be asked to allow it.", listOf(
                     AlertButton("Cancel", AlertButton.CANCEL),
                     AlertButton("Ask") {
                         val h = host.text.toString().trim().lowercase().removePrefix("https://").removePrefix("http://").removePrefix("www.").substringBefore('/')
-                        if (h.contains('.')) ask(JSONObject().put("kind", "site").put("detail", JSONObject().put("host", h)))
+                        if (h.contains('.')) ask(JSONObject().put("kind", "site").put("detail", JSONObject().put("host", h)), onSent = { toast("Asked to visit $h", "checkmark") }) { e -> iosAlert("Couldn't Ask", e, listOf(AlertButton("OK"))) }
                     },
                 ), listOf(host))
             }
         }
         p.section {
             action("Set Up Again") { setup() }
-            action("Unlink This Phone", destructive = true) {
-                iosAlert("Unlink This Phone?", "Your parent will see that it was unlinked. ReThink will stop checking messages and applying your family's rules.", listOf(
-                    AlertButton("Cancel", AlertButton.CANCEL),
-                    AlertButton("Unlink", AlertButton.DESTRUCTIVE) { unlink() },
-                ))
-            }
+            action("Unlink This Phone", destructive = true) { unlinkWithCode() }
         }
 
         // Recent requests and their answers, and fresh rules from the server.
@@ -642,23 +642,92 @@ class MainActivity : IosActivity() {
         }
     }
 
-    private fun ask(body: JSONObject) {
+    private fun ask(body: JSONObject, onSent: () -> Unit, onError: (String) -> Unit) {
         val token = prefs.deviceToken ?: return
         bg({ prefs.api.post("/v1/device/requests", token, body) }) { r ->
-            r.onSuccess { iosAlert("Request Sent", "Your parent has been asked. You'll see their answer here.", listOf(AlertButton("OK") { childHome() })) }
-                .onFailure { iosAlert("Couldn't Ask", friendly(it), listOf(AlertButton("OK"))) }
+            r.onSuccess { onSent(); if (screen == "home") childHome() }.onFailure { onError(friendly(it)) }
         }
     }
 
-    private fun unlink() {
-        val token = prefs.deviceToken
-        val api = prefs.api
-        bg({ if (token != null) runCatching { api.delete("/v1/device", token) } }) {
-            Sync.unlinked(this)
-            if (Protections.admin(this)) runCatching {
-                getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(ComponentName(this, AdminReceiver::class.java))
+    /**
+     * Asking for more time: a slider from 5 minutes to 2 hours, a note for why, and Ask. Once it's sent a tick
+     * draws itself and the sheet goes.
+     */
+    private fun askForTime() {
+        sheet("Ask for More Time") { close ->
+            val body = this
+            val amount = TextView(this@MainActivity).apply {
+                textSize = 45f; typeface = Fonts.regular; gravity = Gravity.CENTER; setTextColor(col(R.color.ink))
+                text = Rules.duration(15)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            welcome()
+            addView(amount, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(8) })
+            val slider = MinuteSlider(this@MainActivity, 5, 120, 5, 15, { Rules.duration(it) }) { m ->
+                amount.text = Rules.duration(m)
+                if (!Motion.reduced(this@MainActivity)) { amount.scaleX = 1.06f; amount.scaleY = 1.06f; amount.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(Motion.snappy).start() }
+            }
+            addView(slider)
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(TextView(this@MainActivity).apply { text = Rules.duration(5); textSize = 12f; setTextColor(col(R.color.muted)) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(this@MainActivity).apply { text = Rules.duration(120); textSize = 12f; setTextColor(col(R.color.muted)) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(20) })
+            val note = outlinedField("Why? (optional)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+            addView(note, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+            val err = TextView(this@MainActivity).apply { textSize = 14f; setTextColor(col(R.color.danger)); visibility = View.GONE }
+            addView(err, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            lateinit var send: TextView
+            send = capsule("Ask") {
+                send.enabled(false)
+                val req = JSONObject().put("kind", "time").put("detail", JSONObject().put("minutes", slider.value)).put("note", note.text.toString().trim())
+                ask(req, onSent = {
+                    // Sent: the sheet's contents give way to a tick and a few words, then it closes.
+                    body.removeViews(1, body.childCount - 1)
+                    body.addView(FrameLayout(this@MainActivity).apply { addView(SuccessCheck(this@MainActivity), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)) },
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16); bottomMargin = dp(16) })
+                    body.addView(TextView(this@MainActivity).apply { text = "Request Sent"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(col(R.color.ink)) })
+                    body.addView(TextView(this@MainActivity).apply {
+                        text = "You asked for ${Rules.duration(slider.value)} more. You'll see the answer here."; textSize = 14f; gravity = Gravity.CENTER
+                        setTextColor(col(R.color.muted)); setPadding(0, dp(8), 0, dp(16))
+                    })
+                    body.postDelayed({ close() }, 1800)
+                }) { e -> send.enabled(true); err.text = e; err.visibility = View.VISIBLE; err.shake() }
+            }
+            addView(send)
+        }
+    }
+
+    /**
+     * Unlinking needs a code from the parent's phone or computer, so a child can't simply switch ReThink off. A
+     * wrong code shakes and dissolves away.
+     */
+    private fun unlinkWithCode() {
+        val who = prefs.childName.orEmpty().ifBlank { "your" }
+        sheet("Unlink This Phone") { close ->
+            addView(TextView(this@MainActivity).apply {
+                text = "Ask your parent for an unlink code. They'll find it in ReThink on their phone or computer, on ${if (who == "your") "your" else "$who's"} page under Phones."
+                textSize = 14f; setTextColor(col(R.color.muted)); setLineSpacing(0f, 1.2f)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(20) })
+            val err = TextView(this@MainActivity).apply { textSize = 14f; setTextColor(col(R.color.danger)); gravity = Gravity.CENTER; minHeight = dp(20) }
+            lateinit var boxes: CodeBoxes
+            boxes = CodeBoxes(this@MainActivity) { code ->
+                val token = prefs.deviceToken ?: return@CodeBoxes
+                val api = prefs.api
+                bg({ api.post("/v1/device/unlink", token, JSONObject().put("code", code)) }) { r ->
+                    r.onSuccess {
+                        close()
+                        Sync.unlinked(this@MainActivity)
+                        if (Protections.admin(this@MainActivity)) runCatching {
+                            getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(ComponentName(this@MainActivity, AdminReceiver::class.java))
+                        }
+                        welcome()
+                        toast("This phone was unlinked", "checkmark")
+                    }.onFailure { e -> err.swapText(friendly(e)); boxes.reject() }
+                }
+            }
+            addView(boxes, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+            addView(err, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            boxes.post { boxes.focus() }
         }
     }
 }

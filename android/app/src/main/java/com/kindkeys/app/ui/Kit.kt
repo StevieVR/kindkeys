@@ -589,7 +589,7 @@ class Page(
      * A big centred symbol, title and text at the top of a setup screen: it settles in with a short fade and
      * rise. [still] is for an empty list ("No Alerts"), shown without any movement.
      */
-    fun hero(symbol: String?, title: String, body: String?, tint: Int = R.color.ink, still: Boolean = false) {
+    fun hero(symbol: String?, title: String, body: String?, tint: Int = R.color.ink, still: Boolean = false): TextView {
         val parts = ArrayList<View>()
         if (symbol != null) {
             val g = ctx.glyphView(symbol, ctx.col(tint), 56)
@@ -597,21 +597,22 @@ class Page(
             content.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.dp(88)).apply { topMargin = ctx.dp(8) })
             parts += box
         }
-        parts += text(title, 28f, weight = 400, center = true, bottom = 8)
+        val heading = text(title, 28f, weight = 400, center = true, bottom = 8)
+        parts += heading
         if (body != null) parts += text(body, 16f, R.color.muted, center = true, bottom = 24).apply { setPadding(ctx.dp(8), 0, ctx.dp(8), 0) }
-        if (still || Motion.reduced(ctx)) return
+        if (still || Motion.reduced(ctx)) return heading
         parts.forEachIndexed { i, v ->
             v.alpha = 0f
             v.translationY = ctx.dpf(16f)
             v.animate().alpha(1f).translationY(0f).setStartDelay(40L * i).setDuration(400).setInterpolator(Motion.emphasizedIn).start()
         }
+        return heading
     }
 
-    /** Material's spinning circle in the middle of a page that is still loading; the content fades in over it. */
+    /** Shimmering grey rows where the page's own will be, while it loads; the content fades in over them. */
     fun loading() {
         root.tag = LOADING
-        add(Spinner(ctx), gravity = Gravity.CENTER_HORIZONTAL, width = LinearLayout.LayoutParams.WRAP_CONTENT)
-            .apply { (layoutParams as LinearLayout.LayoutParams).topMargin = ctx.dp(80) }
+        add(Skeleton(ctx)).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = ctx.dp(8) }
     }
 
     companion object {
@@ -1024,7 +1025,7 @@ private fun Context.textButton(label: String, red: Boolean = false, onClick: () 
  * Material 3's dialog: a card rounded 28, the title and message on the left, optional fields, and its buttons
  * as words along the bottom on the right (stacked when there are more than two); a destructive one is red.
  */
-fun Activity.iosAlert(title: String, message: String? = null, buttons: List<AlertButton>, fields: List<EditText> = emptyList()): Dialog {
+fun Activity.iosAlert(title: String, message: String? = null, buttons: List<AlertButton>, fields: List<EditText> = emptyList(), extra: View? = null): Dialog {
     val d = IosDialog(this, bottom = false)
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -1035,6 +1036,7 @@ fun Activity.iosAlert(title: String, message: String? = null, buttons: List<Aler
     if (message != null) card.addView(TextView(this).apply {
         text = message; textSize = 14f; setTextColor(col(R.color.muted)); setPadding(0, dp(16), 0, 0); setLineSpacing(0f, 1.25f)
     })
+    if (extra != null) card.addView(extra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) })
     for (f in fields) {
         // Material's outlined text field.
         f.background = GradientDrawable().apply { cornerRadius = dpf(4f); setStroke(dp(1), col(R.color.outline)) }
@@ -1102,6 +1104,38 @@ fun Activity.iosMenu(title: String?, options: List<String>, selected: Int = -1, 
     scroll.addView(items)
     sheet.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     d.present(sheet, ViewGroup.LayoutParams.MATCH_PARENT)
+}
+
+/**
+ * Material 3's bottom sheet holding whatever [build] puts in it, under a handle and an optional title. [build]
+ * gets a function that closes the sheet.
+ */
+fun Activity.sheet(title: String?, build: LinearLayout.(close: () -> Unit) -> Unit): Dialog {
+    val d = IosDialog(this, bottom = true)
+    val r = dpf(28f)
+    val sheet = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable().apply { cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f); setColor(col(R.color.dialog)) }
+        setPadding(dp(24), 0, dp(24), dp(24))
+    }
+    sheet.addView(View(this).apply { background = GradientDrawable().apply { cornerRadius = dpf(2f); setColor(col(R.color.outline)) }; alpha = 0.5f },
+        LinearLayout.LayoutParams(dp(32), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(16); bottomMargin = dp(16) })
+    if (title != null) sheet.addView(TextView(this).apply {
+        text = title; textSize = 24f; typeface = Fonts.regular; setTextColor(col(R.color.ink)); setPadding(0, 0, 0, dp(8))
+    })
+    sheet.build { d.dismiss() }
+    d.present(sheet, ViewGroup.LayoutParams.MATCH_PARENT)
+    return d
+}
+
+/** Material's outlined text box, for a sheet or a dialog. */
+fun Context.outlinedField(hint: String, type: Int = InputType.TYPE_CLASS_TEXT) = EditText(this).apply {
+    this.hint = hint
+    inputType = type
+    background = GradientDrawable().apply { cornerRadius = dpf(4f); setStroke(dp(1), col(R.color.outline)) }
+    setPadding(dp(16), dp(14), dp(16), dp(14)); textSize = 16f
+    typeface = Fonts.regular
+    setTextColor(col(R.color.ink)); setHintTextColor(col(R.color.faint))
 }
 
 /**
@@ -1176,13 +1210,29 @@ fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, onP
     val x = at[0] + anchor.width - w - dp(8)
     val y = if (below) at[1] + anchor.height - dp(8) else at[1] - card.measuredHeight + dp(8)
     popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, maxOf(dp(8), x) - pad, maxOf(dp(8), y) - pad)
-    // Opens out from the row's side: downwards if below it, upwards if above.
-    card.pivotX = w / 2f
-    card.pivotY = if (below) 0f else card.measuredHeight.toFloat()
     if (Motion.reduced(this)) return
-    card.alpha = 0f; card.scaleY = 0.7f
-    card.animate().scaleY(1f).setDuration(300).setInterpolator(Motion.emphasizedIn).start()
-    android.animation.ObjectAnimator.ofFloat(card, View.ALPHA, 0f, 1f).setDuration(120).start()
+    // Morphs out of the row's value: a small rounded piece by it grows into the whole menu, shadow and all,
+    // downwards if it's below the row and upwards if above, as the choices drift into place.
+    var grown = 0f
+    card.outlineProvider = object : android.view.ViewOutlineProvider() {
+        override fun getOutline(v: View, o: android.graphics.Outline) {
+            val sw = minOf(v.width, dp(120)); val sh = minOf(v.height, dp(48))
+            fun lerp(a: Int, b: Int) = (a + (b - a) * grown).toInt()
+            val top = if (below) 0 else lerp(v.height - sh, 0)
+            val bottom = if (below) lerp(sh, v.height) else v.height
+            o.setRoundRect(lerp(v.width - sw, 0), top, v.width, bottom, dpf(16f) + dpf(8f) * (1 - grown))
+        }
+    }
+    ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 380
+        interpolator = Motion.emphasizedIn
+        addUpdateListener { grown = it.animatedValue as Float; card.invalidateOutline() }
+        start()
+    }
+    for (i in 0 until list.childCount) list.getChildAt(i).apply {
+        alpha = 0f; translationY = dpf(if (below) -6f else 6f)
+        animate().alpha(1f).translationY(0f).setStartDelay(60L + 18L * minOf(i, 10)).setDuration(260).setInterpolator(Motion.emphasizedIn).start()
+    }
 }
 
 /** Choosing a time, with wheels, in a Material dialog. */
@@ -1395,6 +1445,31 @@ class CodeBoxes(context: Context, onComplete: (String) -> Unit) : FrameLayout(co
     }
 
     fun clear() = input.setText("")
+
+    /** A wrong code: the boxes shake, then the digits dissolve one after another and the boxes are ready again. */
+    fun reject() {
+        val row = boxes[0].parent as View
+        row.shake()
+        if (Motion.reduced(context)) { clear(); return }
+        boxes.forEachIndexed { i, b ->
+            b.animate().alpha(0f).scaleX(1.25f).scaleY(1.25f).setStartDelay(260L + 35L * i).setDuration(220).setInterpolator(Motion.emphasizedOut).apply {
+                if (Build.VERSION.SDK_INT >= 31) setUpdateListener { a ->
+                    val blur = 12f * a.animatedFraction
+                    b.setRenderEffect(if (blur > 0.5f) android.graphics.RenderEffect.createBlurEffect(blur, blur, android.graphics.Shader.TileMode.DECAL) else null)
+                }
+            }.withEndAction {
+                if (i == boxes.size - 1) {
+                    clear()
+                    // The empty boxes come back softly.
+                    boxes.forEach { x ->
+                        if (Build.VERSION.SDK_INT >= 31) x.setRenderEffect(null)
+                        x.scaleX = 0.9f; x.scaleY = 0.9f
+                        x.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(220).setUpdateListener(null).setInterpolator(Motion.emphasizedIn).start()
+                    }
+                }
+            }.start()
+        }
+    }
 
     override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean {
         if (ev?.action == MotionEvent.ACTION_UP) focus()

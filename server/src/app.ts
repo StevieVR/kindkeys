@@ -8,7 +8,9 @@ import { defaultPolicy, mergePolicy, readPolicy, type Place } from "./policy.ts"
 export const VERSION = "2.0.0";
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const KEEP = { alerts: 30 * DAY, locations: 7 * DAY, usage: 35 * DAY, sessions: 90 * DAY, requests: 30 * DAY };
-const LINK_TTL = 10 * MIN, APPROVE_TTL = 15 * MIN, INVITE_TTL = 7 * DAY;
+const LINK_TTL = 10 * MIN, APPROVE_TTL = 15 * MIN, INVITE_TTL = 7 * DAY, UNLINK_TTL = 10 * MIN;
+/** How long a phone can go without checking in before the parent is told: iPhones check in less often. */
+const QUIET = { android: 12 * HOUR, ios: 3 * DAY };
 const MAX_BODY = 64 * 1024;
 export const COLORS = ["blue", "purple", "pink", "red", "orange", "yellow", "green", "teal", "indigo"];
 const LEVELS = new Set(["alert", "wellbeing", "warn", "info"]);
@@ -330,6 +332,7 @@ async function deleteMe(c: Ctx, who: Parent): Promise<Result> {
 // ---- the family ------------------------------------------------------------------------------------
 
 async function family(c: Ctx, who: Parent): Promise<Result> {
+  await noticeQuietPhones(c, who.familyId);
   const fam = await c.db.first("SELECT * FROM families WHERE id = ?", who.familyId);
   const parents = await c.db.all(
     "SELECT p.id, p.name, p.email, m.role FROM members m JOIN parents p ON p.id = m.parent_id WHERE m.family_id = ? ORDER BY m.role = 'organiser' DESC, p.created_at",
@@ -448,6 +451,7 @@ async function updateChild(c: Ctx, who: Parent): Promise<Result> {
 async function deleteChild(c: Ctx, who: Parent): Promise<Result> {
   await childOf(c, who, c.p[0]);
   await c.db.run("DELETE FROM alerts WHERE child_id = ?", c.p[0]);
+  await c.db.run("DELETE FROM unlink_codes WHERE child_id = ?", c.p[0]);
   await c.db.run("DELETE FROM children WHERE id = ?", c.p[0]);
   return ok;
 }
@@ -565,6 +569,21 @@ async function getLink(c: Ctx, who: Parent): Promise<Result> {
   const l = await linkOf(c, who);
   const expired = l.expires_at < c.now && (l.status === "waiting" || l.status === "claimed");
   return [200, { link: { ...linkJson(l), status: expired ? "expired" : l.status } }];
+}
+
+/**
+ * A code the parent reads out (or shows) so their child's phone can be unlinked on the phone itself. Without
+ * one, a child can't unlink: the parent can always remove a phone from their own phone or computer.
+ */
+async function unlinkCode(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  const code = randomDigits(6);
+  const expiresAt = c.now + UNLINK_TTL;
+  await c.db.run(
+    `INSERT INTO unlink_codes (child_id, code_hash, expires_at) VALUES (?, ?, ?)
+     ON CONFLICT(child_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at`,
+    ch.id, await sha256(`${ch.id}:${code}`), expiresAt);
+  return [200, { code, expiresAt }];
 }
 
 async function approveLink(c: Ctx, who: Parent): Promise<Result> {
@@ -728,6 +747,7 @@ async function decide(c: Ctx, who: Parent): Promise<Result> {
 /** What's new since the parent last looked: for notifications on the parent's phone. */
 async function feed(c: Ctx, who: Parent): Promise<Result> {
   const after = Number(c.q.get("after") ?? 0) || 0;
+  await noticeQuietPhones(c, who.familyId);
   const a = await c.db.all(`${ALERTS_SQL} WHERE a.family_id = ? AND a.received_at > ? ORDER BY a.id DESC LIMIT 50`, who.familyId, after);
   const r = await c.db.all(`${REQUESTS_SQL} WHERE r.family_id = ? AND r.status = 'pending' AND r.created_at > ? ORDER BY r.id DESC LIMIT 50`, who.familyId, after);
   const l = await c.db.all("SELECT * FROM links WHERE family_id = ? AND status = 'claimed' AND expires_at > ?", who.familyId, c.now);
@@ -748,6 +768,9 @@ const PROTECTIONS: Record<string, (device: string) => string> = {
   location: (d) => `Location access for ReThink was turned off on ${d}.`,
   webFilter: (d) => `ReThink's website filter was turned off on ${d}.`,
   incoming: (d) => `ReThink's check of incoming messages was turned off on ${d}.`,
+  // Android: things ReThink can't stop, only notice.
+  autoTime: (d) => `Automatic date and time was turned off on ${d}. Changing the clock can get around time limits.`,
+  noDebugging: (d) => `Developer options were turned on on ${d}. They can be used to get around ReThink.`,
 };
 
 async function checkin(c: Ctx, dev: Row): Promise<Result> {
@@ -928,10 +951,42 @@ async function commandDone(c: Ctx, dev: Row): Promise<Result> {
   return ok;
 }
 
+/** A child's phone unlinking itself: only with a code from the parent (see unlinkCode). Five wrong tries wait 10 minutes. */
 async function unlinkSelf(c: Ctx, dev: Row): Promise<Result> {
-  await addAlert(c, dev, "info", `ReThink was unlinked on ${dev.name}.`, { reason: "unlinked" });
+  const code = text(c.body?.code, 20).replace(/\D/g, "");
+  if (!code) throw new HttpError(403, "Ask your parent for an unlink code.");
+  const key = `unlink:${dev.child_id}`;
+  if (await tooMany(c, key, 5, 10 * MIN)) throw new HttpError(429, "Too many wrong codes. Wait 10 minutes, then ask your parent for a new one.");
+  const row = await c.db.first("SELECT * FROM unlink_codes WHERE child_id = ?", dev.child_id);
+  if (!row || row.code_hash !== await sha256(`${dev.child_id}:${code}`)) {
+    await failed(c, key);
+    throw new HttpError(403, "That code isn't right. Check it with your parent.");
+  }
+  if (row.expires_at < c.now) throw new HttpError(403, "That code has run out. Ask your parent for a new one.");
+  await c.db.run("DELETE FROM unlink_codes WHERE child_id = ?", dev.child_id);
+  await addAlert(c, dev, "info", `${dev.name} was unlinked with your unlink code.`, { reason: "unlinked" });
   await c.db.run("DELETE FROM devices WHERE id = ?", dev.id);
   return ok;
+}
+
+/**
+ * A phone that has stopped checking in: switched off, offline, reset, in safe mode, or ReThink stopped.
+ * The parent is told once (and again a day later if it's still quiet), when their app or website next looks.
+ */
+async function noticeQuietPhones(c: Ctx, familyId: string): Promise<void> {
+  const quiet = await c.db.all("SELECT * FROM devices WHERE family_id = ? AND last_seen < ?", familyId, c.now - QUIET.android);
+  for (const d of quiet) {
+    const limit = d.platform === "ios" ? QUIET.ios : QUIET.android;
+    if (d.last_seen >= c.now - limit) continue;
+    const key = `quiet:${d.id}:${d.last_seen}`;
+    if (await c.db.first("SELECT 1 FROM attempts WHERE key = ?", key)) continue;
+    await failed(c, key);
+    const hours = Math.floor((c.now - d.last_seen) / HOUR);
+    const gap = hours >= 48 ? `${Math.floor(hours / 24)} days` : `${hours} hours`;
+    await addAlert(c, d, "info",
+      `${d.name} hasn't checked in for ${gap}. It may be switched off or offline, or ReThink may have been stopped, ` +
+      `or the phone reset. If it's no longer used, remove it from ReThink.`, { reason: "quiet" });
+  }
 }
 
 // ---- routing ---------------------------------------------------------------------------------------
@@ -964,6 +1019,7 @@ const ROUTES: Route[] = [
   ["GET", new RegExp(`^/v1/children/${ID}/apps$`), "parent", childApps],
   ["GET", new RegExp(`^/v1/children/${ID}/locations$`), "parent", locations],
   ["POST", new RegExp(`^/v1/children/${ID}/links$`), "parent", newLink],
+  ["POST", new RegExp(`^/v1/children/${ID}/unlink-code$`), "parent", unlinkCode],
   ["GET", new RegExp(`^/v1/links/${ID}$`), "parent", getLink],
   ["POST", new RegExp(`^/v1/links/${ID}/approve$`), "parent", approveLink],
   ["POST", new RegExp(`^/v1/links/${ID}/deny$`), "parent", denyLink],
@@ -988,6 +1044,7 @@ const ROUTES: Route[] = [
   ["GET", /^\/v1\/device\/requests$/, "device", myRequests],
   ["POST", /^\/v1\/device\/commands\/(\d+)\/done$/, "device", commandDone],
   ["DELETE", /^\/v1\/device$/, "device", unlinkSelf],
+  ["POST", /^\/v1\/device\/unlink$/, "device", unlinkSelf],
 ];
 
 function json(status: number, body: unknown): Response {
@@ -1044,4 +1101,5 @@ export async function purge(db: Db, now = Date.now()): Promise<void> {
   await db.run("DELETE FROM invites WHERE expires_at < ?", now);
   await db.run("DELETE FROM commands WHERE created_at < ?", now - DAY);
   await db.run("DELETE FROM attempts WHERE at < ?", now - DAY);
+  await db.run("DELETE FROM unlink_codes WHERE expires_at < ?", now);
 }

@@ -274,3 +274,62 @@ struct ErrorText: View {
         }
     }
 }
+
+/// A soft light passing over something that's waiting or loading, left to right, again and again. Stands
+/// still with Reduce Motion.
+struct Shimmer: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase: CGFloat = -1
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if !reduceMotion {
+                    GeometryReader { geo in
+                        LinearGradient(colors: [.clear, .white.opacity(0.7), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: geo.size.width * 0.5)
+                            .offset(x: phase * geo.size.width * 1.5)
+                    }
+                    .mask(content)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.linear(duration: 2.2).repeatForever(autoreverses: false)) { phase = 1 }
+            }
+    }
+}
+
+extension View {
+    func shimmer() -> some View { modifier(Shimmer()) }
+    /// Grey shapes in place of the words while something loads, a light passing over them; read as one thing.
+    func placeholderLook() -> some View {
+        redacted(reason: .placeholder).shimmer().accessibilityElement(children: .ignore)
+    }
+}
+
+/// Six numbers that pop up one after another (a code for a phone), with a gap after the third.
+struct PoppingDigits: View {
+    let code: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(code.enumerated()), id: \.offset) { i, ch in
+                Text(String(ch))
+                    .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
+                    .padding(.leading, i == 3 ? 14 : 0)
+                    .opacity(shown || reduceMotion ? 1 : 0)
+                    .offset(y: shown || reduceMotion ? 0 : 14)
+                    .scaleEffect(shown || reduceMotion ? 1 : 0.9)
+                    .animation(.spring(response: 0.42, dampingFraction: 0.62).delay(0.12 + Double(i) * 0.045), value: shown)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Code " + code.map(String.init).joined(separator: " "))
+        .onAppear { shown = true }
+    }
+}

@@ -41,6 +41,11 @@ class WarningOverlay(private val service: AccessibilityService, private val list
     private var shield: View? = null
     private var confirming = false
     private var lastKey = ""
+    private var move: android.animation.ValueAnimator? = null
+    private var moveTo = 0
+
+    /** Is anything of the warning on screen? */
+    val showing get() = card != null || shield != null
 
     /** [keyboardTop]: where the on-screen keyboard starts, if it's open; the card never covers its keys. */
     fun show(verdict: Verdict, fieldBounds: Rect, sendBounds: Rect?, parentWillKnow: Boolean, minimized: Boolean, keyboardTop: Int? = null) {
@@ -56,7 +61,7 @@ class WarningOverlay(private val service: AccessibilityService, private val list
 
     fun hide() {
         confirming = false
-        removeCard()
+        removeCard(fade = true)
         removeShield()
         lastKey = ""
     }
@@ -122,6 +127,11 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         }
         wm.addView(frame, params(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0))
         card = frame
+        // It rises into place and settles, rather than appearing all at once.
+        if (!com.kindkeys.app.ui.Motion.reduced(ctx)) {
+            glass.alpha = 0f; glass.translationY = ctx.dpf(14f); glass.scaleX = 0.96f; glass.scaleY = 0.96f
+            glass.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(com.kindkeys.app.ui.Motion.emphasizedIn).start()
+        }
     }
 
     /** iOS capsule buttons of equal width: a grey glass one, and a red one for Delete / Send Anyway. */
@@ -153,15 +163,33 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         val screenH = ctx.resources.displayMetrics.heightPixels
         if (keyboardTop != null && keyboardTop > screenH / 3 && y + h > keyboardTop) y = maxOf(statusBarHeight(), keyboardTop - h)
         val lp = v.layoutParams as WindowManager.LayoutParams
-        if (lp.y != y) {
+        if (lp.y == y || (move?.isRunning == true && moveTo == y)) return
+        move?.cancel()
+        moveTo = y
+        // A card that's already showing glides to its new place (the keyboard opened or closed under it).
+        if (lp.y == 0 || com.kindkeys.app.ui.Motion.reduced(ctx)) {
             lp.y = y
-            wm.updateViewLayout(v, lp)
+            runCatching { wm.updateViewLayout(v, lp) }
+            return
+        }
+        move = android.animation.ValueAnimator.ofInt(lp.y, y).apply {
+            duration = 220
+            interpolator = com.kindkeys.app.ui.Motion.standard
+            addUpdateListener { a ->
+                if (card !== v) { cancel(); return@addUpdateListener }
+                lp.y = a.animatedValue as Int
+                runCatching { wm.updateViewLayout(v, lp) }
+            }
+            start()
         }
     }
 
-    private fun removeCard() {
-        card?.let { runCatching { wm.removeView(it) } }
+    private fun removeCard(fade: Boolean = false) {
+        move?.cancel()
+        val v = card ?: return
         card = null
+        if (!fade || com.kindkeys.app.ui.Motion.reduced(ctx)) { runCatching { wm.removeView(v) }; return }
+        v.animate().alpha(0f).setDuration(150).withEndAction { runCatching { wm.removeView(v) } }.start()
     }
 
     // ---- the Send button shield --------------------------------------------------------------------

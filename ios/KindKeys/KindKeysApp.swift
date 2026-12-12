@@ -136,7 +136,8 @@ final class AppModel: ObservableObject {
         var body: [String: Any] = ["decision": approve ? "approve" : "deny"]
         if let minutes { body["minutes"] = minutes }
         try? await api.call("POST", "/v1/requests/\(r.id)", token: token, json: body)
-        requests.removeAll { $0.id == r.id }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        withAnimation(.smooth) { requests.removeAll { $0.id == r.id } } // its row slides away
         await refreshFamily()
     }
 
@@ -157,8 +158,14 @@ final class AppModel: ObservableObject {
 
     // MARK: Child
 
-    func unlinkChild() async {
-        if let token = store.deviceToken { try? await api.call("DELETE", "/v1/device", token: token) }
+    /// Unlinks this iPhone with an unlink code from the parent's phone or computer. Without the right code the
+    /// server refuses, so a child can't just switch ReThink off. Call forgetLink() afterwards.
+    func unlinkChild(code: String) async throws {
+        guard let token = store.deviceToken else { return }
+        try await api.call("POST", "/v1/device/unlink", token: token, json: ["code": code])
+    }
+
+    func forgetLink() {
         store.clear()
         role = nil
     }

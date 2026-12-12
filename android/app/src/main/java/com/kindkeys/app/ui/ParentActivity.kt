@@ -11,6 +11,7 @@ import android.os.Looper
 import android.text.InputType
 import android.text.format.DateUtils
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -201,7 +202,47 @@ class ParentActivity : IosActivity() {
 
     private fun decide(r: JSONObject, allow: Boolean) {
         call({ a, t -> a.post("/v1/requests/${r.getLong("id")}", t, JSONObject().put("decision", if (allow) "approve" else "deny")) }) {
+            val who = r.optString("childName").ifEmpty { "your child" }
+            toast(if (allow) "Allowed. $who will see it." else "Not allowed. $who will see your answer.", if (allow) "checkmark" else "xmark", aboveTabs = true)
             refresh { pushed?.invoke() }
+        }
+    }
+
+    /**
+     * A code for unlinking [name]'s phone on the phone itself: six digits that pop in one after another, and how
+     * long until they run out, counting down.
+     */
+    private fun unlinkCode(childId: String, name: String) {
+        call({ a, t -> a.post("/v1/children/$childId/unlink-code", t, JSONObject()) }) { j ->
+            val code = j.optString("code")
+            val ends = System.currentTimeMillis() + (j.optLong("expiresAt") - System.currentTimeMillis()).coerceIn(0, 10 * 60_000L)
+            val digits = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+                contentDescription = "Code " + code.toList().joinToString(" ")
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            }
+            code.forEachIndexed { i, ch ->
+                digits.addView(TextView(this).apply {
+                    text = ch.toString(); textSize = 40f; typeface = Fonts.regular; setTextColor(col(R.color.ink)); gravity = Gravity.CENTER
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    if (!Motion.reduced(this@ParentActivity)) {
+                        alpha = 0f; translationY = dpf(14f)
+                        animate().alpha(1f).translationY(0f).setStartDelay(120L + 45L * i).setDuration(380).setInterpolator(Motion.snappy).start()
+                    }
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(if (i == 3) 18 else if (i > 0) 4 else 0) })
+            }
+            val left = TextView(this).apply { textSize = 14f; setTextColor(col(R.color.muted)); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) }
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(digits); addView(left) }
+            val tick = object : Runnable {
+                override fun run() {
+                    val s = ((ends - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+                    left.text = if (s > 0) "Runs out in %d:%02d".format(s / 60, s % 60) else "This code has run out. Make a new one."
+                    if (s > 0 && left.isAttachedToWindow) left.postDelayed(this, 1000)
+                }
+            }
+            left.post(tick)
+            tick.run()
+            iosAlert("Unlink Code", "Enter this on $name's phone to unlink it from ReThink. It works once.", listOf(AlertButton("Done")), extra = box)
         }
     }
 
@@ -324,12 +365,18 @@ class ParentActivity : IosActivity() {
             val dayApps = LinearLayout(this@ParentActivity).apply { orientation = LinearLayout.VERTICAL }
             val showDay = { i: Int, fadeIn: Boolean ->
                 val isToday = i == last || last < 0
-                dayName.text = when {
+                val label = when {
                     isToday -> "Today"
                     i == last - 1 -> "Yesterday"
                     else -> dates[i]?.dayOfWeek?.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.UK) ?: ""
                 }
-                total.text = Rules.duration(if (isToday) today.optInt("minutes") else values[i])
+                val mins = if (isToday) today.optInt("minutes") else values[i]
+                // Opening the page, the total counts up; tapping a day, its name and total slide in.
+                when {
+                    fadeIn -> { dayName.swapText(label); total.swapText(Rules.duration(mins)) }
+                    rise -> { dayName.text = label; total.countUp(mins) { Rules.duration(it) } }
+                    else -> { dayName.text = label; total.text = Rules.duration(mins) }
+                }
                 val bonus = if (isToday) today.optInt("bonusMinutes") else 0
                 extra.text = "Includes ${Rules.duration(bonus)} of extra time"
                 extra.visibility = if (bonus > 0) android.view.View.VISIBLE else android.view.View.GONE
@@ -338,8 +385,8 @@ class ParentActivity : IosActivity() {
                 val apps = days.optJSONObject(i)?.optJSONArray("apps") ?: JSONArray()
                 if (apps.length() == 0 && values.any { it > 0 }) list.row(if (isToday) "No screen time yet today" else "No screen time counted", titleColor = R.color.muted)
                 for (k in 0 until minOf(apps.length(), 3)) apps.getJSONObject(k).let { list.row(it.optString("name"), value = Rules.duration(it.optInt("minutes"))) }
-                if (fadeIn && !Motion.reduced(this@ParentActivity)) for (v in listOf(total, dayName, dayApps)) {
-                    v.alpha = 0.3f; v.animate().alpha(1f).setDuration(180).setInterpolator(Motion.easeOut).start()
+                if (fadeIn && !Motion.reduced(this@ParentActivity)) dayApps.apply {
+                    alpha = 0.3f; animate().alpha(1f).setDuration(180).setInterpolator(Motion.easeOut).start()
                 }
             }
             // No empty chart when nothing was counted this week (an iPhone, or a phone linked today).
@@ -362,6 +409,7 @@ class ParentActivity : IosActivity() {
                     icon = icon("iphone"), chevron = true) { open { deviceDetail(dev, c) } }
             }
             action("Add Phone", icon = icon("plus")) { open { linkPhone(c) } }
+            if (devices.length() > 0) action("Unlink Code", icon = icon("key")) { unlinkCode(id, name) }
         }
 
         val mine = (0 until requests.length()).map { requests.getJSONObject(it) }.filter { it.optString("childId") == id }
@@ -681,12 +729,12 @@ class ParentActivity : IosActivity() {
             }
             action("Play Sound", icon = icon("speaker.wave")) {
                 call({ a, t -> a.post("/v1/devices/$id/commands", t, JSONObject().put("kind", "ring")) }) {
-                    iosAlert("Sound Requested", "${dev.optString("name")} will play a sound the next time it checks in, usually within a few minutes.", listOf(AlertButton("OK")))
+                    toast("${dev.optString("name")} will play a sound when it next checks in, usually within a few minutes.", "speaker.wave")
                 }
             }
             action("Update Location", icon = icon("location")) {
                 call({ a, t -> a.post("/v1/devices/$id/commands", t, JSONObject().put("kind", "locate")) }) {
-                    iosAlert("Location Requested", "The phone will send its location the next time it checks in.", listOf(AlertButton("OK")))
+                    toast("The phone will send its location when it next checks in.", "location")
                 }
             }
         }
@@ -1037,6 +1085,7 @@ class ParentActivity : IosActivity() {
             "keyboard" to "ReThink Keyboard", "keyboardInUse" to "Keyboard In Use", "fullAccess" to "Full Access", "guard" to "ReThink Protection",
             "usageAccess" to "Screen Time Access", "deviceAdmin" to "Uninstall Protection", "location" to "Location",
             "notifications" to "Notifications", "webFilter" to "Website Filter", "incoming" to "Incoming Message Check",
+            "autoTime" to "Automatic Date & Time", "noDebugging" to "Developer Options Off",
         )
     }
 }

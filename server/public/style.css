@@ -14,7 +14,7 @@
   --bar: rgba(255, 255, 255, .9); --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .04);
   --lift: 0 12px 32px rgba(16, 24, 40, .12), 0 2px 6px rgba(16, 24, 40, .06);
   --bg-fade: rgba(244, 245, 247, .88); --sheet: #fff; --sheet-cell: #f6f7f9;
-  --ease: cubic-bezier(.2, .8, .2, 1); --side: #fff;
+  --ease: cubic-bezier(.2, .8, .2, 1); --side: #fff; --glint: rgba(255, 255, 255, .7);
   font-family: "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
@@ -29,7 +29,7 @@
   --switch-on: #f3f4f6; --thumb-on: #171717; --switch-off: #3a3f48; --gray3: #30343b; --tile: #262a31; --tile-ink: #cdd2da;
   --bar: rgba(24, 24, 24, .92); --shadow: 0 1px 2px rgba(0, 0, 0, .3);
   --lift: 0 12px 32px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .3);
-  --bg-fade: rgba(14, 14, 14, .88); --sheet: #171717; --sheet-cell: #202020; --side: #121212;
+  --bg-fade: rgba(14, 14, 14, .88); --sheet: #171717; --sheet-cell: #202020; --side: #121212; --glint: rgba(255, 255, 255, .07);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -91,6 +91,9 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .pop { position: fixed; z-index: 40; margin: 0; background: var(--sheet); border: 1px solid var(--edge); border-radius: 14px;
   box-shadow: var(--lift); transform-origin: top right; animation: menu-in .2s var(--ease); }
 .pop.up { transform-origin: bottom right; }
+/* Growing out of its pill (app.js popover()): no shadow until it's grown, then the shadow fades in. */
+.pop.morph { animation: none; box-shadow: none; transition: box-shadow .25s ease-out; }
+.pop.morph.grown { box-shadow: var(--lift); }
 .pop.closing { animation: menu-out .13s ease-in forwards; pointer-events: none; }
 :root[data-theme="dark"] .pop { background: var(--cell2); }
 @keyframes menu-in { from { opacity: 0; transform: scale(.94); } }
@@ -239,6 +242,60 @@ dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
 .logo { width: 54px; height: 56px; color: var(--label); margin: 0 auto 20px; animation: rise .5s var(--ease); }
 .logo svg { display: block; width: 100%; height: 100%; }
 
+/* ---- Small movements (app.js): toasts, a drawn tick, popping numbers, loading shapes and shimmering words.
+   Each stands still with Reduce Motion. ---- */
+.word { display: inline-block; }
+.btn.small.with-icon { display: inline-flex; align-items: center; gap: 6px; }
+.btn .mark { display: grid; place-items: center; }
+
+/* A message at the bottom of the screen after something's done, above the tab bar when there is one. */
+.toasts { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 50;
+  display: grid; justify-items: center; gap: 8px; width: min(440px, calc(100vw - 32px)); pointer-events: none; }
+@media (max-width: 999.98px) { body:has(> .tabs:not([hidden])) .toasts { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 80px); } }
+.toast { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 12px 18px 12px 14px; border-radius: 14px;
+  background: var(--label); color: var(--bg); font-size: 15px; font-weight: 500; box-shadow: var(--lift);
+  animation: toast-in .4s cubic-bezier(.34, 1.4, .64, 1); }
+.toast.closing { animation: toast-out .2s ease-in forwards; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(.94); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(.97); } }
+
+/* Done: a circle drawn round, then a tick, and a little bounce. */
+.success { width: fit-content; margin: 0 auto 20px; color: var(--label); animation: success-pop .45s .8s cubic-bezier(.34, 1.56, .64, 1); }
+.success svg { display: block; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.success circle { stroke-dasharray: 1 1; transform: rotate(-90deg); transform-box: fill-box; transform-origin: center; animation: draw .6s var(--ease) .1s both; }
+.success path { stroke-dasharray: 1 1; animation: draw .34s var(--ease) .58s both; }
+@keyframes draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } }
+@keyframes success-pop { 40% { transform: scale(1.1); } }
+
+/* A code's numbers, popping up one after another. */
+.digits span { display: inline-block; animation: digit-in .42s cubic-bezier(.34, 1.56, .64, 1) backwards; animation-delay: calc(120ms + var(--i) * 45ms); }
+.digits span.gap { margin-left: .35em; }
+@keyframes digit-in { from { opacity: 0; transform: translateY(14px) scale(.9); } }
+dialog.alert .code { font-size: 40px; padding: 6px 0 4px; }
+dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; font-variant-numeric: tabular-nums; }
+
+/* Words that wait, with a light passing over them. */
+.shimmer-text { width: fit-content; margin: 18px auto 0; font-size: 14px; font-weight: 500; color: transparent;
+  background: linear-gradient(90deg, var(--label2) 0 40%, var(--label) 50%, var(--label2) 60% 100%) 100% 0 / 250% 100%;
+  -webkit-background-clip: text; background-clip: text; animation: text-shimmer 2.4s linear infinite; }
+@keyframes text-shimmer { to { background-position: 0 0; } }
+
+/* Grey shapes while something loads; the light runs down them one after another, like a breath. */
+.bone { display: block; height: 12px; border-radius: 6px;
+  background: linear-gradient(100deg, transparent 30%, var(--glint) 50%, transparent 70%) 150% 0 / 250% 100% no-repeat, var(--fill);
+  animation: bone-light 1.9s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 110ms); }
+.bone + .bone { margin-top: 8px; }
+.bone.tile { width: 36px; height: 36px; border-radius: 10px; flex: none; }
+.bone.face { width: 84px; height: 84px; border-radius: 50%; margin: 0 auto 12px; }
+.bone.name { width: 120px; height: 18px; margin: 0 auto; }
+.bone.head { width: 96px; height: 10px; margin: 0 4px 10px; }
+@keyframes bone-light { from { background-position: 150% 0, 0 0; } to { background-position: -50% 0, 0 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .toast, .toast.closing, .success, .success circle, .success path, .digits span, .bone { animation: none; }
+  .shimmer-text { animation: none; color: var(--label2); background: none; }
+}
+
 /* ---- A computer's screen (1000 px and wider): a sidebar instead of the tab bar, the Family page as an overview,
    and a child's page in two columns. Phones and narrow windows keep the layout above. ---- */
 .sidebar { display: none; }
@@ -282,6 +339,17 @@ dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
     padding: 18px 20px; box-shadow: var(--shadow); }
   button.stat { cursor: pointer; transition: background .15s, transform .15s var(--ease); }
   button.stat:active { transform: scale(.985); }
+  body.signed-in .toasts { left: calc(50% + 132px); bottom: 32px; }
+  /* Something waiting: cards stacked behind its card, out of sight until the pointer's over it. */
+  .stack { position: relative; display: grid; }
+  .stack > .stat { position: relative; z-index: 1; }
+  .stack > i { position: absolute; inset: 0; border-radius: 16px; background: var(--cell); border: 1px solid var(--edge); box-shadow: var(--shadow);
+    opacity: 0; transform-origin: 50% 100%; transition: transform .45s var(--ease), opacity .3s ease-out; }
+  /* The children's pictures, overlapping, in the corner of the screen time card. */
+  .stat { position: relative; }
+  .faces { display: none; position: absolute; top: 14px; right: 16px; }
+  .faces .avatar { box-shadow: 0 0 0 2px var(--cell); transition: transform .4s var(--ease); }
+  .faces .avatar + .avatar { margin-left: -9px; }
   .stat .label { display: flex; align-items: center; gap: 8px; color: var(--label2); font-size: 13px; font-weight: 600; }
   .stat .num { font-size: 30px; font-weight: 700; letter-spacing: -.025em; margin-top: 10px; font-variant-numeric: tabular-nums; line-height: 1.1; }
   .stat .sub { color: var(--label2); font-size: 13px; margin-top: 4px; }
@@ -313,6 +381,8 @@ dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
   .hero.wide-page h2 { font-size: 30px; }
   .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 28px; align-items: start; }
 }
+/* With room beside the screen time card's words, the children's pictures. */
+@media (min-width: 1200px) { body.signed-in .faces { display: flex; } }
 
 /* Hover looks only where there's a mouse: on a phone a tapped thing would otherwise keep looking hovered. */
 @media (hover: hover) {
@@ -327,5 +397,8 @@ dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
   .side-item:hover:not(.on) { background: var(--fill); color: var(--label); }
   .side-item:hover:not(.on) .glyph { color: var(--label); }
   button.stat:hover, .child-card:hover:not(.add) { box-shadow: var(--lift); }
+  .stack:hover > .near { opacity: 1; transform: translateY(9px) scale(.95) rotate(-1.2deg); }
+  .stack:hover > .far { opacity: .6; transform: translateY(17px) scale(.9) rotate(1.6deg); }
+  .stat:hover .faces .avatar { transform: translateX(calc(var(--k) * -12px)); }
   .child-card.add:hover { border-color: var(--label3); color: var(--label); }
 }
