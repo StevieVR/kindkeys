@@ -36,7 +36,7 @@ interface SyncStatement {
 }
 export interface SyncDatabase { prepare(sql: string): SyncStatement }
 
-export const MIGRATIONS = ["0001_initial.sql", "0002_alert_kinds.sql", "0003_unlink_codes.sql", "0004_profile_photos.sql", "0005_birth_dates.sql", "0006_reset_codes.sql"];
+export const MIGRATIONS = ["0001_initial.sql", "0002_alert_kinds.sql", "0003_unlink_codes.sql", "0004_profile_photos.sql", "0005_birth_dates.sql", "0006_reset_codes.sql", "0007_push_live.sql"];
 
 /** Brings a test database up to date: each statement once (D1 keeps its own list of what it ran). */
 export function migrate(db: SyncDatabase & { exec(sql: string): void }, read: (name: string) => string): void {

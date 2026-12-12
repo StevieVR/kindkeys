@@ -202,6 +202,7 @@ const ICONS = {
   "qr-code": '<rect width="5" height="5" x="3" y="3" rx="1" /><rect width="5" height="5" x="16" y="3" rx="1" /><rect width="5" height="5" x="3" y="16" rx="1" /><path d="M21 16h-3a2 2 0 0 0-2 2v3" /><path d="M21 21v.01" /><path d="M12 7v3a2 2 0 0 1-2 2H7" /><path d="M3 12h.01" /><path d="M12 3h.01" /><path d="M12 16v.01" /><path d="M16 12h1" /><path d="M21 12v.01" /><path d="M12 21v-1" />',
   "clock": '<circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" />',
   "trash-2": '<path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />',
+  "map": '<path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" /><path d="M15 5.764v15" /><path d="M9 3.236v15" />',
   "map-pin": '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" />',
   "x": '<path d="M18 6 6 18" /><path d="m6 6 12 12" />',
   "circle": '<circle cx="12" cy="12" r="10" />',
@@ -258,7 +259,11 @@ function alertKind(a) {
   if (a.level === "info") return ["shield", "Notice"];
   return ["triangle-alert", "Sent after a warning"];
 }
-const mapLink = (lat, lon, label) => h("a", { href: `https://maps.apple.com/?ll=${lat},${lon}&q=${encodeURIComponent(label)}`, target: "_blank", rel: "noopener noreferrer" }, "Map");
+/** A map icon that shows a place on ReThink's own map (where SOS was pressed, say), not in another app. */
+const mapLink = (lat, lon, title, at, sos) => h("button", {
+  type: "button", class: "btn small secondary icon-only", title: "Show on Map", "aria-label": "Show on Map",
+  onclick: (e) => { e.stopPropagation(); goMap({ pin: { lat, lon, title, at, sos: !!sos } }); },
+}, glyph("map", 18, 2));
 
 /**
  * A person's picture: their profile picture if they have one, otherwise the default contact picture, a white
@@ -980,13 +985,13 @@ function render() {
   if (!state.token) return authPage();
   if (state.view) return state.view();
   state.childId = null;
-  const page = state.tab === "alerts" ? alertsPage(null) : state.tab === "settings" ? settingsPage() : familyPage();
+  const page = state.tab === "alerts" ? alertsPage(null) : state.tab === "settings" ? settingsPage() : state.tab === "map" ? mapPage() : familyPage();
   show(page, tabBar());
 }
 
 /** The tab bar, made once and kept (see show()). `at` is the tab its pill sits behind. */
 let bar = null;
-const TABS = ["family", "alerts", "settings"];
+const TABS = ["family", "map", "alerts", "settings"];
 /** Where each tab was scrolled to, so going back to a tab finds it as you left it, as on iPhone. */
 const scrolls = {};
 
@@ -994,7 +999,7 @@ function tabBar() {
   if (!bar) {
     const tab = (id, name, label) => h("button", { type: "button", onclick: () => goTab(id) }, glyph(name, 22, 1.9), label);
     const lens = h("span", { class: "lens", "aria-hidden": "true" });
-    const buttons = [tab("family", "users", "Family"), tab("alerts", "bell", "Alerts"), tab("settings", "settings", "Settings")];
+    const buttons = [tab("family", "users", "Family"), tab("map", "map", "Map"), tab("alerts", "bell", "Alerts"), tab("settings", "settings", "Settings")];
     bar = { nav: h("nav", { class: "tabs", hidden: true }, lens, ...buttons), lens, buttons, at: -1 };
     document.body.append(bar.nav);
   }
@@ -1128,6 +1133,7 @@ function sidebar() {
     h("div", { class: "brand" }, logo(), "ReThink"),
     h("nav", { class: "side-nav", "aria-label": "ReThink" },
       item("family", glyph("users", 18, 2), "Family", () => sideGo("family")),
+      item("map", glyph("map", 18, 2), "Map", () => sideGo("map")),
       item("alerts", glyph("bell", 18, 2), "Alerts", () => sideGo("alerts"), today ? h("span", { class: "count", "aria-label": `${today} today` }, String(today)) : null),
       item("settings", glyph("settings", 18, 2), "Settings", () => sideGo("settings"))),
     h("div", { class: "side-label" }, "Children"),
@@ -1249,13 +1255,86 @@ function familyDashboard() {
 wide.addEventListener("change", () => { if (state.token) { if (state.view) state.view(); else render(); } });
 
 /** An SOS from the last day, at the top of the Family tab until it's deleted from Alerts. */
+// ---- the live map -------------------------------------------------------------------------------------
+
+/**
+ * The Map page: where each child's phone is, live while it's open (see map.js). It's kept rather than drawn again
+ * every time the family's news is fetched, so the map doesn't flicker; it asks for where the phones are every
+ * 10 seconds while it's on screen, which keeps them sending every 15 seconds.
+ */
+let mapView = null;
+let mapCode = null;
+function loadMap() {
+  if (!document.querySelector('link[href="/vendor/maplibre/maplibre-gl.css"]')) document.head.append(h("link", { rel: "stylesheet", href: "/vendor/maplibre/maplibre-gl.css" }));
+  return (mapCode ??= import("/map.js").catch((e) => { mapCode = null; throw e; }));
+}
+/** Shows the Map page: at a place ({ pin }), at a child ({ childId }), or as it was. */
+function goMap(start) {
+  if (start) { mapView?.live?.destroy(); mapView = null; state.mapStart = start; }
+  if (state.view || state.tab !== "map") { state.view = null; scrolls[state.tab] = window.scrollY; state.tab = "map"; move = "tab"; render(); window.scrollTo(0, 0); }
+}
+function mapPage() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  if (mapView && mapView.dark === dark) { requestAnimationFrame(() => mapView?.live?.resize()); pollMap(); return mapView.page; }
+  mapView?.live?.destroy();
+  const start = state.mapStart || null;
+  state.mapStart = null;
+  const box = h("div", { class: "livemap" });
+  const page = h("div", { class: "top wide-page map-page" }, h("h1", { class: "large" }, "Map"),
+    h("p", { class: "subtitle" }, "Where your children's phones are. While this is open, they send where they are every 15 seconds."), box);
+  const view = mapView = { page, dark, live: null, timer: 0, start };
+  loadMap().then((m) => {
+    if (mapView !== view) return;
+    view.live = m.liveMap(box, { dark, photo: (c) => photoUrl(c.photo) });
+    pollMap();
+  }).catch(() => box.replaceChildren(h("div", { class: "error", style: "margin:16px" }, "The map couldn't load. Check your internet connection, then try again.")));
+  return page;
+}
+async function pollMap() {
+  const view = mapView;
+  if (!view?.live) return;
+  clearTimeout(view.timer);
+  if (state.token && state.tab === "map" && !state.view && document.visibilityState === "visible") {
+    try {
+      const r = await api("POST", "/v1/family/live", {});
+      if (mapView === view) { view.live.set(r, view.start ? { pin: view.start.pin, focus: view.start.childId } : {}); view.start = null; }
+    } catch { /* offline for a moment: the next look tries again */ }
+  }
+  if (mapView === view) view.timer = setTimeout(pollMap, 10_000);
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.tab === "map" && !state.view) pollMap(); });
+
+/** Deletes an alert once the parent says so: its row folds away, then it's gone. */
+async function deleteAlert(a, rowEl, childId) {
+  const what = a.level === "sos" ? "This SOS alert" : "This alert";
+  const choice = await ask("Delete This Alert?", `${what} from ${a.childName || "your child"} will be deleted for every parent in your family. This can't be undone.`,
+    [{ label: "Cancel", value: null }, { label: "Delete", value: "delete", kind: "destructive" }]);
+  if (choice !== "delete") return;
+  try { await api("DELETE", `/v1/alerts/${a.id}`); } catch (e) { tell("Couldn't Delete the Alert", e.message); return; }
+  state.alerts = state.alerts.filter((x) => x.id !== a.id);
+  const redraw = () => (childId ? alertsPage(childId) : render());
+  if (!rowEl || reduceMotion.matches || !rowEl.animate) { redraw(); return; }
+  // It slides aside and fades, then the rows below close up over where it was.
+  const height = rowEl.offsetHeight;
+  rowEl.style.overflow = "hidden";
+  await rowEl.animate([{ transform: "none", opacity: 1 }, { transform: "translateX(-24px)", opacity: 0 }], { duration: 200, easing: "ease-in", fill: "forwards" }).finished;
+  await rowEl.animate([{ height: height + "px", paddingTop: getComputedStyle(rowEl).paddingTop, paddingBottom: getComputedStyle(rowEl).paddingBottom },
+    { height: "0px", paddingTop: "0px", paddingBottom: "0px" }], { duration: 220, easing: IOS_EASE, fill: "forwards" }).finished;
+  const section = rowEl.closest(".section");
+  if (section && section.querySelectorAll(".row").length === 1) {
+    await section.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease-out", fill: "forwards" }).finished;
+  }
+  move = null;
+  redraw();
+}
+
 function sosSection() {
   const list = state.alerts.filter((a) => a.level === "sos" && Date.now() - a.receivedAt < 86400_000);
   if (!list.length) return null;
   return section("SOS", list.map((a) => row(icon("siren"),
     h("div", { class: "grow" }, h("div", { class: "sos-title" }, a.message),
       h("div", { class: "sub" }, `${ago(a.receivedAt)}${a.lat != null ? "" : " · location unknown"}`)),
-    a.lat != null ? mapLink(a.lat, a.lon, a.childName || "SOS") : null)),
+    a.lat != null ? mapLink(a.lat, a.lon, a.message, a.occurredAt || a.receivedAt, true) : null)),
   "If they may be in danger, call the emergency services (112 or 999).");
 }
 
@@ -1553,8 +1632,8 @@ async function childPage(id) {
         row(icon("shield"), h("div", { class: "grow" }, "Block Adult Websites"), toggle(p.web.blockAdult, set((v) => { p.web.blockAdult = v; }))),
         row(icon("globe"), h("div", { class: "grow" }, "SafeSearch"), toggle(p.web.safeSearch, set((v) => { p.web.safeSearch = v; }))),
         row(icon("check"), h("div", { class: "grow" }, "Only Allowed Websites"), toggle(p.web.allowListOnly, set((v) => { p.web.allowListOnly = v; draw(); }))),
-        hostRow(p.web.allowListOnly ? "Allowed" : "Always Allow", p.web.allowed, save, draw),
-        p.web.allowListOnly ? null : hostRow("Never Allow", p.web.blocked, save, draw),
+        hostRow(p.web.allowListOnly ? "Allowed" : "Always Allow", p.web.allowed, save, draw, p.web.blocked, "Never Allow"),
+        p.web.allowListOnly ? null : hostRow("Never Allow", p.web.blocked, save, draw, p.web.allowed, "Always Allow"),
         row(icon("search"), h("div", { class: "grow" }, "Worrying Searches"), toggle(p.web.searchAlerts, set((v) => { p.web.searchAlerts = v; }))),
       ].filter(Boolean), "On Android, adult websites are blocked in every app. You're told about searches for things like self-harm or adult content (only those, never everything searched), on Android and when typed with ReThink Keyboard on iPhone."),
       section("Messages", [
@@ -1567,9 +1646,8 @@ async function childPage(id) {
       section("Location", [
         row(icon("navigation"), h("div", { class: "grow" }, "Share Location"), toggle(p.location.enabled, set((v) => { p.location.enabled = v; draw(); }))),
         p.location.enabled ? (d.location
-          ? row(h("div", { class: "grow" }, h("div", {}, `${d.location.deviceName || "Phone"} · ${ago(d.location.at)}`),
-            h("div", { class: "sub" }, `${d.location.lat.toFixed(5)}, ${d.location.lon.toFixed(5)} (within ${Math.round(d.location.accuracy || 0)} m)`)),
-          h("a", { href: `https://maps.apple.com/?ll=${d.location.lat},${d.location.lon}&q=${encodeURIComponent(c.name)}`, target: "_blank", rel: "noopener noreferrer" }, "Map"))
+          ? linkRow(() => goMap({ childId: c.id }), icon("map"), h("div", { class: "grow" }, h("div", {}, "See on Map"),
+            h("div", { class: "sub" }, `${d.location.deviceName || "Phone"} · ${ago(d.location.at)} · within ${Math.round(d.location.accuracy || 0)} m`)))
           : row(h("div", { class: "notice" }, `No location yet. ${c.name}'s phone will ask them to allow it.`))) : null,
         ...(p.location.enabled ? [
           row(icon("map-pin"), h("div", { class: "grow" }, "Arrive & Leave Alerts"), toggle(p.location.placeAlerts, set((v) => { p.location.placeAlerts = v; }))),
@@ -1663,17 +1741,42 @@ function scheduleSection(title, symbol, s, save, draw, footer) {
   ], footer);
 }
 
-function hostRow(label, list, save, draw) {
-  const input = h("input", { type: "text", placeholder: "Add a website" });
+/**
+ * A list of websites (Always Allow or Never Allow) with a box to add one: typed or pasted as an address
+ * (https://www.example.com/page works too), added with Add or Return. One that can't be added says why, under
+ * the box. [other] is the opposite list: a website can only be on one, so adding it here takes it off there.
+ */
+function hostRow(label, list, save, draw, other, otherLabel) {
+  const note = h("div", { class: "field-note", role: "status", "aria-live": "polite" });
+  const input = h("input", {
+    type: "text", placeholder: "Add a website, like example.com", autocapitalize: "none", autocomplete: "off", spellcheck: "false", inputmode: "url",
+    "aria-label": `Add a website to ${label}`, onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } },
+    oninput: () => { note.textContent = ""; input.removeAttribute("aria-invalid"); },
+  });
+  const fail = (text) => { note.textContent = text; input.setAttribute("aria-invalid", "true"); input.focus(); };
   const add = () => {
-    const host = input.value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
-    if (host.includes(".") && !list.includes(host)) { list.push(host); save(); draw(); }
+    const typed = input.value.trim();
+    if (!typed) return fail("Type a website first, like example.com.");
+    let host = "";
+    try { host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : "http://" + typed).hostname.toLowerCase(); } catch { /* not an address */ }
+    host = host.replace(/^www\./, "").replace(/\.$/, "");
+    if (!host || !/^[a-z0-9.-]+$/.test(host) || !host.includes(".") || host.startsWith(".") || host.includes("..")) {
+      return fail(`“${typed}” isn't a website address. Type the whole name, like ${/^[a-z0-9-]+$/i.test(typed) ? typed.toLowerCase() + ".com" : "example.com"}.`);
+    }
+    if (list.includes(host)) return fail(`${host} is already on this list.`);
+    const moved = other?.includes(host);
+    if (moved) other.splice(other.indexOf(host), 1);
+    list.push(host);
+    save();
+    draw();
+    toast(moved ? `${host} moved from ${otherLabel}` : `${host} added`, "globe");
   };
   return h("div", { class: "row", style: "display:block" },
     h("div", { class: "notice", style: "margin-bottom:6px" }, label),
     list.map((host) => h("div", { style: "display:flex;align-items:center;gap:8px;padding:4px 0" }, h("div", { class: "grow" }, host),
-      h("button", { class: "btn small secondary", onclick: () => { list.splice(list.indexOf(host), 1); save(); draw(); } }, "Remove"))),
-    h("div", { style: "display:flex;gap:8px;margin-top:6px" }, input, h("button", { class: "btn small", onclick: add }, "Add")));
+      h("button", { class: "btn small secondary", type: "button", onclick: () => { list.splice(list.indexOf(host), 1); save(); draw(); } }, "Remove"))),
+    h("div", { style: "display:flex;gap:8px;margin-top:6px" }, input, h("button", { class: "btn small", type: "button", onclick: add }, "Add")),
+    note);
 }
 
 function appsPage(child, p, apps, save) {
@@ -1767,8 +1870,9 @@ function alertsPage(childId) {
       h("div", { class: "grow" },
         h("div", { style: "display:flex;gap:8px" }, h("strong", { class: "grow" + (a.level === "sos" ? " sos-title" : "") }, a.childName || "ReThink"), h("span", { class: "notice" }, new Date(a.occurredAt || a.receivedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))),
         h("div", {}, a.message),
-        h("div", { class: "sub" }, [alertKind(a)[1], a.deviceName].filter(Boolean).join(" · "), a.lat != null ? [" · ", mapLink(a.lat, a.lon, a.childName || "")] : null)),
-      h("button", { class: "btn small secondary", onclick: attempt("Couldn't Delete the Alert", async () => { await api("DELETE", `/v1/alerts/${a.id}`); state.alerts = state.alerts.filter((x) => x.id !== a.id); childId ? alertsPage(childId) : render(); }) }, "Delete")))))
+        h("div", { class: "sub" }, [alertKind(a)[1], a.deviceName].filter(Boolean).join(" · "))),
+      a.lat != null ? mapLink(a.lat, a.lon, a.childName ? `${a.childName}: ${a.message}` : a.message, a.occurredAt || a.receivedAt, a.level === "sos") : null,
+      h("button", { class: "btn small secondary", onclick: (e) => deleteAlert(a, e.currentTarget.closest(".row"), childId) }, "Delete")))))
       : section(null, [row(h("div", { class: "notice" }, "No alerts. You'll see a message here if a hurtful one is sent, or one suggests your child is struggling."))]));
   if (childId) { show(page); return; }
   return page;

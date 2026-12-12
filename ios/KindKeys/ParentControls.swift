@@ -324,13 +324,6 @@ struct AddPlaceView: View {
     }
 }
 
-/// Apple Maps at a point, with a name on the pin.
-func mapsURL(lat: Double, lon: Double, name: String?) -> URL {
-    var c = URLComponents(string: "https://maps.apple.com/")!
-    c.queryItems = [URLQueryItem(name: "ll", value: "\(lat),\(lon)"), URLQueryItem(name: "q", value: name ?? "Here")]
-    return c.url!
-}
-
 // MARK: - Websites
 
 struct WebEditor: View {

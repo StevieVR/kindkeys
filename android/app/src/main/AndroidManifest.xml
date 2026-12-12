@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Staying awake between live-map locations (15 seconds apart) while a parent has the map open. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Lets ReThink list the apps on the phone, so a parent can set limits for them. -->
     <queries>
@@ -82,6 +84,18 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
+
+        <!-- Wake-ups from the server (Firebase): "check in now", when a parent changes something (data/Push.kt). -->
+        <service
+            android:name=".data.PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- Only wake-ups: Firebase's analytics and ad ID stay off. -->
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
 
         <!-- Incoming messages, only if a parent turns it on: reads message notifications (guard/IncomingWatch.kt). -->
         <service

@@ -17,17 +17,24 @@ function server() {
   const db = syncDb(sqlite);
   const clock = { now: Date.UTC(2026, 11, 6, 12) };
   const sent: { to: string; subject: string; text: string }[] = []; // the emails the server sent
+  const pushed: { token: string; data: Record<string, string> }[] = []; // the wake-ups sent to phones
+  const pending: Promise<unknown>[] = []; // work done after answering
+  const gone = new Set<string>(); // push addresses Firebase says no longer work
   async function call(method: string, path: string, body?: unknown, token?: string, ip = "10.0.0.1") {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (token) headers.Authorization = "Bearer " + token;
     const r = await handle(new Request("https://rethink.test" + path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
     }), { db, now: clock.now, ip, captcha: { siteKey: "test-site-key", verify: async (t) => t === HUMAN },
-      mail: { send: async (to, subject, text) => { sent.push({ to, subject, text }); return true } } });
+      mail: { send: async (to, subject, text) => { sent.push({ to, subject, text }); return true } },
+      push: { send: async (t, data) => { pushed.push({ token: t, data }); return gone.has(t) ? "gone" : "ok" } },
+      later: (p) => { pending.push(p) } });
     assert.ok(r, `${path} isn't an API path`);
     return { status: r.status, body: (await r.json()) as any };
   }
-  return { call, db, clock, sent };
+  /** Waits for what the server does after answering (sending wake-ups). */
+  const settle = async () => { while (pending.length) await pending.shift(); };
+  return { call, db, clock, sent, pushed, gone, settle };
 }
 
 async function parentWithChild(s: ReturnType<typeof server>, email = "parent@example.com") {
@@ -753,4 +760,92 @@ test("a child's whole date of birth", async () => {
   assert.equal((await s.call("PATCH", `/v1/children/${childId}`, { birthDate: null }, token)).status, 200);
   c = (await s.call("GET", `/v1/children/${childId}`, undefined, token)).body.child;
   assert.deepEqual([c.birthDate, c.birthYear], [null, null]);
+});
+
+test("a phone with a push address is woken when its parent changes something", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken, deviceId } = await linkedPhone(s, token, childId, "qr");
+  // No address yet: nothing is sent.
+  await s.call("POST", `/v1/devices/${deviceId}/lock`, { locked: true }, token);
+  await s.settle();
+  assert.equal(s.pushed.length, 0);
+  assert.equal((await s.call("POST", "/v1/device/checkin", { pushToken: "fcm-abc" }, deviceToken)).status, 200);
+  const woke = async (why: string, act: () => Promise<unknown>) => {
+    s.pushed.length = 0;
+    await act();
+    await s.settle();
+    assert.deepEqual(s.pushed, [{ token: "fcm-abc", data: { kind: "sync", why } }], why);
+  };
+  await woke("lock", () => s.call("POST", `/v1/devices/${deviceId}/lock`, { locked: false }, token));
+  await woke("ring", () => s.call("POST", `/v1/devices/${deviceId}/commands`, { kind: "ring" }, token));
+  await woke("rules", () => s.call("PUT", `/v1/children/${childId}/policy`, { policy: { apps: { blocked: ["com.game"] } } }, token));
+  await woke("time", () => s.call("POST", `/v1/children/${childId}/bonus`, { minutes: 15 }, token));
+  // The push says nothing about the family: only "check in".
+  assert.ok(!JSON.stringify(s.pushed).includes("Alex"));
+  // An address that no longer works is forgotten.
+  s.gone.add("fcm-abc");
+  await woke("lock", () => s.call("POST", `/v1/devices/${deviceId}/lock`, { locked: true }, token));
+  s.pushed.length = 0;
+  await s.call("POST", `/v1/devices/${deviceId}/lock`, { locked: false }, token);
+  await s.settle();
+  assert.equal(s.pushed.length, 0);
+  // Unlinking wakes it, so it hears at once that it's no longer linked.
+  await s.call("POST", "/v1/device/checkin", { pushToken: "fcm-new" }, deviceToken);
+  s.pushed.length = 0;
+  await s.call("DELETE", `/v1/devices/${deviceId}`, undefined, token);
+  await s.settle();
+  assert.deepEqual(s.pushed.map((x) => x.data.why), ["unlinked"]);
+  assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).status, 401);
+});
+
+test("the live map: looking makes phones send where they are, and stops a minute after", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId, "qr");
+  await s.call("POST", "/v1/device/checkin", { pushToken: "fcm-live" }, deviceToken);
+  // Location sharing off: nothing to show, and the phone isn't asked.
+  let map = await s.call("POST", "/v1/family/live", {}, token);
+  assert.equal(map.status, 200);
+  assert.equal(map.body.children[0].sharing, false);
+  await s.settle();
+  assert.equal(s.pushed.length, 0);
+  assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.live, false);
+
+  await s.call("PUT", `/v1/children/${childId}/policy`, { policy: { location: { enabled: true } } }, token);
+  await s.settle();
+  s.pushed.length = 0;
+  map = await s.call("POST", "/v1/family/live", { childId }, token);
+  assert.equal(map.body.children[0].sharing, true);
+  assert.equal(map.body.children[0].devices[0].location, null);
+  await s.settle();
+  assert.deepEqual(s.pushed.map((x) => x.data.why), ["live"]);
+  assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.live, true);
+  const sentAt = s.clock.now;
+  const sent = await s.call("POST", "/v1/device/location", { lat: 51.5, lon: -0.12, accuracy: 12, at: sentAt }, deviceToken);
+  assert.equal(sent.body.live, true);
+  // Looking again while it's sending doesn't wake it again.
+  s.clock.now += 10_000;
+  map = await s.call("POST", "/v1/family/live", {}, token);
+  await s.settle();
+  assert.deepEqual(s.pushed.map((x) => x.data.why), ["live"]);
+  // Gone quiet (asleep) for over 30 seconds: woken again, but not on every look.
+  s.clock.now += 25_000;
+  await s.call("POST", "/v1/family/live", {}, token);
+  await s.call("POST", "/v1/family/live", {}, token);
+  await s.settle();
+  assert.deepEqual(s.pushed.map((x) => x.data.why), ["live", "live"]);
+  assert.deepEqual(map.body.children[0].devices[0].location, { lat: 51.5, lon: -0.12, accuracy: 12, at: sentAt });
+  // A minute after the last look, the phone is told to stop.
+  s.clock.now += 61_000;
+  assert.equal((await s.call("POST", "/v1/device/location", { lat: 51.5, lon: -0.12, at: s.clock.now }, deviceToken)).body.live, false);
+  assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.live, false);
+  // Every 15 seconds for an hour is allowed.
+  for (let i = 0; i < 240; i++) {
+    s.clock.now += 1;
+    assert.equal((await s.call("POST", "/v1/device/location", { lat: 51.5, lon: -0.12, at: s.clock.now }, deviceToken)).status, 200);
+  }
+  // Another family's child can't be watched.
+  const other = await parentWithChild(s, "other@example.com");
+  assert.equal((await s.call("POST", "/v1/family/live", { childId: other.childId }, token)).status, 404);
 });

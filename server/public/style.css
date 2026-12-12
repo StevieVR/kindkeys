@@ -376,8 +376,10 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   /* Something waiting: cards stacked behind its card, out of sight until the pointer's over it. */
   .stack { position: relative; display: grid; }
   .stack > .stat { position: relative; z-index: 1; }
+  /* The cards behind only show: the pointer over them isn't over the card, so they and its shadow go together. */
   .stack > i { position: absolute; inset: 0; border-radius: 16px; background: var(--cell); border: 1px solid var(--edge); box-shadow: var(--shadow);
-    opacity: 0; transform-origin: 50% 100%; transition: transform .4s var(--ease), opacity .4s var(--ease); }
+    opacity: 0; transform-origin: 50% 100%; pointer-events: none;
+    transition: transform .26s var(--ease), opacity .2s ease-out; }
   /* The children's pictures, overlapping, in the corner of the screen time card. */
   .stat { position: relative; }
   .faces { display: none; position: absolute; top: 14px; right: 16px; }
@@ -434,8 +436,81 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   .side-item:hover:not(.on) { background: var(--fill); color: var(--label); }
   .side-item:hover:not(.on) .glyph { color: var(--label); }
   button.stat:is(:hover, .hover), .child-card:is(:hover, .hover):not(.add) { box-shadow: var(--lift); }
-  .stack:is(:hover, .hover) > .near { opacity: 1; transform: translateY(9px) scale(.95) rotate(-1.2deg); }
-  .stack:is(:hover, .hover) > .far { opacity: .6; transform: translateY(17px) scale(.9) rotate(1.6deg); }
+  /* Stacked straight down like a phone's notifications, each a little narrower, the far one a moment later. */
+  .stack:is(:hover, .hover) > i { transition: transform .5s cubic-bezier(.3, 1.3, .5, 1), opacity .25s ease-out; }
+  .stack:is(:hover, .hover) > .near { opacity: 1; transform: translateY(8px) scaleX(.95); }
+  .stack:is(:hover, .hover) > .far { opacity: .55; transform: translateY(15px) scaleX(.89); transition-delay: .05s; }
   .stat:is(:hover, .hover) .faces .avatar { transform: translate3d(calc(var(--k) * -12px), 0, 0); }
   .child-card.add:hover { border-color: var(--label3); color: var(--label); }
 }
+
+/* ---- The live map (map.js): the map fills the page, with the family in a card over its corner. ---- */
+.livemap { position: relative; overflow: hidden; border-radius: 16px; border: 1px solid var(--edge); background: var(--cell2); box-shadow: var(--shadow); }
+/* (MapLibre's own styles make the map position: relative; it has to fill the box.) */
+.livemap > .livemap-canvas { position: absolute; inset: 0; }
+.livemap-list { position: absolute; left: 12px; top: 12px; width: 300px; max-height: calc(100% - 24px); overflow: auto; z-index: 2;
+  background: var(--bar); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--lift); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.livemap-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: none;
+  font: inherit; color: var(--label); text-align: left; cursor: pointer; transition: background .15s; }
+.livemap-row:disabled { cursor: default; }
+.livemap-row.on { background: var(--fill); }
+@media (hover: hover) { .livemap-row:not(:disabled):hover { background: var(--fill); } }
+.livemap-text { min-width: 0; flex: 1; }
+.livemap-name { font-weight: 600; font-size: 15px; }
+.livemap-sub { color: var(--label2); font-size: 13px; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.livemap-empty { color: var(--label2); font-size: 14px; padding: 10px 12px; }
+.livemap-avatar { flex: none; border-radius: 50%; overflow: hidden; background: var(--face); display: grid; place-items: center; }
+.livemap-avatar svg { width: 100%; height: 100%; }
+.livemap-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Live: a dot that breathes. */
+.livemap-live { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--label); animation: livemap-breathe 1.8s ease-in-out infinite; }
+@keyframes livemap-breathe { 50% { opacity: .35; transform: scale(.8); } }
+/* A child on the map: their picture in a white ring, pointing at where they are. */
+.livemap-pin { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.livemap-pin .livemap-avatar { border: 3px solid #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .28); box-sizing: border-box; transition: transform .2s var(--ease); }
+.livemap-pin:hover .livemap-avatar { transform: scale(1.06); }
+.livemap-tip { width: 12px; height: 12px; background: #fff; transform: rotate(45deg); margin-top: -8px; box-shadow: 3px 3px 6px rgba(0, 0, 0, .12); border-radius: 0 0 3px 0; }
+.livemap-pin.live::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
+  background: rgba(17, 17, 17, .35); animation: livemap-ping 1.8s ease-out infinite; z-index: -1; }
+:root[data-theme="dark"] .livemap-pin.live::after { background: rgba(255, 255, 255, .45); }
+@keyframes livemap-ping { from { transform: scale(.6); opacity: 1; } to { transform: scale(3.2); opacity: 0; } }
+.livemap-pin.old .livemap-avatar { filter: grayscale(1) opacity(.75); }
+.livemap-place { padding: 3px 9px; border-radius: 999px; background: var(--cell); color: var(--label); font-size: 12px; font-weight: 600;
+  border: 1px solid var(--edge); box-shadow: var(--shadow); pointer-events: none; white-space: nowrap; }
+.livemap-sos-pin, .livemap-sos-dot { display: grid; place-items: center; border-radius: 50%; background: var(--red); color: #fff; font-weight: 800; letter-spacing: .02em; }
+.livemap-sos-pin { width: 44px; height: 44px; font-size: 13px; border: 3px solid #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .28); }
+.livemap-sos-dot { flex: none; width: 40px; height: 40px; font-size: 12px; }
+.livemap .maplibregl-ctrl-group { border-radius: 10px; box-shadow: var(--lift); }
+.livemap .maplibregl-ctrl-attrib { font-size: 11px; }
+:root[data-theme="dark"] .livemap .maplibregl-ctrl-attrib { background: rgba(28, 28, 30, .8); color: #aaa; }
+:root[data-theme="dark"] .livemap .maplibregl-ctrl-attrib a { color: #ddd; }
+:root[data-theme="dark"] .livemap .maplibregl-ctrl-attrib-button { filter: invert(1); }
+:root[data-theme="dark"] .livemap .maplibregl-ctrl-group { background: #2c2c2e; }
+:root[data-theme="dark"] .livemap .maplibregl-ctrl-group button + button { border-top-color: #3a3a3c; }
+:root[data-theme="dark"] .livemap .maplibregl-ctrl-icon { filter: invert(1); }
+.map-page .livemap { height: calc(100vh - 170px); min-height: 420px; }
+.map-mini { height: 220px; margin: 0; border-radius: 0; border: 0; box-shadow: none; }
+.map-mini .livemap-list { display: none; }
+@media (max-width: 700px) {
+  .livemap-list { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 38%; }
+  /* On a phone: the map fills the screen between the title and the tab bar. */
+  .map-page .subtitle { display: none; }
+  .map-page .livemap { height: calc(100dvh - 205px); min-height: 360px; }
+}
+@media (prefers-reduced-motion: reduce) { .livemap-live, .livemap-pin.live::after { animation: none; } }
+.livemap-dot-pin { width: 18px; height: 18px; border-radius: 50%; background: var(--label); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
+.livemap-dot-big { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); }
+.livemap-dot-big::after { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--label); }
+/* A button that's only an icon (Show on Map), the same height as the small buttons beside it. */
+.btn.icon-only { display: inline-flex; align-items: center; justify-content: center; padding: 0; width: 34px; min-width: 34px; height: 30px; }
+/* What's wrong with something typed, under its box. */
+.field-note { color: var(--red); font-size: 13px; margin-top: 6px; }
+.field-note:empty { display: none; }
+input[aria-invalid="true"] { box-shadow: 0 0 0 2px var(--red-soft); border-color: var(--red) !important; }
+
+/* The map alone, inside the Android parent app (map.html). The page is see-through, showing the app's own
+   background, and the map shows once the app has handed it the first answer, so it never flashes the wrong theme. */
+html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overflow: hidden; background: transparent !important; }
+.map-embed #map.livemap { position: fixed; inset: 0; border: 0; border-radius: 0; box-shadow: none; visibility: hidden; }
+.map-embed.ready #map.livemap { visibility: visible; }

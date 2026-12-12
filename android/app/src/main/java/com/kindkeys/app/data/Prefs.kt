@@ -152,6 +152,20 @@ class Prefs(context: Context) {
     var lastAppsUpload: Long
         get() = sp.getLong("last_apps_upload", 0)
         set(v) = sp.edit().putLong("last_apps_upload", v).apply()
+    var lastUsageUpload: Long
+        get() = sp.getLong("last_usage_upload", 0)
+        set(v) = sp.edit().putLong("last_usage_upload", v).apply()
+    /** Firebase's address for waking this phone, and whether the server has it. */
+    var pushToken: String?
+        get() = str("push_token")
+        set(v) = put("push_token", v)
+    var pushTokenSent: String?
+        get() = str("push_token_sent")
+        set(v) = put("push_token_sent", v)
+    /** A parent has the live map open: where the phone is goes up every 15 seconds. */
+    var live: Boolean
+        get() = sp.getBoolean("live", false)
+        set(v) = sp.edit().putBoolean("live", v).apply()
     /** Location sharing: the newest point sent (ms). */
     var lastLocationAt: Long
         get() = sp.getLong("last_location_at", 0)
@@ -198,8 +212,10 @@ class Prefs(context: Context) {
     fun clear() {
         val server = str("server")
         val theme = str("theme")
+        val push = str("push_token") // this copy of the app's, not the account's: sent again once linked again
         sp.edit().clear().apply()
         if (server != null) put("server", server)
+        if (push != null) put("push_token", push)
         if (theme != null) put("theme", theme) // the phone's choice, not the account's
     }
 

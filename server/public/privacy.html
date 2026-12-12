@@ -42,7 +42,7 @@
   <p><strong>Searches</strong> (Android, and on iPhone when typed with ReThink Keyboard): searches are checked on the phone. Only searches for things like self-harm or adult content are sent to you, never everything searched.</p>
   <p><strong>Screen time and apps:</strong> how many minutes each app is used each day, and the apps on the phone with their category, for limits and the screen time you see.</p>
   <p><strong>Websites:</strong> on Android, website rules are applied on the phone. The addresses your child visits aren't sent to ReThink. To block adult websites in every app, the phone asks Cloudflare's family DNS service (1.1.1.3) to look up website names; Cloudflare's own privacy policy covers that.</p>
-  <p><strong>Location</strong> (only if you turn it on and your child allows it): where the phone is, so you can see it, and to tell you when your child arrives at or leaves places you add. If your child presses SOS, where the phone is at that moment is sent with it.</p>
+  <p><strong>Location</strong> (only if you turn it on and your child allows it): where the phone is, so you can see it, and to tell you when your child arrives at or leaves places you add. If your child presses SOS, where the phone is at that moment is sent with it. While a parent has the live map open, the phone sends where it is every 15 seconds; a minute after they close it, it goes back to its usual pace.</p>
   <p><strong>Requests:</strong> what your child asks for, such as more time, an app, a website or a new name or picture, and your answer. A picture that isn't allowed is deleted.</p>
 
   <h2>Why ReThink is allowed to use it</h2>
@@ -55,7 +55,7 @@
 
   <h2>Who can see it</h2>
   <p>Only the parents in your family. ReThink doesn't sell or share data with anyone else, and doesn't use advertising or analytics.</p>
-  <p>ReThink runs on Cloudflare, which stores the data and may process it in countries outside your own, under its standard data protection terms. Password reset emails are sent by Resend, which gets only your email address, your first name and the code, under its own data protection terms.</p>
+  <p>ReThink runs on Cloudflare, which stores the data and may process it in countries outside your own, under its standard data protection terms. Password reset emails are sent by Resend, which gets only your email address, your first name and the code, under its own data protection terms. On Android, Google's Firebase Cloud Messaging wakes a child's phone when you change something, so it happens straight away: the message only says "check in now" and carries no personal data, and Firebase's analytics and advertising ID are turned off. Maps on the website and Android come from OpenFreeMap (OpenStreetMap data): the parent's browser or phone fetches the map pictures for the area shown, but never your children's locations, which only ReThink has. On iPhone, maps come from Apple.</p>
 
   <h2>How long it's kept</h2>
   <ul>

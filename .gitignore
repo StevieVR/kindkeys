@@ -11,6 +11,9 @@ android/.gradle/
 android/.kotlin/
 **/build/
 android/local.properties
+# Firebase settings for your own project (see android/app/build.gradle.kts) and its server key
+android/app/google-services.json
+*firebase-adminsdk*.json
 
 # iOS build output and generated project
 ios/build/

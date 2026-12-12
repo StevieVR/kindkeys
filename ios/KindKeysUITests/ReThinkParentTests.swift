@@ -93,6 +93,9 @@ final class ReThinkParentTests: XCTestCase {
             app.navigationBars.buttons.firstMatch.tap()
         }
 
+        app.tabBars.buttons["Map"].tap()
+        sleep(5)
+        shot("parent-map")
         app.tabBars.buttons["Alerts"].tap()
         sleep(1)
         shot("parent-alerts")

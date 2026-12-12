@@ -53,6 +53,23 @@ API key that can only send, then `npx wrangler pages secret put RESEND_API_KEY` 
 they're set, the website and apps say passwords can't be reset yet. On this computer, without them, the
 server shows each code in its own window instead of emailing it.
 
+**Instant changes on Android phones** (rules, Lock, Make Sound, the live map) use Firebase Cloud Messaging,
+which is free. Without it, a child's phone still checks in every 30 seconds while it's in use and when its
+screen comes on, but a phone that's asleep can be slow. To set it up: make a Firebase project at
+[console.firebase.google.com](https://console.firebase.google.com) (Google Analytics off), add an Android app
+with the package name `com.kindkeys.app`, download its `google-services.json` and put it in `android/app/`
+(it isn't saved in git), then build the app again. For the server, in Project settings › Service accounts,
+make a private key, and give Pages the whole JSON file: `npx wrangler pages secret put FCM_SERVICE_ACCOUNT`
+in `server/pages` (paste it, then delete the file). On this computer, set the `FCM_SERVICE_ACCOUNT`
+environment variable to the same JSON. The messages carry no personal data, only "check in now".
+
+**The live map** draws [OpenFreeMap](https://openfreemap.org)'s maps (OpenStreetMap data; free, no account or
+key) with MapLibre (`public/vendor/maplibre`, BSD licence, in `public/licenses/`). On iPhone it's Apple's
+MapKit. While a parent has the map open, the website or app asks `POST /v1/family/live` every 10 seconds, which
+keeps the children's phones sending where they are every 15 seconds; a minute after the parent stops looking,
+they go back to their usual pace. The Android app shows the website's `map.html` and hands it the answers
+itself, so that page never holds a sign-in.
+
 ## How it keeps families' data safe
 
 - Passwords: PBKDF2-SHA256, 100,000 rounds, salted. Sign-in tokens and phone tokens are stored only as

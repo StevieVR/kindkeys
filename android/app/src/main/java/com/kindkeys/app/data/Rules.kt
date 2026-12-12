@@ -87,7 +87,20 @@ class Rules(json: JSONObject) {
     fun appBlock(
         pkg: String, name: String, day: Int, minute: Int, used: Map<String, Int>, bonus: Int,
         locked: Boolean, waiting: Set<String>, categoryOf: (String) -> String? = { null },
+    ): Block? = appBlock(pkg, name, day, minute, { used }, bonus, locked, waiting, categoryOf)
+
+    /**
+     * Whether [pkg] can be used now. Rules are checked in this order, and the first that applies is shown:
+     * always allowed (nothing stops it), locked, downtime, school time, blocked, waiting for a parent's OK, then the
+     * time limits: the daily limit for everything, the app's own limit, then its category's (games, social...).
+     * Every limit has to have time left, so whichever runs out first stops the app; extra time adds to each.
+     * Today's minutes ([usedNow]) are only read if a limit needs them, so a blocked app is covered at once.
+     */
+    fun appBlock(
+        pkg: String, name: String, day: Int, minute: Int, usedNow: () -> Map<String, Int>, bonus: Int,
+        locked: Boolean, waiting: Set<String>, categoryOf: (String) -> String? = { null },
     ): Block? {
+        val used by lazy(LazyThreadSafetyMode.NONE, usedNow)
         if (pkg in alwaysAllowed) return null
         if (locked) return Block(BlockKind.LOCKED, "This Phone Is Locked", "Your parent locked this phone for now. Calls and always-allowed apps still work.")
         if (downtime.activeAt(day, minute)) {

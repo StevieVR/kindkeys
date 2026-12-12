@@ -5,7 +5,7 @@
   "description": "ReThink's server: parent accounts, linked phones, rules, alerts. Runs on Cloudflare Workers + D1, or Node 22.18+ for testing.",
   "scripts": {
     "start": "node src/node.ts",
-    "test": "node --test test/api.test.ts",
+    "test": "node --test test/api.test.ts test/push.test.ts",
     "demo": "node scripts/demo.ts",
     "db:create": "npx wrangler d1 create rethink",
     "db:migrate": "npx wrangler d1 migrations apply rethink --remote",

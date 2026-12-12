@@ -113,6 +113,7 @@ class Glyph(ctx: Context, name: String, private var color: Int, filled: Boolean 
             "person.2" to R.drawable.ms_group_fill1,
             "bell" to R.drawable.ms_notifications_fill1,
             "gear" to R.drawable.ms_settings_fill1,
+            "map" to R.drawable.ms_map_fill1,
         )
         private val OUTLINED = mapOf(
             "circle" to R.drawable.ms_circle,
@@ -166,6 +167,8 @@ class Glyph(ctx: Context, name: String, private var color: Int, filled: Boolean 
             "house" to R.drawable.ms_home,
             "fingerprint" to R.drawable.ms_fingerprint,
             "backspace" to R.drawable.ms_backspace,
+            "phone" to R.drawable.ms_call,
+            "map" to R.drawable.ms_map,
         )
 
         fun resource(name: String, filled: Boolean = false) =
@@ -572,6 +575,8 @@ class Page(
     private val barColour = ctx.col(R.color.bg)
     private val barScrolled = ctx.col(R.color.bar_scrolled)
     private var under = -1f
+    /** A view filling the page under the bar in place of the scrolling list (the map), if [fill] was called. */
+    private var filler: View? = null
 
     init {
         if (Build.VERSION.SDK_INT >= 30) activity.window.setDecorFitsSystemWindows(false)
@@ -634,12 +639,27 @@ class Page(
             bar.setPadding(left, top, right, 0)
             val tabSpace = if (tabs != null) ctx.dp(80 + 24) else ctx.dp(32)
             content.setPadding(left + ctx.dp(16), top + barHeight, right + ctx.dp(16), bottom + tabSpace)
+            filler?.let { f ->
+                f.layoutParams = (f.layoutParams as FrameLayout.LayoutParams).apply {
+                    topMargin = top + barHeight
+                    bottomMargin = if (tabs != null) ctx.dp(80) + sysBottom(insets) else bottom
+                }
+            }
             // The navigation bar reaches down behind the phone's own buttons or gesture bar.
             tabs?.inset(left, right, sysBottom(insets))
             insets
         }
         (activity as? IosActivity)?.setBack(back)
         (activity as? IosActivity)?.show(root, title) ?: activity.setContentView(root)
+        root.requestApplyInsets()
+    }
+
+    /** Fills the page between the bar and the tabs with [v] (the map) instead of the scrolling list. */
+    fun fill(v: View) {
+        root.removeView(scroll)
+        filler = v
+        root.addView(v, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        bar.setBackgroundColor(barScrolled)
         root.requestApplyInsets()
     }
 

@@ -10,9 +10,14 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.text.format.DateUtils
+import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -26,6 +31,7 @@ import com.kindkeys.app.data.Rules
 import com.kindkeys.app.data.Schedule
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -47,6 +53,7 @@ class ParentActivity : IosActivity() {
     private var page: Page? = null
     private var saveTask: Runnable? = null
     private var linkPoll: Runnable? = null
+    private var resumed = false
 
     private val token get() = prefs.parentToken
     private val api get() = prefs.api
@@ -66,13 +73,22 @@ class ParentActivity : IosActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         refresh()
         main.postDelayed(timer, 20_000)
+        if (mapView != null) pollLive()
     }
 
     override fun onPause() {
+        resumed = false
         main.removeCallbacks(timer)
+        main.removeCallbacks(livePoll)
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        dropMap()
+        super.onDestroy()
     }
 
     private val timer = object : Runnable {
@@ -91,12 +107,12 @@ class ParentActivity : IosActivity() {
                 family = f; alerts = a.optJSONArray("alerts") ?: JSONArray(); requests = q.optJSONArray("requests") ?: JSONArray()
                 shown = Triple(f, alerts, requests)
                 loadError = null
-                if (pushed == null) render(keepScroll = true)
+                if (pushed == null && tab != "map") render(keepScroll = true)
                 then()
             }.onFailure {
                 if (it is ApiException && it.code == 401) return@onFailure signOut()
                 loadError = friendly(it)
-                if (pushed == null && family == null) render()
+                if (pushed == null && family == null && tab != "map") render()
             }
         }
     }
@@ -116,7 +132,9 @@ class ParentActivity : IosActivity() {
     private fun render(keepScroll: Boolean = false) {
         val y = if (keepScroll) page?.scrollY ?: 0 else 0
         pushed = null
+        dropMap()
         when (tab) {
+            "map" -> mapTab()
             "alerts" -> alertsTab()
             "settings" -> settingsTab()
             else -> familyTab()
@@ -124,7 +142,8 @@ class ParentActivity : IosActivity() {
         if (y > 0) page?.scrollTo(y)
     }
 
-    private fun tabs() = TabBar(this, listOf(Triple("family", "Family", "person.2"), Triple("alerts", "Alerts", "bell"), Triple("settings", "Settings", "gear")), tab) {
+    private fun tabs() = TabBar(this, listOf(Triple("family", "Family", "person.2"), Triple("map", "Map", "map"),
+        Triple("alerts", "Alerts", "bell"), Triple("settings", "Settings", "gear")), tab) {
         tab = it
         render()
     }
@@ -132,6 +151,7 @@ class ParentActivity : IosActivity() {
     /** Shows a page pushed on top of the tabs. */
     private fun open(view: () -> Unit) {
         stopLinkPoll()
+        dropMap()
         hint(IosActivity.Move.PUSH)
         pushed = view
         view()
@@ -167,8 +187,8 @@ class ParentActivity : IosActivity() {
         val sos = (0 until alerts.length()).map { alerts.getJSONObject(it) }
             .filter { it.optString("level") == "sos" && System.currentTimeMillis() - it.optLong("receivedAt") < 86_400_000L }
         if (sos.isNotEmpty()) p.section("SOS", "If they may be in danger, call the emergency services (112 or 999).") {
-            for (a in sos) row(a.optString("message"), sub = ago(a.optLong("receivedAt")) + if (a.isNull("lat")) " · location unknown" else " · Open in Maps",
-                icon = icon("sos"), chevron = true, bold = true) { if (!a.isNull("lat")) openMap(a.optDouble("lat"), a.optDouble("lon"), a.optString("childName")) else open { alertDetail(a, null) } }
+            for (a in sos) row(a.optString("message"), sub = ago(a.optLong("receivedAt")) + if (a.isNull("lat")) " · location unknown" else " · Show on Map",
+                icon = icon("sos"), chevron = true, bold = true) { if (!a.isNull("lat")) showOnMap(pinOf(a)) else open { alertDetail(a, null) } }
         }
         if (requests.length() > 0) p.section("Requests") { for (i in 0 until requests.length()) requestRow(this, requests.getJSONObject(i)) }
         val kids = f.optJSONArray("children") ?: JSONArray()
@@ -497,8 +517,9 @@ class ParentActivity : IosActivity() {
             if (loc.optBoolean("enabled")) {
                 val l = d.optJSONObject("location")
                 if (l == null) row("No location yet", sub = "$name's phone will ask them to allow it.")
-                else row("${l.optString("deviceName").ifEmpty { "Phone" }} · ${ago(l.optLong("at"))}", sub = "Within ${l.optInt("accuracy")} m · Open in Maps", chevron = true) {
-                    openMap(l.optDouble("lat"), l.optDouble("lon"), name)
+                else row("${l.optString("deviceName").ifEmpty { "Phone" }} · ${ago(l.optLong("at"))}", sub = "Within ${l.optInt("accuracy")} m · See on Map",
+                    icon = icon("map"), chevron = true) {
+                    showOnMap(JSONObject().put("focus", id))
                 }
                 toggle("Arrive & Leave Alerts", loc.optBoolean("placeAlerts", true), icon("mappin")) { loc.put("placeAlerts", it); save() }
                 val places = loc.optJSONArray("places") ?: JSONArray().also { loc.put("places", it) }
@@ -507,8 +528,8 @@ class ParentActivity : IosActivity() {
                     val r = pl.optInt("radius", 150)
                     row(pl.optString("name"), sub = "Within " + (if (r < 1000) "$r m" else "${r / 1000.0} km".replace(".0 ", " ")),
                         icon = icon(if (pl.optString("name").contains("home", true)) "house" else "mappin"), chevron = true) {
-                        iosMenu(pl.optString("name"), listOf("Open in Maps", "Remove")) { k ->
-                            if (k == 0) openMap(pl.optDouble("lat"), pl.optDouble("lon"), pl.optString("name"))
+                        iosMenu(pl.optString("name"), listOf("Show on Map", "Remove")) { k ->
+                            if (k == 0) showOnMap(JSONObject().put("pin", JSONObject().put("lat", pl.optDouble("lat")).put("lon", pl.optDouble("lon")).put("title", pl.optString("name"))))
                             else { places.remove(i); save(); redraw() }
                         }
                     }
@@ -682,8 +703,120 @@ class ParentActivity : IosActivity() {
         ), listOf(field))
     }
 
-    private fun openMap(lat: Double, lon: Double, label: String) {
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(label)})"))) }
+    // ---- the live map ---------------------------------------------------------------------------------------
+    // The website's map page (map.html), in a WebView: this phone asks the server where the children are every
+    // 10 seconds while it's on screen (which keeps their phones sending every 15 seconds) and hands the page the
+    // answer, so the page itself never holds the sign-in. Maps are OpenFreeMap's (OpenStreetMap), free and keyless.
+
+    private var mapView: WebView? = null
+    private var mapLoaded = false
+    /** What the map starts on, for its first answer: { pin: {...} } or { focus: childId }. */
+    private var mapStart: JSONObject? = null
+    private val photosSent = HashSet<String>()
+    private val livePoll = Runnable { pollLive() }
+
+    /** Where an alert happened, marked on the map. */
+    private fun pinOf(a: JSONObject) = JSONObject().put("pin", JSONObject()
+        .put("lat", a.optDouble("lat")).put("lon", a.optDouble("lon"))
+        .put("at", a.optLong("occurredAt").takeIf { it > 0 } ?: a.optLong("receivedAt"))
+        .put("title", a.optString("message")).put("sos", a.optString("level") == "sos"))
+
+    /** Opens the Map tab on [start]: a place marked ({ pin }) or a child ({ focus }). */
+    private fun showOnMap(start: JSONObject) {
+        flushSave()
+        mapStart = start
+        tab = "map"
+        render()
+    }
+
+    private fun mapTab() {
+        val p = page(Page(this, "Map", tabs = tabs(), large = false))
+        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val web = WebView(this).apply {
+            setBackgroundColor(col(R.color.bg))
+            contentDescription = "Map"
+            settings.javaScriptEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.setGeolocationEnabled(false)
+            webViewClient = object : WebViewClient() {
+                // Only the map shows here: its links (the map's credits) open in the browser.
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+                    return true
+                }
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (view !== mapView) return
+                    mapLoaded = true
+                    pollLive()
+                }
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (request.isForMainFrame && view === mapView) mapFailed()
+                }
+            }
+        }
+        mapView = web
+        mapLoaded = false
+        photosSent.clear()
+        p.fill(web)
+        web.loadUrl("${prefs.serverUrl.trimEnd('/')}/map.html?theme=${if (dark) "dark" else "light"}")
+    }
+
+    private fun mapFailed() {
+        dropMap()
+        val p = page(Page(this, "Map", tabs = tabs()))
+        p.subtitle("The map couldn't be loaded. Check your internet connection, then try again.")
+        p.section { action("Try Again") { render() } }
+    }
+
+    /** Asks the server where the children are, hands the map the answer, and asks again in 10 seconds. */
+    private fun pollLive() {
+        main.removeCallbacks(livePoll)
+        val web = mapView ?: return
+        if (!mapLoaded || !resumed || pushed != null) return
+        val t = token ?: return
+        val a = api
+        val start = mapStart
+        bg({ a.post("/v1/family/live", t) }) { r ->
+            if (mapView !== web) return@bg
+            r.onSuccess { answer ->
+                web.evaluateJavascript("window.rethinkMap ? rethinkMap.set($answer, ${start ?: "{}"}) : false") { ok ->
+                    if (ok == "true" && mapStart === start) mapStart = null
+                }
+                sendPhotos(web, answer)
+            }.onFailure { if (it is ApiException && it.code == 401) return@bg signOut() }
+            main.postDelayed(livePoll, 10_000)
+        }
+    }
+
+    /** Each child's picture, handed to the map once (as a data: address: the page can't fetch it without the sign-in). */
+    private fun sendPhotos(web: WebView, answer: JSONObject) {
+        val kids = answer.optJSONArray("children") ?: return
+        for (i in 0 until kids.length()) {
+            val id = kids.getJSONObject(i).photo() ?: continue
+            if (!photosSent.add(id)) continue
+            Photos.load(this, id) { bmp ->
+                if (bmp == null || mapView !== web) { photosSent.remove(id); return@load }
+                bg({
+                    val out = ByteArrayOutputStream()
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+                    "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                }) { r ->
+                    r.onSuccess { url -> if (mapView === web) web.evaluateJavascript("window.rethinkMap && rethinkMap.photo(${JSONObject.quote(id)}, ${JSONObject.quote(url)})", null) }
+                }
+            }
+        }
+    }
+
+    /** Stops the map and its asking, when another page takes its place. */
+    private fun dropMap() {
+        main.removeCallbacks(livePoll)
+        val web = mapView ?: return
+        mapView = null
+        mapLoaded = false
+        // After the page has slid away, so it doesn't go blank while it's still on screen.
+        main.postDelayed({ web.stopLoading(); web.destroy() }, 600)
     }
 
     private fun hostsPage(child: JSONObject, policy: JSONObject, key: String) {
@@ -933,7 +1066,7 @@ class ParentActivity : IosActivity() {
             else -> "Sent after ReThink warned that it may be hurtful."
         }) {
             view(TextView(this@ParentActivity).apply { text = a.optString("message"); textSize = 19f; setTextColor(col(R.color.ink)); setTextIsSelectable(true) })
-            if (!a.isNull("lat")) action("Open in Maps", icon = icon("mappin")) { openMap(a.optDouble("lat"), a.optDouble("lon"), a.optString("childName")) }
+            if (!a.isNull("lat")) action("Show on Map", icon = icon("map")) { showOnMap(pinOf(a)) }
         }
         p.section("Details") {
             fun detail(k: String, v: String?) { if (!v.isNullOrBlank() && v != "null") row(k, value = v) }

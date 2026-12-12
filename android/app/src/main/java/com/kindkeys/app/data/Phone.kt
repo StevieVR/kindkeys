@@ -44,42 +44,66 @@ object Usage {
 
     class Day(val minutes: Map<String, Int>, val opens: Map<String, Int>)
 
-    /** Minutes each app was on screen today, from midnight. Home screens and ReThink itself don't count. */
+    /**
+     * Minutes each app was on screen today, from midnight. Home screens and ReThink itself don't count.
+     * Each of an app's screens is timed by itself (from when it's shown until it's paused), because moving between
+     * two screens of one app shows the new one before the old one stops; timing by app alone lost those minutes.
+     */
     fun today(c: Context, now: Long = System.currentTimeMillis()): Day {
         if (!hasAccess(c)) return Day(emptyMap(), emptyMap())
         val start = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val skip = ignored(c)
-        val ms = HashMap<String, Long>()
-        val opens = HashMap<String, Int>()
-        val open = HashMap<String, Long>()
-        val seen = HashSet<String>()
-        var last: String? = null
         val events = runCatching { c.getSystemService(UsageStatsManager::class.java).queryEvents(start, now) }.getOrNull()
             ?: return Day(emptyMap(), emptyMap())
+        val list = ArrayList<Shown>()
         val e = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
-            val pkg = e.packageName ?: continue
-            when (e.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> {
-                    if (pkg !in open) open[pkg] = e.timeStamp
-                    if (pkg != last && pkg !in skip) opens[pkg] = (opens[pkg] ?: 0) + 1
-                    last = pkg
-                    seen += pkg
+            val kind = when (e.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> Shown.RESUMED
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> Shown.PAUSED
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN -> Shown.SCREEN_OFF
+                else -> continue
+            }
+            list += Shown(e.packageName ?: continue, e.className, kind, e.timeStamp)
+        }
+        return count(list, start, now, ignored(c))
+    }
+
+    /** One of the phone's records of a screen being shown or hidden (for [count]). */
+    class Shown(val pkg: String, val screen: String?, val kind: Int, val at: Long) {
+        companion object { const val RESUMED = 1; const val PAUSED = 2; const val SCREEN_OFF = 3 }
+    }
+
+    /** Adds up [list] (oldest first) into minutes and opens per app, from [start] to [now]. Apps in [skip] don't count. */
+    fun count(list: List<Shown>, start: Long, now: Long, skip: Set<String>): Day {
+        val ms = HashMap<String, Long>()
+        val opens = HashMap<String, Int>()
+        val open = HashMap<String, Pair<String, Long>>() // screen -> (app, shown since)
+        val seen = HashSet<String>()
+        var last: String? = null
+        fun add(pkg: String, from: Long, to: Long) { if (to > from) ms[pkg] = (ms[pkg] ?: 0) + (to - from) }
+        for (e in list) {
+            val key = e.pkg + "/" + (e.screen ?: "")
+            when (e.kind) {
+                Shown.RESUMED -> {
+                    if (key !in open) open[key] = e.pkg to e.at
+                    if (e.pkg != last && e.pkg !in skip) opens[e.pkg] = (opens[e.pkg] ?: 0) + 1
+                    last = e.pkg
+                    seen += key
                 }
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
-                    val from = open.remove(pkg) ?: if (pkg !in seen) start else null // open since before midnight
-                    if (from != null) ms[pkg] = (ms[pkg] ?: 0) + (e.timeStamp - from)
-                    seen += pkg
+                Shown.PAUSED -> {
+                    val from = open.remove(key)?.second ?: if (key !in seen) start else null // shown since before midnight
+                    if (from != null) add(e.pkg, from, e.at)
+                    seen += key
                 }
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN -> {
-                    for ((p, from) in open) ms[p] = (ms[p] ?: 0) + (e.timeStamp - from)
+                Shown.SCREEN_OFF -> {
+                    for ((_, v) in open) add(v.first, v.second, e.at)
                     open.clear()
                     last = null
                 }
             }
         }
-        for ((p, from) in open) ms[p] = (ms[p] ?: 0) + (now - from)
+        for ((_, v) in open) add(v.first, v.second, now)
         val minutes = ms.filterKeys { it !in skip }.mapValues { (it.value / 60_000).toInt() }.filterValues { it > 0 }
         return Day(minutes, opens)
     }
@@ -183,8 +207,8 @@ object Protections {
 
 /** The phone's location, for a parent who turned on location sharing (and a child who allowed it). */
 object Locator {
-    /** A fresh fix if Android gives one within 20 seconds, otherwise the newest it knows. Blocking. */
-    fun current(c: Context): Location? {
+    /** A fresh fix if Android gives one within [waitSeconds], otherwise the newest it knows. Blocking. */
+    fun current(c: Context, waitSeconds: Long = 20): Location? {
         if (!Protections.location(c)) return null
         val lm = c.getSystemService(LocationManager::class.java)
         val providers = lm.getProviders(true)
@@ -195,7 +219,7 @@ object Locator {
                 val latch = CountDownLatch(1)
                 runCatching {
                     lm.getCurrentLocation(provider, null, c.mainExecutor) { best = it; latch.countDown() }
-                    latch.await(20, TimeUnit.SECONDS)
+                    latch.await(waitSeconds, TimeUnit.SECONDS)
                 }
             }
         }

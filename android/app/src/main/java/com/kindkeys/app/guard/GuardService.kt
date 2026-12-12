@@ -1,7 +1,9 @@
 package com.kindkeys.app.guard
 
 import android.accessibilityservice.AccessibilityService
-import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Rect
@@ -22,6 +24,7 @@ import com.kindkeys.app.data.Notifier
 import com.kindkeys.app.data.Prefs
 import com.kindkeys.app.data.Rules
 import com.kindkeys.app.data.Protections
+import com.kindkeys.app.data.Sync
 import com.kindkeys.app.data.SyncWorker
 import com.kindkeys.app.data.Usage
 import com.kindkeys.app.ml.Level
@@ -80,6 +83,21 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     private var wasLocked = false
     private var categories: Map<String, String?> = emptyMap()
     private var categoriesAt = 0L
+    private var homes: Set<String> = emptySet()
+
+    /**
+     * The screen: turned off, nothing of ReThink's is left over the phone's own lock screen (which must work,
+     * for emergency calls too); unlocked, the app in front is checked again. Turned on, the phone checks in.
+     */
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.action) {
+                Intent.ACTION_SCREEN_OFF -> if (::blocker.isInitialized) blocker.hide()
+                Intent.ACTION_SCREEN_ON -> if (prefs.isLinkedChild) Sync.soon(this@GuardService)
+                Intent.ACTION_USER_PRESENT -> { usageAt = 0; foreground?.let { check(it) } }
+            }
+        }
+    }
 
     // Searches: a worrying one is reported once the child stops typing it (or opens its results page).
     private var pendingSearch: Triple<String, String, Verdict>? = null
@@ -107,16 +125,21 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         ignored += "com.android.systemui"
         getSystemService(InputMethodManager::class.java).inputMethodList.forEach { ignored += it.packageName }
         essentials = essentialApps()
+        homes = Usage.ignored(this) - setOf(packageName, "com.android.systemui", "android")
         wasLocked = prefs.locked
         if (prefs.isLinkedChild) Notifier.showProtectionOn(this)
         FilterVpn.ensure(this)
-        SyncWorker.now(this)
+        registerReceiver(screen, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
+        })
+        Sync.soon(this)
         handler.post(tick)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
         handler.removeCallbacksAndMessages(null)
+        runCatching { unregisterReceiver(screen) }
         if (::overlay.isInitialized) overlay.hide()
         if (::blocker.isInitialized) blocker.hide()
         if (::notice.isInitialized) notice.gone()
@@ -184,6 +207,9 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     private fun onAppShown(pkg: String, e: AccessibilityEvent) {
         // Only full screens count, not pop-ups or keyboards.
         val isActivity = e.className?.let { cls -> runCatching { packageManager.getActivityInfo(ComponentName(pkg, cls.toString()), 0) }.isSuccess } ?: false
+        // ReThink's own covers (this block screen, the warning card) aren't an app being opened: counting them
+        // made the app behind look newly opened when the cover went, so its block screen came back a second time.
+        if (pkg == packageName && !isActivity) return
         if (!isActivity && pkg != foreground && packageManager.getLaunchIntentForPackage(pkg) == null) return
         if (pkg != foreground) {
             foreground = pkg
@@ -210,6 +236,11 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
 
     /** Covers [pkg] if the rules don't allow it now, or uncovers it if they do. */
     private fun check(pkg: String) {
+        // A locked phone's lock screen covers the home screen too (calls and always-allowed apps open from it).
+        if (prefs.isLinkedChild && prefs.locked && pkg in homes) {
+            blocker.show(Block(BlockKind.LOCKED, "Phone Locked", ""), pkg, Usage.label(this, pkg), onDone = {})
+            return
+        }
         if (!prefs.isLinkedChild || pkg == packageName || pkg in essentials) {
             if (blocker.showing && pkg != packageName) blocker.hide()
             return
@@ -223,9 +254,9 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         // A new app while new apps need approval: ask the server (it makes the request), and wait.
         if (rules.approveNew && pkg !in prefs.knownApps && prefs.knownApps.isNotEmpty() && packageManager.getLaunchIntentForPackage(pkg) != null) {
             waiting += pkg
-            SyncWorker.now(this)
+            Sync.soon(this)
         }
-        val block = rules.appBlock(pkg, name, day, time.hour * 60 + time.minute, todayUsage().minutes, prefs.bonusMinutes(today.toString()), prefs.locked, waiting, ::categoryOf)
+        val block = rules.appBlock(pkg, name, day, time.hour * 60 + time.minute, { todayUsage().minutes }, prefs.bonusMinutes(today.toString()), prefs.locked, waiting, ::categoryOf)
         if (block != null) {
             blocker.show(block, pkg, name, onDone = { performGlobalAction(GLOBAL_ACTION_HOME) })
         } else if (blocker.showing && blocker.target == pkg) {
@@ -261,14 +292,18 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         }
     }
 
-    /** Every 30 seconds while the screen is on: limits can run out, and downtime can start, mid-app. */
+    /**
+     * Every 30 seconds while the screen is on: limits can run out, and downtime can start, mid-app. And the phone
+     * checks in with the server from here, rather than when Android lets a background job run (which can be hours
+     * for an app that's rarely opened), so a parent's lock, Play Sound or new rules arrive quickly.
+     */
     private val tick = object : Runnable {
         override fun run() {
             val screenOn = getSystemService(PowerManager::class.java).isInteractive
             if (screenOn && prefs.isLinkedChild) {
                 usageAt = 0
                 foreground?.let { check(it) }
-                if (System.currentTimeMillis() - prefs.lastCheckin > 10 * 60_000L) SyncWorker.now(this@GuardService)
+                Sync.due(this@GuardService)
             }
             handler.postDelayed(this, 30_000)
         }
@@ -282,9 +317,9 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             return
         }
         Notifier.showProtectionOn(this)
-        if (prefs.locked && !wasLocked && Protections.admin(this)) {
-            runCatching { getSystemService(DevicePolicyManager::class.java).lockNow() }
-        }
+        // Locked or unlocked: the lock screen shows or goes at once, over whatever's in front (it no longer
+        // just turns the screen off, which left a black screen with nothing saying why).
+        if (prefs.locked != wasLocked) usageAt = 0
         wasLocked = prefs.locked
         usageAt = 0
         foreground?.let { check(it) }

@@ -3,7 +3,7 @@ import CoreImage.CIFilterBuiltins
 import MapKit
 import SwiftUI
 
-/// A parent's ReThink: Family, Alerts and Settings tabs, like Apple's own apps.
+/// A parent's ReThink: Family, Map, Alerts and Settings tabs, like Apple's own apps.
 struct ParentRootView: View {
     @EnvironmentObject private var model: AppModel
 
@@ -12,6 +12,13 @@ struct ParentRootView: View {
             FamilyTab()
                 .tint(.accent)
                 .tabItem { Label("Family", systemImage: "figure.2.and.child.holdinghands") }
+            NavigationStack {
+                LiveMapView()
+                    .navigationTitle("Map")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+            .tint(.accent)
+            .tabItem { Label("Map", systemImage: "map") }
             AlertsTab()
                 .tint(.accent)
                 .tabItem { Label("Alerts", systemImage: "bell") }
@@ -762,6 +769,11 @@ struct ChildDetailView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                     Text("\(place.deviceName ?? "Phone") · \(agoText(ms: place.at))").font(.footnote).foregroundStyle(.secondary)
+                    NavigationLink {
+                        LiveMapView(focus: d.child.id).navigationTitle("Map").navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        Label("See on Map", systemImage: "map")
+                    }
                 } else {
                     Text("No location yet. \(d.child.name)'s phone will ask them to allow it.").foregroundStyle(.secondary)
                 }
@@ -770,10 +782,12 @@ struct ChildDetailView: View {
                     SettingsRow(symbol: "mappin.and.ellipse", title: "Arrive & Leave Alerts")
                 }
                 ForEach(policy.wrappedValue.location.places ?? []) { place in
-                    Link(destination: mapsURL(lat: place.lat, lon: place.lon, name: place.name)) {
+                    NavigationLink {
+                        LiveMapView(pin: MapPin(lat: place.lat, lon: place.lon, title: place.name, note: "A place you saved"))
+                            .navigationTitle(place.name).navigationBarTitleDisplayMode(.inline)
+                    } label: {
                         SettingsRow(symbol: place.name.lowercased() == "home" ? "house.fill" : "mappin",
                                     title: place.name, value: place.radius >= 1000 ? "Within 1 km" : "Within \(Int(place.radius)) m")
-                            .foregroundStyle(Color.primary)
                     }
                 }
                 .onDelete { policy.wrappedValue.location.places?.remove(atOffsets: $0) }
@@ -1118,7 +1132,15 @@ struct AlertDetailView: View {
                     .frame(height: 180)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
-                    Link(destination: mapsURL(lat: lat, lon: lon, name: alert.childName)) { Label("Open in Maps", systemImage: "map") }
+                    NavigationLink {
+                        LiveMapView(pin: MapPin(lat: lat, lon: lon, title: alert.message,
+                                                note: alert.isSOS ? "Where they pressed SOS" : "Where it happened",
+                                                at: alert.occurredAt ?? alert.receivedAt, sos: alert.isSOS))
+                            .navigationTitle(alert.isSOS ? "SOS" : "Map").navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        Label("Show on Map", systemImage: "map")
+                    }
+                    .accessibilityIdentifier("alert.showOnMap")
                 }
             } header: {
                 Text(title)

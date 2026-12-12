@@ -4,6 +4,7 @@
 import type { Db, Row } from "./db.ts";
 import { hashPassword, randomDigits, randomId, randomToken, recoveryKey, sameText, sha256, verifyPassword } from "./crypto.ts";
 import { defaultPolicy, mergePolicy, readPolicy, type Place } from "./policy.ts";
+import type { Pusher } from "./push.ts";
 
 export const VERSION = "2.0.0";
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -71,8 +72,15 @@ export function resend(apiKey?: string, from?: string): Mailer | undefined {
   };
 }
 
-export type Env = { db: Db; now?: number; ip?: string; captcha?: Captcha; mail?: Mailer };
-type Ctx = { db: Db; now: number; ip: string; origin: string; req: Request; p: string[]; q: URLSearchParams; body: any; captcha: Captcha; mail: Mailer | null };
+/**
+ * push: wakes children's Android phones when something changes for them (Firebase, once set up).
+ * later: runs work after the answer is sent (Cloudflare's waitUntil), so a parent isn't kept waiting for it.
+ */
+export type Env = { db: Db; now?: number; ip?: string; captcha?: Captcha; mail?: Mailer; push?: Pusher; later?: (p: Promise<unknown>) => void };
+type Ctx = {
+  db: Db; now: number; ip: string; origin: string; req: Request; p: string[]; q: URLSearchParams; body: any; captcha: Captcha; mail: Mailer | null;
+  push: Pusher | null; later: (p: Promise<unknown>) => void;
+};
 type Parent = { id: string; email: string; name: string; familyId: string; role: string; photo: string | null };
 type Result = [number, unknown];
 type Route = [string, RegExp, "none" | "parent" | "device" | "either", (c: Ctx, who: any) => Promise<Result>];
@@ -345,6 +353,30 @@ async function deviceOf(c: Ctx, who: Parent, id: string): Promise<Row> {
   const r = await c.db.first("SELECT * FROM devices WHERE id = ? AND family_id = ?", id, who.familyId);
   if (!r) throw new HttpError(404, "No such phone.");
   return r;
+}
+
+/** How long a parent's look at the live map keeps phones sending where they are, unless it's looked at again. */
+const LIVE_FOR = MIN;
+
+/**
+ * Tells phones to check in now (a parent locked one, asked it to play a sound, changed its rules...), rather than at
+ * their next check. Only Android phones that gave a push address; it's sent after the parent has their answer.
+ */
+async function wake(c: Ctx, where: { child?: string; device?: string; rows?: Row[] }, why: string): Promise<void> {
+  const push = c.push;
+  if (!push) return;
+  const rows = where.rows ?? (where.device
+    ? await c.db.all("SELECT id, push_token FROM devices WHERE id = ? AND push_token IS NOT NULL", where.device)
+    : await c.db.all("SELECT id, push_token FROM devices WHERE child_id = ? AND push_token IS NOT NULL", where.child));
+  const targets = rows.filter((r) => r.push_token);
+  if (!targets.length) return;
+  c.later((async () => {
+    for (const r of targets) {
+      if (await push.send(r.push_token, { kind: "sync", why }) === "gone") {
+        await c.db.run("UPDATE devices SET push_token = NULL WHERE id = ? AND push_token = ?", r.id, r.push_token);
+      }
+    }
+  })());
 }
 
 // ---- shapes sent to the apps -----------------------------------------------------------------------
@@ -732,15 +764,18 @@ async function updateChild(c: Ctx, who: Parent): Promise<Result> {
     if (given && given > 1990 && given < 2100 && Math.round(given) !== year) { year = Math.round(given); date = null; }
   }
   await c.db.run("UPDATE children SET name = ?, color = ?, birth_year = ?, birth_date = ? WHERE id = ?", name, color, year, date, ch.id);
+  if (name !== ch.name) await wake(c, { child: ch.id }, "profile");
   return ok;
 }
 
 async function deleteChild(c: Ctx, who: Parent): Promise<Result> {
   await childOf(c, who, c.p[0]);
+  const phones = await c.db.all("SELECT id, push_token FROM devices WHERE child_id = ?", c.p[0]);
   await c.db.run("DELETE FROM alerts WHERE child_id = ?", c.p[0]);
   await c.db.run("DELETE FROM unlink_codes WHERE child_id = ?", c.p[0]);
   await c.db.run("DELETE FROM photos WHERE owner = ?", c.p[0]);
   await c.db.run("DELETE FROM children WHERE id = ?", c.p[0]);
+  await wake(c, { rows: phones }, "unlinked");
   return ok;
 }
 
@@ -753,6 +788,7 @@ async function setPolicy(c: Ctx, who: Parent): Promise<Result> {
   const ch = await childOf(c, who, c.p[0]);
   const policy = mergePolicy(c.body.policy ?? c.body, readPolicy(ch.policy));
   await c.db.run("UPDATE children SET policy = ?, policy_version = policy_version + 1 WHERE id = ?", JSON.stringify(policy), ch.id);
+  await wake(c, { child: ch.id }, "rules");
   return [200, { policy, policyVersion: ch.policy_version + 1 }];
 }
 
@@ -762,6 +798,7 @@ async function giveBonus(c: Ctx, childId: string, minutes: number): Promise<void
   const day = localDay(await childTimezone(c, childId), c.now);
   const total = Math.min(24 * 60, (ch.bonus_day === day ? ch.bonus_minutes : 0) + minutes);
   await c.db.run("UPDATE children SET bonus_day = ?, bonus_minutes = ?, policy_version = policy_version + 1 WHERE id = ?", day, total, childId);
+  await wake(c, { child: childId }, "time");
 }
 
 async function bonus(c: Ctx, who: Parent): Promise<Result> {
@@ -819,6 +856,39 @@ async function locations(c: Ctx, who: Parent): Promise<Result> {
     `SELECT l.device_id, d.name AS device_name, l.at, l.lat, l.lon, l.accuracy FROM locations l
      JOIN devices d ON d.id = l.device_id WHERE d.child_id = ? AND l.at > ? ORDER BY l.at`, ch.id, c.now - hours * HOUR);
   return [200, { locations: rows.map((r) => ({ deviceId: r.device_id, deviceName: r.device_name, at: r.at, lat: r.lat, lon: r.lon, accuracy: r.accuracy })) }];
+}
+
+/**
+ * The live map: where each child's phones last were, for a parent looking at it now. Looking keeps the phones
+ * sending where they are every 15 seconds for the next minute (LIVE_FOR); the map asks again every 10 seconds
+ * while it's open. Phones that weren't already sending are woken. With childId, only that child's phones.
+ */
+async function live(c: Ctx, who: Parent): Promise<Result> {
+  const only = text(c.body.childId, 64) || null;
+  if (only) await childOf(c, who, only);
+  const children = await c.db.all(`SELECT * FROM children WHERE family_id = ? ${only ? "AND id = ?" : ""} ORDER BY created_at`,
+    ...(only ? [who.familyId, only] : [who.familyId]));
+  const out = [];
+  for (const ch of children) {
+    const policy = readPolicy(ch.policy);
+    const devices = await c.db.all("SELECT * FROM devices WHERE child_id = ? ORDER BY created_at", ch.id);
+    const phones = [], wakeUp = [];
+    for (const d of devices) {
+      const l = await c.db.first("SELECT at, lat, lon, accuracy FROM locations WHERE device_id = ? ORDER BY at DESC LIMIT 1", d.id);
+      phones.push({ id: d.id, name: d.name, platform: d.platform, lastSeen: d.last_seen,
+        location: l ? { lat: l.lat, lon: l.lon, accuracy: l.accuracy, at: l.at } : null });
+      // Not sending yet, or gone quiet (asleep): wake it, at most every 30 seconds.
+      const quiet = (d.live_until ?? 0) <= c.now || !l || l.at < c.now - 30_000;
+      if (policy.location.enabled && quiet && (d.live_woke ?? 0) < c.now - 30_000) wakeUp.push(d);
+    }
+    if (policy.location.enabled && devices.length) {
+      await c.db.run("UPDATE devices SET live_until = ? WHERE child_id = ?", c.now + LIVE_FOR, ch.id);
+      for (const d of wakeUp) await c.db.run("UPDATE devices SET live_woke = ? WHERE id = ?", c.now, d.id);
+      if (wakeUp.length) await wake(c, { rows: wakeUp }, "live");
+    }
+    out.push({ ...childJson(ch), sharing: !!policy.location.enabled, places: policy.location.places, devices: phones });
+  }
+  return [200, { now: c.now, liveFor: LIVE_FOR, children: out }];
 }
 
 // ---- linking a phone -------------------------------------------------------------------------------
@@ -953,12 +1023,14 @@ async function updateDevice(c: Ctx, who: Parent): Promise<Result> {
 async function deleteDevice(c: Ctx, who: Parent): Promise<Result> {
   const d = await deviceOf(c, who, c.p[0]);
   await c.db.run("DELETE FROM devices WHERE id = ?", d.id);
+  await wake(c, { rows: [d] }, "unlinked"); // it checks in, is told it's no longer linked, and stops
   return ok;
 }
 
 async function lockDevice(c: Ctx, who: Parent): Promise<Result> {
   const d = await deviceOf(c, who, c.p[0]);
   await c.db.run("UPDATE devices SET locked = ? WHERE id = ?", c.body.locked === false ? 0 : 1, d.id);
+  await wake(c, { device: d.id }, "lock");
   return ok;
 }
 
@@ -967,6 +1039,7 @@ async function commandDevice(c: Ctx, who: Parent): Promise<Result> {
   const kind = text(c.body.kind, 20);
   if (!["ring", "locate", "refresh"].includes(kind)) throw new HttpError(400, "Unknown command.");
   await c.db.run("INSERT INTO commands (device_id, kind, created_at) VALUES (?, ?, ?)", d.id, kind, c.now);
+  await wake(c, { device: d.id }, kind);
   return [201, { ok: true }];
 }
 
@@ -1037,6 +1110,7 @@ async function decide(c: Ctx, who: Parent): Promise<Result> {
   }
   await c.db.run("UPDATE requests SET status = ?, decided_at = ?, decided_by = ? WHERE id = ?",
     approve ? "approved" : "denied", c.now, who.id, r.id);
+  if (ch && r.kind !== "time") await wake(c, { child: ch.id }, "request"); // extra time already woke it
   return ok;
 }
 
@@ -1079,12 +1153,16 @@ async function checkin(c: Ctx, dev: Row): Promise<Result> {
   const tz = text(c.body.timezone, 60) || dev.timezone;
   await c.db.run("UPDATE devices SET status = ?, timezone = ?, app_version = ?, os_version = ? WHERE id = ?",
     JSON.stringify(status).slice(0, 4000), tz, text(c.body.appVersion, 20) || dev.app_version, text(c.body.osVersion, 30) || dev.os_version, dev.id);
+  // Where to send a wake-up (Firebase's address for this copy of the app); an empty one means it has none now.
+  if (typeof c.body.pushToken === "string" && c.body.pushToken.length <= 4096 && c.body.pushToken.trim() !== (dev.push_token ?? "")) {
+    await c.db.run("UPDATE devices SET push_token = ? WHERE id = ?", c.body.pushToken.trim() || null, dev.id);
+  }
   const ch = await c.db.first("SELECT * FROM children WHERE id = ?", dev.child_id);
   if (!ch) throw new HttpError(401, "This phone is no longer linked.");
   const day = localDay(tz, c.now);
   const commands = await c.db.all("SELECT id, kind, created_at FROM commands WHERE device_id = ? AND done_at IS NULL AND created_at > ?", dev.id, c.now - DAY);
   const pending = await c.db.all("SELECT detail FROM requests WHERE child_id = ? AND kind = 'app' AND status = 'pending'", ch.id);
-  const fresh = await c.db.first("SELECT locked FROM devices WHERE id = ?", dev.id);
+  const fresh = await c.db.first("SELECT locked, live_until FROM devices WHERE id = ?", dev.id);
   const policy = readPolicy(ch.policy);
   const sendPolicy = Number(c.body.policyVersion) !== ch.policy_version;
   return [200, {
@@ -1094,6 +1172,8 @@ async function checkin(c: Ctx, dev: Row): Promise<Result> {
     policyVersion: ch.policy_version,
     policy: sendPolicy ? policy : undefined,
     locked: !!fresh?.locked,
+    // A parent has the live map open: send where the phone is every 15 seconds until this is false.
+    live: !!policy.location.enabled && (fresh?.live_until ?? 0) > c.now,
     today: { day, bonusMinutes: ch.bonus_day === day ? ch.bonus_minutes : 0, minutes: await minutesOn(c, ch.id, day) },
     pendingApps: pending.map((r) => { try { return JSON.parse(r.detail).package } catch { return null } }).filter(Boolean),
     commands: commands.map((x) => ({ id: x.id, kind: x.kind, createdAt: x.created_at })),
@@ -1197,7 +1277,7 @@ async function postApps(c: Ctx, dev: Row): Promise<Result> {
 async function postLocation(c: Ctx, dev: Row): Promise<Result> {
   const lat = num(c.body.lat), lon = num(c.body.lon);
   if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new HttpError(400, "lat and lon are required");
-  await deviceLimit(c, dev, "location", 120);
+  await deviceLimit(c, dev, "location", 400); // every 15 seconds while a parent watches the live map
   const ch = await c.db.first("SELECT name, policy FROM children WHERE id = ?", dev.child_id);
   const policy = readPolicy(ch?.policy ?? null);
   if (!policy.location.enabled) return [202, { ignored: true }];
@@ -1215,7 +1295,8 @@ async function postLocation(c: Ctx, dev: Row): Promise<Result> {
     if (was && was.id !== now?.id) await addAlert(c, dev, "info", `${name} left ${was.name}.`, { kind: "place", reason: "left", lat, lon, at });
     if (now && now.id !== was?.id) await addAlert(c, dev, "info", `${name} arrived at ${now.name}.`, { kind: "place", reason: "arrived", lat, lon, at });
   }
-  return ok;
+  // Whether a parent is still watching the live map, so the phone knows to keep sending or stop.
+  return [200, { ok: true, live: (dev.live_until ?? 0) > c.now }];
 }
 
 async function postRequest(c: Ctx, dev: Row): Promise<Result> {
@@ -1320,6 +1401,7 @@ const ROUTES: Route[] = [
   ["GET", new RegExp(`^/v1/children/${ID}/usage$`), "parent", usage],
   ["GET", new RegExp(`^/v1/children/${ID}/apps$`), "parent", childApps],
   ["GET", new RegExp(`^/v1/children/${ID}/locations$`), "parent", locations],
+  ["POST", /^\/v1\/family\/live$/, "parent", live],
   ["POST", new RegExp(`^/v1/children/${ID}/links$`), "parent", newLink],
   ["POST", new RegExp(`^/v1/children/${ID}/unlink-code$`), "parent", unlinkCode],
   ["GET", new RegExp(`^/v1/links/${ID}$`), "parent", getLink],
@@ -1382,6 +1464,7 @@ export async function handle(req: Request, env: Env): Promise<Response | null> {
     const c: Ctx = {
       db: env.db, now: env.now ?? Date.now(), ip: ipKey(env.ip ?? "unknown"), origin: url.origin, req,
       p: url.pathname.match(re)!.slice(1), q: url.searchParams, body, captcha: env.captcha ?? turnstile(), mail: env.mail ?? null,
+      push: env.push ?? null, later: env.later ?? ((p) => { p.catch((e) => console.error("after answering:", e)); }),
     };
     const who = auth === "parent" ? await parentFor(c) : auth === "device" ? await deviceFor(c)
       : auth === "either" ? (bearer(req).startsWith("s_") ? await parentFor(c) : await deviceFor(c)) : null;

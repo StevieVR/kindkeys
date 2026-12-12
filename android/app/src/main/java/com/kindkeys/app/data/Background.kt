@@ -27,7 +27,9 @@ import org.json.JSONObject
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 private val ONLINE = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -108,29 +110,57 @@ class AlertUploadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, pa
  * apps and location go up; the family's rules, extra time, lock and commands (Play Sound, Locate) come back.
  */
 object Sync {
+    private val io = Executors.newSingleThreadExecutor()
+    private val queued = AtomicBoolean(false)
+
+    /** Checks in soon, on a background thread; asking again while one is waiting changes nothing. */
+    fun soon(c: Context) {
+        val app = c.applicationContext
+        if (!Prefs(app).isLinkedChild || !queued.compareAndSet(false, true)) return
+        io.execute {
+            queued.set(false)
+            try { run(app) } catch (_: Exception) { /* no signal, or the server's busy: the next check tries again */ }
+        }
+    }
+
+    /**
+     * Checks in if it's been a while: every 30 seconds while the phone's in use, so a lock, Play Sound or new rules
+     * get here quickly even without wake-ups. With wake-ups (Firebase), every 2 minutes is plenty.
+     */
+    fun due(c: Context) {
+        val prefs = Prefs(c)
+        val every = if (prefs.pushTokenSent != null) 120_000L else 30_000L
+        if (System.currentTimeMillis() - prefs.lastCheckin >= every - 2_000) soon(c)
+    }
+
     @Synchronized
     fun run(c: Context) {
         val prefs = Prefs(c)
         val token = prefs.deviceToken ?: return
         val api = prefs.api
+        val push = Push.token(c)
         val body = JSONObject()
             .put("policyVersion", prefs.policyVersion)
             .put("timezone", ZoneId.systemDefault().id)
             .put("appVersion", appVersion(c))
             .put("osVersion", Build.VERSION.RELEASE)
             .put("status", Protections.status(c, prefs.rules))
+            .put("pushToken", push ?: "")
         val reply = try {
             api.post("/v1/device/checkin", token, body)
         } catch (e: ApiException) {
             if (e.code == 401) unlinked(c)
             throw e
         }
+        prefs.pushTokenSent = push
+        prefs.lastCheckin = System.currentTimeMillis()
         apply(c, reply)
 
-        // Screen time today, and the apps on the phone (when they change, or twice a day).
-        val day = Usage.today(c)
-        if (Usage.hasAccess(c)) {
+        // Screen time today (every couple of minutes at most), and the apps on the phone (when they change, or twice a day).
+        if (Usage.hasAccess(c) && System.currentTimeMillis() - prefs.lastUsageUpload > 100_000L) {
+            val day = Usage.today(c)
             api.post("/v1/device/usage", token, JSONObject().put("day", LocalDate.now().toString()).put("apps", Usage.usageJson(day, c)))
+            prefs.lastUsageUpload = System.currentTimeMillis()
         }
         val apps = Usage.apps(c)
         val names = apps.map { it.pkg }.toSet()
@@ -153,8 +183,21 @@ object Sync {
             }
             runCatching { api.post("/v1/device/commands/${cmd.optLong("id")}/done", token) }
         }
-        if (!located && prefs.rules.locationOn && System.currentTimeMillis() - prefs.lastLocationAt > 14 * 60_000L) sendLocation(c, force = false)
+        if (!located && !prefs.live && prefs.rules.locationOn && System.currentTimeMillis() - prefs.lastLocationAt > 14 * 60_000L) sendLocation(c, force = false)
         prefs.lastCheckin = System.currentTimeMillis()
+    }
+
+    /** One live-map location. True while a parent is still looking, false once they've stopped, null if it couldn't be sent. */
+    fun sendLive(c: Context): Boolean? {
+        val prefs = Prefs(c)
+        if (!prefs.rules.locationOn) return false
+        val l = Locator.current(c, waitSeconds = 8) ?: return null
+        val reply = runCatching { prefs.api.post("/v1/device/location", prefs.deviceToken, Locator.json(l)) }.getOrElse { e ->
+            if (e is ApiException && e.code == 401) { unlinked(c); return false }
+            return null
+        }
+        prefs.lastLocationAt = maxOf(l.time, System.currentTimeMillis() - 60_000)
+        return reply.optBoolean("live", false)
     }
 
     private fun sendLocation(c: Context, force: Boolean): Boolean {
@@ -172,6 +215,9 @@ object Sync {
         r.optJSONObject("policy")?.let { prefs.policy = it }
         if (r.has("policyVersion")) prefs.policyVersion = r.optInt("policyVersion")
         prefs.locked = r.optBoolean("locked", false)
+        val live = r.optBoolean("live", false) && prefs.rules.locationOn
+        prefs.live = live
+        if (live) Live.start(c)
         r.optJSONObject("today")?.let { prefs.bonus = it.optString("day") + "|" + it.optInt("bonusMinutes") }
         r.optJSONArray("pendingApps")?.let { a -> prefs.pendingApps = (0 until a.length()).map { a.optString(it) }.toSet() }
         r.optJSONObject("child")?.let { ch ->
@@ -291,7 +337,8 @@ object Notifier {
         val n = Notification.Builder(c, STATUS)
             .setSmallIcon(R.drawable.ic_stat_kindkeys)
             .setContentTitle("ReThink is on")
-            .setContentText("Checking messages and applying your family's rules.")
+            // While a parent has the live map open, the child is told their location is being shared now.
+            .setContentText(if (Prefs(c).live) "Sharing your location with your parent right now." else "Checking messages and applying your family's rules.")
             .setOngoing(true)
             .setContentIntent(open(c, MainActivity::class.java, 1))
             .build()

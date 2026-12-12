@@ -10,6 +10,7 @@ import { networkInterfaces } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handle, purge, resend, turnstile } from "./app.ts";
+import { fcm } from "./push.ts";
 import type { Mailer } from "./app.ts";
 import { migrate, syncDb } from "./db.ts";
 
@@ -34,16 +35,18 @@ const captcha = turnstile(process.env.TURNSTILE_SITE_KEY, process.env.TURNSTILE_
 // Reset codes by email with Resend's keys; without them, the code is shown here instead (not who it's for).
 const shown: Mailer = { async send(_to, subject) { console.log(`Email not sent (emails aren't set up on this computer): "${subject}"`); return true; } };
 const mail = resend(process.env.RESEND_API_KEY, process.env.MAIL_FROM) ?? shown;
+// Waking children's phones with Firebase, if its service account key (the JSON) is given; otherwise they check in by themselves.
+const push = fcm(process.env.FCM_SERVICE_ACCOUNT);
 setInterval(() => purge(db).catch(console.error), 3600_000).unref();
 
 const TYPES: Record<string, string> = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json",
   ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8",
 };
 // The same headers Cloudflare adds from public/_headers.
 const PAGE_HEADERS = {
-  "Content-Security-Policy": "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "Content-Security-Policy": "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org; worker-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(self), payment=(), usb=()",
@@ -71,7 +74,7 @@ const server = createServer(async (req, res) => {
     const request = new Request(`http://${req.headers.host ?? `${host}:${port}`}${req.url ?? "/"}`, {
       method, headers, body: method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks),
     });
-    const out = await handle(request, { db, captcha, mail, ip: req.socket.remoteAddress ?? "unknown" });
+    const out = await handle(request, { db, captcha, mail, push, ip: req.socket.remoteAddress ?? "unknown" });
     if (out) {
       if (logRequests) console.log(`${new Date().toISOString()} ${method} ${new URL(request.url).pathname} ${out.status}`);
       res.writeHead(out.status, Object.fromEntries(out.headers));
@@ -84,7 +87,8 @@ const server = createServer(async (req, res) => {
     let file = resolve(publicDir, "." + (path.endsWith("/") ? path + "index.html" : path));
     if (!file.startsWith(publicDir + sep) || !existsSync(file) || !statSync(file).isFile()) file = join(publicDir, "index.html");
     // The font never changes, so browsers may keep it (as public/_headers says for Cloudflare).
-    const cache = path.startsWith("/fonts/") ? { "Cache-Control": "public, max-age=31536000, immutable" } : {};
+    const cache = path.startsWith("/fonts/") ? { "Cache-Control": "public, max-age=31536000, immutable" }
+      : path.startsWith("/vendor/") ? { "Cache-Control": "public, max-age=86400" } : {};
     res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", ...PAGE_HEADERS, ...cache });
     res.end(readFileSync(file));
   } catch (e) {
