@@ -8,7 +8,7 @@ struct ApiError: LocalizedError {
 
 // MARK: - What the server sends (see server/src/app.ts). Times are milliseconds since 1970.
 
-struct Me: Codable, Hashable { let id: String; let email: String; let name: String; let role: String? }
+struct Me: Codable, Hashable { let id: String; let email: String; let name: String; let role: String?; let photo: String? }
 struct AuthReply: Codable { let token: String; let recoveryKey: String?; let me: Me }
 
 struct FamilyReply: Codable {
@@ -19,13 +19,15 @@ struct FamilyReply: Codable {
     let children: [Child]
 }
 
-struct ParentInfo: Codable, Identifiable, Hashable { let id: String; let name: String; let email: String; let role: String }
+struct ParentInfo: Codable, Identifiable, Hashable { let id: String; let name: String; let email: String; let role: String; let photo: String? }
 
 struct Child: Codable, Identifiable, Hashable {
     let id: String
     var name: String
     var birthYear: Int?
     var color: String
+    /// Their profile picture's id, if they have one.
+    var photo: String?
     var devices: [Device]?
     var todayMinutes: Int?
     var alertsToday: Int?
@@ -142,7 +144,11 @@ struct AlertItem: Codable, Identifiable, Hashable {
 }
 
 struct RequestItem: Codable, Identifiable, Hashable {
-    struct Detail: Codable, Hashable { let minutes: Int?; let package: String?; let name: String?; let host: String? }
+    struct Detail: Codable, Hashable {
+        let minutes: Int?; let package: String?; let name: String?; let host: String?
+        /// A new profile picture asked for (its id), or asking to have none.
+        let photo: String?; let removePhoto: Bool?
+    }
     let id: Int
     let childId: String
     let childName: String?

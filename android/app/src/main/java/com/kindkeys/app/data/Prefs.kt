@@ -57,6 +57,10 @@ class Prefs(context: Context) {
     var childName: String?
         get() = str("child_name")
         set(v) = put("child_name", v)
+    /** The child's profile picture: its id on the server. */
+    var childPhoto: String?
+        get() = str("child_photo")
+        set(v) = put("child_photo", v)
     var familyName: String?
         get() = str("family_name")
         set(v) = put("family_name", v)

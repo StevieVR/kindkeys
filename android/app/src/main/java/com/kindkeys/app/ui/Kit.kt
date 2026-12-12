@@ -171,6 +171,9 @@ class Glyph(ctx: Context, name: String, private var color: Int, filled: Boolean 
     }
 }
 
+/** The request code for choosing a picture (IosActivity.pickPhoto). */
+private const val PICK_PHOTO = 41
+
 fun Context.glyphView(name: String, color: Int, size: Int = 24) = ImageView(this).apply {
     setImageDrawable(Glyph(context, name, color))
     layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
@@ -184,9 +187,25 @@ fun Context.iconBox(name: String, size: Int = 24) = FrameLayout(this).apply {
 }
 
 /** A person's picture, as in Google's Contacts: their first letter on a soft grey circle (a person symbol without a name). */
-fun Context.avatar(name: String?, size: Int = 40) = FrameLayout(this).apply {
+/**
+ * A person's picture: their profile picture ([photo], its id on the server; or [bitmap], one chosen but not
+ * saved yet), otherwise the first letter of their name on a grey circle.
+ */
+fun Context.avatar(name: String?, size: Int = 40, photo: String? = null, bitmap: android.graphics.Bitmap? = null) = FrameLayout(this).apply {
     contentDescription = name
     background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(col(R.color.indicator)) }
+    // The picture is cut to the circle.
+    outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+    clipToOutline = true
+    val put = { b: android.graphics.Bitmap, fade: Boolean ->
+        removeAllViews() // the picture in place of the letter
+        val img = ImageView(context).apply {
+            setImageBitmap(b); scaleType = ImageView.ScaleType.CENTER_CROP
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        addView(img, FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER)) // exactly the circle, whatever the picture's own size
+        if (fade && !Motion.reduced(context)) { img.alpha = 0f; img.animate().alpha(1f).setDuration(220).start() }
+    }
     val letter = name?.trim()?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
     if (letter != null) addView(TextView(context).apply {
         text = letter.toString(); gravity = Gravity.CENTER; typeface = Fonts.medium; setTextColor(col(R.color.ink))
@@ -194,6 +213,10 @@ fun Context.avatar(name: String?, size: Int = 40) = FrameLayout(this).apply {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
     else addView(glyphView("person", col(R.color.ink), (size * 0.55f).toInt()), FrameLayout.LayoutParams(dp((size * 0.55f).toInt()), dp((size * 0.55f).toInt()), Gravity.CENTER))
+    when {
+        bitmap != null -> put(bitmap, false)
+        photo != null -> Photos.cached(photo)?.let { put(it, false) } ?: Photos.load(context, photo) { b -> if (b != null) put(b, true) }
+    }
     minimumWidth = dp(size)
     minimumHeight = dp(size)
     layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
@@ -1523,6 +1546,32 @@ abstract class IosActivity : Activity() {
 
     /** Says how the next page should arrive: set by buttons, rows and Back just before they change the page. */
     fun hint(m: Move) { hinted = m; hintedAt = android.os.SystemClock.uptimeMillis() }
+
+    private var photoPicked: ((android.net.Uri) -> Unit)? = null
+
+    /**
+     * Lets the person choose a picture: Android's photo picker (Android 13 and later), otherwise the files app.
+     * Neither needs any permission, and ReThink only sees the one picture chosen.
+     */
+    fun pickPhoto(done: (android.net.Uri) -> Unit) {
+        photoPicked = done
+        val pick = if (Build.VERSION.SDK_INT >= 33) android.content.Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+        else android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE)
+        runCatching { @Suppress("DEPRECATION") startActivityForResult(pick, PICK_PHOTO) }.onFailure {
+            photoPicked = null
+            iosAlert("Couldn't Choose a Picture", "This phone has no app for choosing pictures.", listOf(AlertButton("OK")))
+        }
+    }
+
+    @Deprecated("Answers from other screens come here.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_PHOTO) return
+        val then = photoPicked
+        photoPicked = null
+        val uri = data?.data
+        if (resultCode == RESULT_OK && uri != null) then?.invoke(uri)
+    }
 
     fun show(root: View, title: String?) {
         val h = host ?: FrameLayout(this).also { host = it; setContentView(it) }

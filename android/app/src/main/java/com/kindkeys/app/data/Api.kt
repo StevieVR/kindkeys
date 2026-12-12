@@ -15,11 +15,32 @@ class Api(baseUrl: String) {
     fun post(path: String, token: String? = null, body: JSONObject = JSONObject()) = call("POST", path, token, body)
     fun put(path: String, token: String?, body: JSONObject) = call("PUT", path, token, body)
     fun delete(path: String, token: String?, body: JSONObject? = null) = call("DELETE", path, token, body)
+    fun patch(path: String, token: String?, body: JSONObject) = call("PATCH", path, token, body)
+
+    /** A picture or other file, as it is. */
+    fun bytes(path: String, token: String?): ByteArray {
+        if (base.isEmpty()) throw IOException("ReThink isn't set up on this phone.")
+        val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 15_000
+            instanceFollowRedirects = false
+            if (token != null) setRequestProperty("Authorization", "Bearer $token")
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw ApiException(code, "The server answered $code.")
+            return conn.inputStream.use { it.readBytes() }
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     fun call(method: String, path: String, token: String? = null, body: JSONObject? = null): JSONObject {
         if (base.isEmpty()) throw IOException("ReThink isn't set up on this phone.")
         val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
+            // HttpURLConnection can't send PATCH: it goes as POST, saying it means PATCH.
+            requestMethod = if (method == "PATCH") "POST" else method
+            if (method == "PATCH") setRequestProperty("X-HTTP-Method-Override", "PATCH")
             connectTimeout = 10_000
             readTimeout = 15_000
             instanceFollowRedirects = false

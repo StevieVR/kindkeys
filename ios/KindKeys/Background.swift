@@ -71,6 +71,11 @@ func requestText(_ r: RequestItem) -> String {
     switch r.kind {
     case "time": return "For \(minutesText(r.detail.minutes ?? 15)) more" + (r.detail.name.map { " on \($0)" } ?? "")
     case "app": return "To use \(r.detail.name ?? r.detail.package ?? "a new app")"
+    case "profile":
+        let pic = r.detail.photo != nil ? "a new picture" : r.detail.removePhoto == true ? "no picture" : nil
+        if let name = r.detail.name, let pic { return "To be called \(name), with \(pic)" }
+        if let name = r.detail.name { return "To be called \(name)" }
+        return pic == "no picture" ? "To remove their picture" : "For a new profile picture"
     default: return "To visit \(r.detail.host ?? "a website")"
     }
 }

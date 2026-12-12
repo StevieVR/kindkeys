@@ -97,7 +97,7 @@ struct ChildRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Avatar(name: child.name, size: 48)
+            Avatar(name: child.name, size: 48, photo: child.photo)
             VStack(alignment: .leading, spacing: 3) {
                 Text(child.name).font(.headline)
                 Text(summary).font(.subheadline).foregroundStyle(.secondary)
@@ -139,8 +139,13 @@ struct RequestRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Image(systemName: request.kind == "time" ? "hourglass" : request.kind == "app" ? "app.badge" : "safari")
-                    .font(.title3).foregroundStyle(Color.ink).frame(width: 28)
+                if request.kind == "profile" && (request.detail.photo != nil || request.detail.removePhoto == true) {
+                    // The picture asked for, so the parent sees it before deciding.
+                    Avatar(name: request.childName ?? "", size: 44, photo: request.detail.photo)
+                } else {
+                    Image(systemName: request.kind == "time" ? "hourglass" : request.kind == "app" ? "app.badge" : request.kind == "profile" ? "person.crop.circle" : "safari")
+                        .font(.title3).foregroundStyle(Color.ink).frame(width: 28)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(request.childName ?? "Your child") is asking").font(.headline)
                     Text(requestText(request)).font(.subheadline)
@@ -449,6 +454,7 @@ struct ChildDetailView: View {
     @State private var saving: Task<Void, Never>?
     @State private var unlinkCode: UnlinkCode?
     @State private var codeError: String?
+    @State private var editing = false
 
     var body: some View {
         List {
@@ -482,6 +488,17 @@ struct ChildDetailView: View {
         }
         .navigationTitle(detail?.child.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if detail != nil { ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } } }
+        }
+        .sheet(isPresented: $editing) {
+            if let child = detail?.child {
+                ProfileEditor(title: "\(child.name)'s Profile", name: child.name, photo: child.photo, maxName: 40) { c in
+                    try await model.saveChildProfile(child, c)
+                    await load()
+                }
+            }
+        }
         .task { await load() }
         .refreshable { await load() }
         .onChange(of: policy) { new in
@@ -541,7 +558,10 @@ struct ChildDetailView: View {
     private func header(_ child: Child) -> some View {
         Section {
             VStack(spacing: 8) {
-                Avatar(name: child.name, size: 80)
+                // Their picture: tap it to change it, or their name.
+                Button { editing = true } label: { Avatar(name: child.name, size: 80, photo: child.photo) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit \(child.name)'s Profile")
                 Text(child.name).font(.title2.bold())
                 if let y = child.birthYear {
                     Text("Age \(Calendar.current.component(.year, from: Date()) - y)").foregroundStyle(.secondary)

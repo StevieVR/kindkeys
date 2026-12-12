@@ -398,6 +398,8 @@ struct ChildHomeView: View {
     @State private var confirmSOS = false
     @State private var sosSent = false
     @State private var sosError: String?
+    @State private var editingProfile = false
+    @State private var asked = false
     @Environment(\.openURL) private var openURL
     enum AskKind: String, Identifiable { case time, site; var id: String { rawValue } }
 
@@ -407,14 +409,25 @@ struct ChildHomeView: View {
         NavigationStack {
             List {
                 Section {
-                    HStack(spacing: 14) {
-                        Avatar(name: store.childName ?? "?", size: 56)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(store.childName ?? "Linked").font(.title2.bold())
-                            Text("Linked to \(store.familyName ?? "your family")").foregroundStyle(.secondary)
+                    // Their name and picture: they can ask to change them, if their parent lets them ask for things.
+                    let canAsk = policy?.phone?.requests ?? true
+                    Button { editingProfile = true } label: {
+                        HStack(spacing: 14) {
+                            Avatar(name: store.childName ?? "?", size: 56, photo: store.childPhoto)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(store.childName ?? "Linked").font(.title2.bold()).foregroundStyle(Color.primary)
+                                Text("Linked to \(store.familyName ?? "your family")").foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if canAsk { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
                         }
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                     }
-                    .padding(.vertical, 4)
+                    .disabled(!canAsk)
+                    .accessibilityHint(canAsk ? "Ask your parent to change your name or picture" : "")
+                } footer: {
+                    if asked { Text("You asked your parent to change your name or picture. Nothing changes until they allow it.") }
                 }
                 if policy?.phone?.sos ?? true { Section {
                     Button(role: .destructive) { confirmSOS = true } label: {
@@ -466,6 +479,13 @@ struct ChildHomeView: View {
             .navigationTitle("ReThink")
             .refreshable { await ChildSync.shared.run(force: true) }
             .sheet(item: $asking) { kind in AskView(kind: kind) }
+            .sheet(isPresented: $editingProfile) {
+                ProfileEditor(title: "Your Profile", name: store.childName ?? "", photo: store.childPhoto, maxName: 40,
+                              footer: "Your parent will be asked. Nothing changes until they allow it.", saveLabel: "Ask") { c in
+                    try await askForProfile(c)
+                    withAnimation(.smooth) { asked = true }
+                }
+            }
             .sheet(isPresented: $unlinking) { UnlinkView() }
             .confirmationDialog("Send SOS?", isPresented: $confirmSOS, titleVisibility: .visible) {
                 Button("Send SOS", role: .destructive) { Task { await sendSOS() } }

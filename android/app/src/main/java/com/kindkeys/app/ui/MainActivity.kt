@@ -532,6 +532,12 @@ class MainActivity : IosActivity() {
         val p = Page(this, "Hi, ${prefs.childName ?: "there"}")
         page = p
         if (y > 0) p.scrollTo(y)
+        // Their name and picture: they can ask to change them, if their parent lets them ask for things.
+        p.section {
+            row(prefs.childName ?: "You", sub = if (rules.requestsOn) "Your name and picture" else null,
+                icon = avatar(prefs.childName, 48, prefs.childPhoto), chevron = rules.requestsOn, bold = true,
+                onClick = if (rules.requestsOn) ({ profile() }) else null)
+        }
         p.section {
             if (ready) row("ReThink Is On", sub = "Linked to ${prefs.familyName?.takeIf { it.isNotEmpty() } ?: "your family"} as ${prefs.deviceName}", icon = icon("checkmark"))
             else row("Finish Setting Up", sub = "Some protections are off. Your parent can see this.", icon = icon("exclamationmark.triangle"), chevron = true) { setup() }
@@ -614,6 +620,32 @@ class MainActivity : IosActivity() {
                     requests.row(Notifier.requestText(q.apply { remove("note") }), value = state)
                 }
             }.onFailure { if (it is ApiException && it.code == 401) welcome() }
+        }
+    }
+
+    /** Asking to change their name or picture: nothing changes until a parent allows it. */
+    private fun profile() {
+        screen = "profile"
+        val p = Page(this, "Your Profile", back = { childHome() })
+        page = p
+        profileEditor(p, prefs.childName.orEmpty(), prefs.childPhoto, null, 40, "Your parent will be asked. Nothing changes until they allow it.", "Ask Your Parent") { ch, done ->
+            val token = prefs.deviceToken ?: return@profileEditor done("This phone isn't linked.")
+            val body = JSONObject()
+            if (ch.name != prefs.childName) body.put("name", ch.name)
+            when (ch.photo) {
+                null -> {}
+                "" -> body.put("removePhoto", true)
+                else -> body.put("photo", ch.photo)
+            }
+            if (body.length() == 0) return@profileEditor done("Change your name or picture first.")
+            bg({ prefs.api.post("/v1/device/profile", token, body) }) { r ->
+                r.onSuccess {
+                    done(null)
+                    hint(IosActivity.Move.POP)
+                    childHome()
+                    toast("Asked your parent", "checkmark")
+                }.onFailure { done(friendly(it)) }
+            }
         }
     }
 

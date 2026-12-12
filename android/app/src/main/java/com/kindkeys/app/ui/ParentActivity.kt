@@ -137,6 +137,14 @@ class ParentActivity : IosActivity() {
         view()
     }
 
+    /** Goes back to an earlier page that isn't a tab (a child's page, from one of its own pages): it slides back in. */
+    private fun backTo(view: () -> Unit) {
+        stopLinkPoll()
+        hint(IosActivity.Move.POP)
+        pushed = view
+        view()
+    }
+
     private fun close() {
         stopLinkPoll()
         hint(IosActivity.Move.POP)
@@ -169,7 +177,7 @@ class ParentActivity : IosActivity() {
         } else p.section {
             for (i in 0 until kids.length()) {
                 val c = kids.getJSONObject(i)
-                val r = row(c.optString("name"), sub = childSummary(c), icon = avatar(c.optString("name"), 44), chevron = true, bold = true) {
+                val r = row(c.optString("name"), sub = childSummary(c), icon = avatar(c.optString("name"), 44, c.photo()), chevron = true, bold = true) {
                     open { childPage(c.getString("id")) }
                 }
                 r.contentDescription = c.optString("name")
@@ -189,10 +197,25 @@ class ParentActivity : IosActivity() {
 
     private fun requestRow(s: Section, r: JSONObject, childName: String? = null) {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(TextView(this).apply {
-            text = "${childName ?: r.optString("childName").ifEmpty { "Your child" }} is asking"; textSize = 16f; typeface = Fonts.medium; setTextColor(col(R.color.ink))
-        })
-        box.addView(TextView(this).apply { text = Notifier.requestText(r); textSize = 15f; setTextColor(col(R.color.muted)); setPadding(0, dp(2), 0, dp(10)) })
+        val who = childName ?: r.optString("childName").ifEmpty { "Your child" }
+        val title = TextView(this).apply {
+            text = "$who is asking"; textSize = 16f; typeface = Fonts.medium; setTextColor(col(R.color.ink))
+        }
+        val words = TextView(this).apply { text = Notifier.requestText(r); textSize = 15f; setTextColor(col(R.color.muted)); setPadding(0, dp(2), 0, 0) }
+        // Asking for a new picture: the picture, so the parent sees it before deciding.
+        val d = r.optJSONObject("detail")
+        val asked = d?.takeIf { r.optString("kind") == "profile" }?.let { if (it.has("photo") && !it.isNull("photo")) it.optString("photo") else null }
+        if (r.optString("kind") == "profile" && (asked != null || d?.optBoolean("removePhoto") == true)) {
+            box.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(10))
+                addView(avatar(who, 48, asked))
+                addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(title); addView(words) },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14) })
+            })
+        } else {
+            box.addView(title)
+            box.addView(words.apply { setPadding(0, dp(2), 0, dp(10)) })
+        }
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         buttons.addView(capsule("Don't Allow", prominent = false, small = true) { decide(r, false) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         buttons.addView(capsule("Allow", small = true) { decide(r, true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -340,10 +363,14 @@ class ParentActivity : IosActivity() {
         val hasIPhone = (0 until devices.length()).any { devices.getJSONObject(it).optString("platform") == "ios" }
         val save: () -> Unit = { queueSave(id, policy) }
         val redraw: () -> Unit = { val y = page?.scrollY ?: 0; renderChild(d, week); page?.scrollTo(y) }
-        val p = page(Page(this, name, back = { close() }, large = false))
+        val p = page(Page(this, name, back = { close() }, action = "Edit" to { open { editChild(c) } }, large = false))
 
-        // Header
-        p.add(avatar(name, 84), bottom = 8, width = dp(84), gravity = Gravity.CENTER_HORIZONTAL)
+        // Header: their picture, which opens their profile.
+        p.add(avatar(name, 84, c.photo()).apply {
+            isClickable = true
+            setOnClickListener { open { editChild(c) } }
+            contentDescription = "$name's picture. Double-tap to change it."
+        }, bottom = 8, width = dp(84), gravity = Gravity.CENTER_HORIZONTAL)
         p.titleAfter(p.text(name, 28f, weight = 400, center = true, bottom = 2))
         if (!c.isNull("birthYear")) p.text("Age ${LocalDate.now().year - c.optInt("birthYear")}", 15f, R.color.muted, center = true, bottom = 22) else p.space(18)
 
@@ -554,7 +581,7 @@ class ParentActivity : IosActivity() {
 
     private fun appsPage(child: JSONObject, policy: JSONObject) {
         val id = child.getString("id")
-        val p = page(Page(this, "Apps", back = { flushSave(); open { childPage(id) } }))
+        val p = page(Page(this, "Apps", back = { flushSave(); backTo { childPage(id) } }))
         p.loading()
         call({ a, t -> a.get("/v1/children/$id/apps", t) }) { j -> if (pushed != null) renderApps(child, policy, j.optJSONArray("apps") ?: JSONArray()) }
     }
@@ -568,7 +595,7 @@ class ParentActivity : IosActivity() {
         fun has(k: String, pkg: String) = arr(k).let { a -> (0 until a.length()).any { a.optString(it) == pkg } }
         fun drop(k: String, pkg: String) { val a = arr(k); apps.put(k, JSONArray((0 until a.length()).map { a.optString(it) }.filter { it != pkg })) }
         fun rule(pkg: String) = when { has("blocked", pkg) -> "Blocked"; has("alwaysAllowed", pkg) -> "Always Allowed"; limits.has(pkg) -> Rules.duration(limits.optInt(pkg)) + " a day"; else -> "Allowed" }
-        val p = page(Page(this, "Apps", back = { flushSave(); open { childPage(id) } }))
+        val p = page(Page(this, "Apps", back = { flushSave(); backTo { childPage(id) } }))
         if (list.length() == 0) {
             p.subtitle("Apps appear here once an Android phone is linked. For an iPhone, use Screen Time in your iPhone's Settings.")
             return
@@ -608,7 +635,7 @@ class ParentActivity : IosActivity() {
 
     private fun categoryPage(child: JSONObject, policy: JSONObject) {
         val id = child.getString("id")
-        val p = page(Page(this, "Category Limits", back = { flushSave(); open { childPage(id) } }))
+        val p = page(Page(this, "Category Limits", back = { flushSave(); backTo { childPage(id) } }))
         p.loading()
         call({ a, t -> a.get("/v1/children/$id/apps", t) }) { j -> if (pushed != null) renderCategories(child, policy, j.optJSONArray("apps") ?: JSONArray()) }
     }
@@ -617,7 +644,7 @@ class ParentActivity : IosActivity() {
         val id = child.getString("id")
         val apps = policy.getJSONObject("apps")
         val limits = apps.optJSONObject("categoryLimits") ?: JSONObject().also { apps.put("categoryLimits", it) }
-        val p = page(Page(this, "Category Limits", back = { flushSave(); open { childPage(id) } }))
+        val p = page(Page(this, "Category Limits", back = { flushSave(); backTo { childPage(id) } }))
         val options = listOf("No Limit" to -1) + (listOf(15, 30, 45) + (2..20).map { it * 30 }).map { Rules.duration(it) to it }
         p.section(footer = "How long all the apps in a category can be used together each day, on Android phones. Apps say which category they're in; always-allowed apps don't count.") {
             for ((cat, title) in CATEGORIES) {
@@ -662,7 +689,7 @@ class ParentActivity : IosActivity() {
         val web = policy.getJSONObject("web")
         val list = web.optJSONArray(key) ?: JSONArray().also { web.put(key, it) }
         val title = if (key == "allowed") (if (web.optBoolean("allowListOnly")) "Allowed Websites" else "Always Allow") else "Never Allow"
-        val p = page(Page(this, title, back = { flushSave(); open { childPage(id) } }))
+        val p = page(Page(this, title, back = { flushSave(); backTo { childPage(id) } }))
         lateinit var field: EditText
         p.section(footer = if (key == "allowed") "These websites are always allowed, and include their subdomains." else "These websites are blocked, with their subdomains.") {
             for (i in 0 until list.length()) {
@@ -687,7 +714,7 @@ class ParentActivity : IosActivity() {
     }
 
     private fun iphoneGuide(child: JSONObject) {
-        val p = page(Page(this, "Limits on iPhone", back = { open { childPage(child.getString("id")) } }))
+        val p = page(Page(this, "Limits on iPhone", back = { backTo { childPage(child.getString("id")) } }))
         p.subtitle("Apple only lets its own Screen Time limit apps on an iPhone. ReThink still checks messages and tells you about alerts. Set these up on your iPhone, with ${child.optString("name")} in your Family Sharing group:")
         p.section(footer = "An iPhone can't lock a keyboard in place. You're told if ${child.optString("name")} types with another keyboard, or ReThink Keyboard isn't used for a day.") {
             row("Downtime", sub = "Settings › Screen Time › ${child.optString("name")} › Downtime", icon = icon("moon"))
@@ -705,7 +732,7 @@ class ParentActivity : IosActivity() {
         val id = dev.getString("id")
         val android = dev.optString("platform") != "ios"
         val status = dev.optJSONObject("status") ?: JSONObject()
-        val p = page(Page(this, dev.optString("name"), back = { open { childPage(childId) } }))
+        val p = page(Page(this, dev.optString("name"), back = { backTo { childPage(childId) } }))
         p.section("About") {
             row("Type", value = if (android) "Android" else "iPhone")
             if (!dev.isNull("model")) row("Model", value = dev.optString("model"))
@@ -742,7 +769,7 @@ class ParentActivity : IosActivity() {
             action("Unlink This Phone", destructive = true) {
                 iosAlert("Unlink ${dev.optString("name")}?", "It stops applying ${child.optString("name")}'s rules and sending alerts until it's linked again.", listOf(
                     AlertButton("Cancel", AlertButton.CANCEL),
-                    AlertButton("Unlink", AlertButton.DESTRUCTIVE) { call({ a, t -> a.delete("/v1/devices/$id", t) }) { open { childPage(childId) } } },
+                    AlertButton("Unlink", AlertButton.DESTRUCTIVE) { call({ a, t -> a.delete("/v1/devices/$id", t) }) { backTo { childPage(childId) } } },
                 ))
             }
         }
@@ -752,7 +779,7 @@ class ParentActivity : IosActivity() {
     private fun linkPhone(child: JSONObject) {
         val id = child.getString("id")
         val name = child.optString("name")
-        val back = { stopLinkPoll(); open { childPage(id) } }
+        val back = { backTo { childPage(id) } }
         var offer: JSONObject? = null
         var shown = ""
         var countdown: TextView? = null
@@ -841,7 +868,7 @@ class ParentActivity : IosActivity() {
     }
 
     private fun alertsPage(childId: String) {
-        val p = page(Page(this, "Alerts", back = { open { childPage(childId) } }))
+        val p = page(Page(this, "Alerts", back = { backTo { childPage(childId) } }))
         alertList(p, childId)
     }
 
@@ -932,7 +959,7 @@ class ParentActivity : IosActivity() {
         val me = f?.optJSONObject("me")
         val p = page(Page(this, "Settings", tabs = tabs()))
         if (me != null) p.section {
-            row(me.optString("name"), sub = me.optString("email"), icon = avatar(me.optString("name"), 56), bold = true)
+            row(me.optString("name"), sub = me.optString("email"), icon = avatar(me.optString("name"), 56, me.photo()), chevron = true, bold = true) { open { editMe() } }
             action("Change Password") { changePassword() }
         }
         val parents = f?.optJSONArray("parents") ?: JSONArray()
@@ -987,6 +1014,63 @@ class ParentActivity : IosActivity() {
             action("Delete Account", destructive = true) { deleteAccount() }
         }
         p.text("ReThink ${com.kindkeys.app.data.Sync.appVersion(this)}", 13f, R.color.muted, center = true)
+    }
+
+    // ---- profiles ---------------------------------------------------------------------------------------
+
+    private fun JSONObject.photo(): String? = if (has("photo") && !isNull("photo")) optString("photo").ifEmpty { null } else null
+
+    /** The parent's own picture, name and email. A new email needs their current password. */
+    private fun editMe() {
+        val me = family?.optJSONObject("me") ?: return close()
+        val p = page(Page(this, "Your Profile", back = { close() }))
+        profileEditor(p, me.optString("name"), me.photo(), me.optString("email"), 60, "To change your email, enter your current password too.", "Save") { ch, done ->
+            val t = token ?: return@profileEditor signOut()
+            val a = api
+            bg({
+                val body = JSONObject().put("name", ch.name)
+                if (ch.email != null) body.put("email", ch.email)
+                if (ch.password != null) body.put("password", ch.password)
+                a.patch("/v1/me", t, body)
+                when (ch.photo) {
+                    null -> {}
+                    "" -> a.delete("/v1/me/photo", t)
+                    else -> a.put("/v1/me/photo", t, JSONObject().put("photo", ch.photo))
+                }
+            }) { r ->
+                r.onSuccess {
+                    done(null)
+                    toast("Profile saved", "checkmark", aboveTabs = true)
+                    refresh()
+                    close()
+                }.onFailure { if (it is ApiException && it.code == 401) signOut() else done(friendly(it)) }
+            }
+        }
+    }
+
+    /** A child's picture and name, changed by their parent straight away. (A child's own changes come as requests.) */
+    private fun editChild(c: JSONObject) {
+        val id = c.getString("id")
+        val p = page(Page(this, "${c.optString("name")}'s Profile", back = { backTo { childPage(id) } }))
+        profileEditor(p, c.optString("name"), c.photo(), null, 40, null, "Save") { ch, done ->
+            val t = token ?: return@profileEditor signOut()
+            val a = api
+            bg({
+                if (ch.name != c.optString("name")) a.patch("/v1/children/$id", t, JSONObject().put("name", ch.name))
+                when (ch.photo) {
+                    null -> {}
+                    "" -> a.delete("/v1/children/$id/photo", t)
+                    else -> a.put("/v1/children/$id/photo", t, JSONObject().put("photo", ch.photo))
+                }
+            }) { r ->
+                r.onSuccess {
+                    done(null)
+                    toast("Profile saved", "checkmark")
+                    backTo { childPage(id) }
+                    refresh()
+                }.onFailure { if (it is ApiException && it.code == 401) signOut() else done(friendly(it)) }
+            }
+        }
     }
 
     private fun changePassword() {

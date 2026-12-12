@@ -72,6 +72,12 @@ final class SharedStore {
         set { defaults.set(newValue, forKey: "child_name") }
     }
 
+    /// The child's profile picture: its id on the server.
+    var childPhoto: String? {
+        get { defaults.string(forKey: "child_photo") }
+        set { defaults.set(newValue, forKey: "child_photo") }
+    }
+
     var familyName: String? {
         get { defaults.string(forKey: "family_name") }
         set { defaults.set(newValue, forKey: "family_name") }
@@ -221,6 +227,7 @@ final class SharedStore {
             policyVersion = reply.policyVersion
         }
         childName = reply.child.name
+        childPhoto = reply.child.photo
         lastCheckin = Date()
     }
 }

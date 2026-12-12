@@ -150,6 +150,7 @@ final class AppModel: ObservableObject {
     func signOut() {
         if let token { let api = self.api; Task { try? await api.call("POST", "/v1/auth/signout", token: token) } }
         store.clear()
+        PhotoCache.clear()
         family = nil
         alerts = []
         requests = []

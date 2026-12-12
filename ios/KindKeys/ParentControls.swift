@@ -450,20 +450,28 @@ struct ParentSettingsTab: View {
     @State private var export: JSONFile?
     @State private var exporting = false
     @State private var exportError: String?
+    @State private var editingMe = false
 
     var body: some View {
         NavigationStack {
             List {
                 if let me = model.family?.me {
                     Section {
-                        HStack(spacing: 14) {
-                            Avatar(name: me.name, size: 56)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(me.name).font(.title3.weight(.semibold))
-                                Text(me.email).foregroundStyle(.secondary)
+                        // Like the Apple Account row in Settings: tap it to change the picture, name or email.
+                        Button { editingMe = true } label: {
+                            HStack(spacing: 14) {
+                                Avatar(name: me.name, size: 56, photo: me.photo)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(me.name).font(.title3.weight(.semibold)).foregroundStyle(Color.primary)
+                                    Text(me.email).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                             }
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.vertical, 4)
+                        .accessibilityHint("Change your picture, name or email")
                         NavigationLink("Change Password") { ChangePasswordView() }
                     }
                 }
@@ -523,6 +531,14 @@ struct ParentSettingsTab: View {
             }
             .sheet(isPresented: $joining) { JoinFamilyView() }
             .sheet(isPresented: $deleting) { DeleteAccountView() }
+            .sheet(isPresented: $editingMe) {
+                if let me = model.family?.me {
+                    ProfileEditor(title: "Your Profile", name: me.name, photo: me.photo, email: me.email,
+                                  footer: "To change your email, enter your current password too.") { c in
+                        try await model.saveMyProfile(c)
+                    }
+                }
+            }
             .fileExporter(isPresented: $exporting, document: export, contentType: .json,
                           defaultFilename: "rethink-data-\(Date().formatted(.iso8601.year().month().day()))") { _ in export = nil }
         }

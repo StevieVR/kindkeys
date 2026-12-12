@@ -104,9 +104,15 @@ struct WideLabel: View {
 struct Avatar: View {
     let name: String
     var size: CGFloat = 40
+    /// Their profile picture's id on the server, shown in place of the silhouette once it's fetched.
+    var photo: String? = nil
+    /// A picture chosen but not saved yet.
+    var image: UIImage? = nil
+    @State private var loaded: (id: String, image: UIImage)?
 
     var body: some View {
         let r = size / 2
+        let shown = image ?? photo.flatMap { PhotoCache.cached($0) } ?? (loaded?.id == photo ? loaded?.image : nil)
         ZStack {
             Circle().fill(LinearGradient(colors: [Color(red: 0xA8 / 255, green: 0xA8 / 255, blue: 0xAD / 255),
                                                   Color(red: 0x85 / 255, green: 0x85 / 255, blue: 0x8A / 255)],
@@ -117,10 +123,20 @@ struct Avatar: View {
             Ellipse().fill(.white)
                 .frame(width: r * 1.4, height: r * 1.25)
                 .offset(y: r * 0.925)
+            if let shown {
+                Image(uiImage: shown).resizable().scaledToFill()
+                    .frame(width: size, height: size)
+                    .transition(.opacity)
+            }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
         .accessibilityHidden(true)
+        .task(id: photo) {
+            guard image == nil, let photo, PhotoCache.cached(photo) == nil else { return }
+            guard let got = await PhotoCache.load(photo) else { return }
+            withAnimation(.easeOut(duration: 0.22)) { loaded = (photo, got) }
+        }
     }
 }
 

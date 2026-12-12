@@ -164,7 +164,18 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 /* Avatars and the big header of a child's page. */
 /* The default contact picture: the same grey silhouette for everyone. */
 .avatar { border-radius: 50%; overflow: hidden; flex: none; background: var(--face); }
-.avatar svg { display: block; width: 100%; height: 100%; }
+.avatar svg, .avatar img { display: block; width: 100%; height: 100%; }
+.avatar img { object-fit: cover; }
+/* A profile being changed: the picture, big, with its buttons under it. */
+.edit-face { display: grid; justify-items: center; gap: 12px; margin: 4px 0 18px; }
+.edit-face .buttons { gap: 8px; }
+.edit-face .btn + .btn { margin-top: 0; }
+/* A child's picture on their page: a button to change it. */
+.face-button { padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; display: block; margin: 0 auto 10px;
+  transition: transform .2s var(--ease); }
+.face-button:active { transform: scale(.96); }
+.face-button .avatar { margin: 0; }
+.hero .face-button .avatar { box-shadow: 0 0 0 4px var(--cell), var(--lift); }
 .hero { text-align: center; margin: 4px 0 28px; }
 .hero .avatar { margin: 0 auto 10px; box-shadow: 0 0 0 4px var(--cell), var(--lift); }
 .hero h2 { margin: 0; font-size: 24px; letter-spacing: -.02em; }
@@ -337,7 +348,11 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   .side-item small { color: var(--label3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .side-item .count { background: var(--label); color: var(--bg); border-radius: 999px; font-size: 12px; font-weight: 600; min-width: 20px; padding: 1px 7px; text-align: center; }
   .side-label { color: var(--label3); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 22px 10px 6px; }
-  .side-foot { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 14px 10px 0; border-top: 1px solid var(--sep); font-size: 14px; }
+  .side-foot { margin-top: auto; padding: 8px 0 0; border-top: 1px solid var(--sep); font-size: 14px; }
+  .side-me { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: none;
+    font: inherit; color: inherit; text-align: left; cursor: pointer; transition: background .15s; }
+  .side-me:hover { background: var(--fill); }
+  .side-me:active { transform: scale(.98); }
   .side-foot .grow { min-width: 0; }
   .side-foot .who { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .side-foot .sub { color: var(--label2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -387,6 +402,7 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   /* A child's page: their picture and name across the top, then two columns. */
   .hero.wide-page { display: flex; align-items: center; gap: 20px; text-align: left; margin: 0 auto 28px; }
   .hero.wide-page .avatar { margin: 0; width: 72px !important; height: 72px !important; }
+  .hero.wide-page .face-button { margin: 0; }
   .hero.wide-page h2 { font-size: 30px; }
   .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 28px; align-items: start; }
 }

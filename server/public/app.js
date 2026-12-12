@@ -192,13 +192,58 @@ function alertKind(a) {
 }
 const mapLink = (lat, lon, label) => h("a", { href: `https://maps.apple.com/?ll=${lat},${lon}&q=${encodeURIComponent(label)}`, target: "_blank", rel: "noopener noreferrer" }, "Map");
 
-/** A person's picture: the default contact picture, a white silhouette on grey, the same for everyone. */
-function avatar(name, size = 40) {
+/**
+ * A person's picture: their profile picture if they have one, otherwise the default contact picture, a white
+ * silhouette on grey. `who` is a name, or a parent or child ({ name, photo }); `url` shows a picture not saved yet.
+ */
+function avatar(who, size = 40, url) {
+  const name = typeof who === "string" ? who : who?.name, photo = typeof who === "object" ? who?.photo : null;
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", "0 0 100 100");
   svg.setAttribute("aria-hidden", "true");
   svg.innerHTML = '<circle cx="50" cy="40" r="18" fill="#fff"/><ellipse cx="50" cy="96" rx="35" ry="31" fill="#fff"/>';
-  return h("div", { class: "avatar", style: `width:${size}px;height:${size}px`, title: name || "" }, svg);
+  const el = h("div", { class: "avatar", style: `width:${size}px;height:${size}px`, title: name || "" }, svg);
+  const put = (src, fade) => {
+    const img = h("img", { src, alt: "" });
+    el.replaceChildren(img);
+    if (fade && !still()) img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+  };
+  if (url) put(url);
+  else if (photo && photoReady.has(photo)) put(photoReady.get(photo)); // drawn again: there at once
+  else if (photo) photoUrl(photo).then((u) => u && put(u, true));
+  return el;
+}
+/** Pictures fetched, by id (a picture's id changes with the picture, so what an id shows never does). */
+const photoReady = new Map(), photoLoading = new Map();
+function photoUrl(id) {
+  if (!photoLoading.has(id)) {
+    photoLoading.set(id, fetch(`/v1/photos/${id}`, { headers: { Authorization: "Bearer " + state.token } })
+      .then((r) => (r.ok ? r.blob() : null)).then((b) => {
+        if (!b) { photoLoading.delete(id); return null; }
+        const u = URL.createObjectURL(b);
+        photoReady.set(id, u);
+        return u;
+      }).catch(() => { photoLoading.delete(id); return null; }));
+  }
+  return photoLoading.get(id);
+}
+/**
+ * A chosen picture made small here before it's sent: the middle square, 256 pixels across, as a JPEG small
+ * enough for the server (under 45 KB). Returns { url, data } (data: base64 without the data: prefix).
+ */
+async function shrinkPhoto(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const side = Math.min(bmp.width, bmp.height), out = 256;
+  const canvas = h("canvas", { width: out, height: out });
+  const g = canvas.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, out, out);
+  bmp.close?.();
+  for (const q of [0.85, 0.75, 0.65, 0.5]) {
+    const url = canvas.toDataURL("image/jpeg", q), data = url.slice(url.indexOf(",") + 1);
+    if (data.length * 0.75 < 45_000) return { url, data };
+  }
+  throw new Error("That picture is too detailed to use. Try another.");
 }
 /** A row's icon: a dark symbol on a soft grey tile, the same grey for every row. */
 const icon = (name) => h("div", { class: "icon-box" }, glyph(name, 18, 2.2));
@@ -654,6 +699,9 @@ function nav(title, back, action) {
 function signOut() {
   if (state.token) fetch("/v1/auth/signout", { method: "POST", headers: { Authorization: "Bearer " + state.token } }).catch(() => {});
   localStorage.removeItem("rethink.token");
+  for (const u of photoReady.values()) URL.revokeObjectURL(u);
+  photoReady.clear();
+  photoLoading.clear();
   Object.assign(state, { token: null, family: null, alerts: [], requests: [], view: null, tab: "family" });
   render();
 }
@@ -825,13 +873,21 @@ function open(view) {
 function close() { move = move || "pop"; state.view = null; refresh(); render(); window.scrollTo(0, scrolls[state.tab] || 0); }
 
 function requestText(r) {
+  if (r.kind === "profile") {
+    const d = r.detail || {}, pic = d.photo ? "a new picture" : d.removePhoto ? "no picture" : null;
+    if (d.name && pic) return `To be called ${d.name}, with ${pic}`;
+    if (d.name) return `To be called ${d.name}`;
+    return d.removePhoto ? "To remove their picture" : "For a new profile picture";
+  }
   if (r.kind === "time") return `For ${minutes(r.detail.minutes || 15)} more${r.detail.name ? " on " + r.detail.name : ""}`;
   if (r.kind === "app") return `To use ${r.detail.name || r.detail.package || "a new app"}`;
   return `To visit ${r.detail.host || "a website"}`;
 }
 
 function requestRows(list) {
-  return list.map((r) => row(h("div", { class: "grow" },
+  // Asking for a new picture: the picture, so the parent sees it before deciding.
+  return list.map((r) => row(r.kind === "profile" && (r.detail?.photo || r.detail?.removePhoto) ? avatar({ name: r.childName, photo: r.detail.photo || null }, 44) : null,
+    h("div", { class: "grow" },
     h("div", { style: "font-weight:600" }, `${r.childName || "Your child"} is asking`),
     h("div", { class: "sub" }, requestText(r) + (r.note ? ` · “${r.note}”` : ""))),
   h("div", { class: "buttons" },
@@ -867,7 +923,7 @@ function familyPage() {
     sosSection(),
     state.requests.length ? section("Requests", requestRows(state.requests)) : null,
     kids.length ? section(null, kids.map((c) => linkRow(() => open(() => childPage(c.id)),
-      avatar(c.name, 48),
+      avatar(c, 48),
       h("div", { class: "grow" }, h("div", { style: "font-weight:600" }, c.name), h("div", { class: "sub" }, childSummary(c))))))
       : f ? section(null, [h("div", { class: "row center", style: "flex-direction:column;padding:24px" },
         h("div", { style: "font-weight:600" }, "Add Your First Child"),
@@ -902,11 +958,11 @@ function sidebar() {
       item("settings", glyph("settings", 18, 2), "Settings", () => sideGo("settings"))),
     h("div", { class: "side-label" }, "Children"),
     h("nav", { class: "side-nav", "aria-label": "Children" },
-      ...(f?.children || []).map((c) => item("child:" + c.id, avatar(c.name, 22), c.name, () => sideChild(c.id),
+      ...(f?.children || []).map((c) => item("child:" + c.id, avatar(c, 22), c.name, () => sideChild(c.id),
         c.todayMinutes ? h("small", { "aria-label": `${minutes(c.todayMinutes)} today` }, short(c.todayMinutes)) : null)),
       item("add", glyph("plus", 18, 2), "Add Child", addChildDialog)),
-    f?.me ? h("div", { class: "side-foot" }, avatar(f.me.name, 32),
-      h("div", { class: "grow" }, h("div", { class: "who" }, f.me.name), h("div", { class: "sub" }, f.me.email))) : "");
+    f?.me ? h("div", { class: "side-foot" }, h("button", { type: "button", class: "side-me", title: "Edit Your Profile", onclick: myProfileDialog }, avatar(f.me, 32),
+      h("div", { class: "grow" }, h("div", { class: "who" }, f.me.name), h("div", { class: "sub" }, f.me.email)))) : "");
 }
 
 
@@ -954,7 +1010,7 @@ function childCard(c) {
   const n = (c.devices || []).length;
   const about = [n === 1 ? "1 phone" : `${n} phones`, c.alertsToday ? count(c.alertsToday, "alert") + " today" : "No alerts today"];
   return h("button", { type: "button", class: "child-card", onclick: () => open(() => childPage(c.id)) },
-    h("div", { class: "head" }, avatar(c.name, 40),
+    h("div", { class: "head" }, avatar(c, 40),
       h("div", { class: "grow" }, h("div", { class: "name" }, c.name), h("div", { class: "sub" }, n ? about.join(" · ") : "No phone linked"))),
     n ? h("div", { class: "foot" },
       h("div", {}, h("div", { class: "num" }, minutes(c.todayMinutes || 0)), h("div", { class: "sub" }, "Today")), miniBars(c.id))
@@ -982,7 +1038,7 @@ function familyDashboard() {
   // The children's pictures overlap, and slide apart under the pointer.
   const shown = kids.slice(0, 5);
   const faces = shown.length > 1 ? h("div", { class: "faces", "aria-hidden": "true" }, shown.map((c, i) => {
-    const a = avatar(c.name, 28);
+    const a = avatar(c, 28);
     a.style.setProperty("--k", String(shown.length - 1 - i));
     return a;
   })) : null;
@@ -1270,8 +1326,11 @@ async function childPage(id) {
         h("small", { "aria-hidden": "true" }, DAYS[new Date(x.day + "T12:00:00").getDay()].slice(0, 1))))) : null);
     const screenTime = section("Screen Time", [summary, giveRow], hasIPhone ? `Screen time is counted on Android phones. For iPhones, see Apple's Screen Time on your own iPhone (Settings › Screen Time › ${c.name}).` : null);
     showDay(picked, false);
-    show(nav("", close),
-      h("div", { class: "hero wide-page" }, avatar(c.name, 84), h("div", {}, h("h2", {}, c.name), c.birthYear ? h("p", {}, `Age ${new Date().getFullYear() - c.birthYear}`) : null)),
+    // Their picture or the Edit button: their name and picture.
+    const edit = () => childProfileDialog(c, () => { refresh(); childPage(id); });
+    show(nav("", close, h("button", { class: "action", type: "button", onclick: edit }, "Edit")),
+      h("div", { class: "hero wide-page" }, h("button", { class: "face-button", type: "button", title: `Edit ${c.name}'s Profile`, onclick: edit }, avatar(c, 84)),
+        h("div", {}, h("h2", {}, c.name), c.birthYear ? h("p", {}, `Age ${new Date().getFullYear() - c.birthYear}`) : null)),
       // Two columns on a computer: screen time and limits on the left, everything else on the right.
       h("div", { class: "cols wide-page" }, h("div", { class: "col" },
       screenTime,
@@ -1550,7 +1609,7 @@ function settingsPage() {
   const inviteBox = h("div", { class: "row", hidden: true, style: "display:block" });
   const themeIcon = icon(THEME_ICON[window.theme.get()] || "moon"); // its icon changes with the theme chosen
   return h("div", { class: "top" }, h("h1", { class: "large" }, "Settings"),
-    f ? section(null, [row(avatar(f.me.name, 56), h("div", { class: "grow" }, h("div", { style: "font-weight:600;font-size:20px" }, f.me.name), h("div", { class: "sub" }, f.me.email))),
+    f ? section(null, [linkRow(myProfileDialog, avatar(f.me, 56), h("div", { class: "grow" }, h("div", { style: "font-weight:600;font-size:20px" }, f.me.name), h("div", { class: "sub" }, f.me.email))),
       buttonRow("Change Password", changePasswordDialog)]) : null,
     section(f?.family?.name || "Family", [
       ...(f?.parents || []).map((p) => row(h("div", { class: "grow" }, p.id === f.me?.id ? `${p.name} (You)` : p.name), h("div", { class: "value" }, p.role === "organiser" ? "Organiser" : "Parent"))),
@@ -1592,6 +1651,95 @@ function promptDialog(title, text, fields, submitLabel, run, danger) {
   document.body.append(dlg);
   dlg.showModal();
   fields[0]?.focus();
+}
+
+/**
+ * Edits a profile: the picture (chosen on this computer or phone, made small here), the name, and for a parent
+ * their email. save({ name, email, password, photo }) gets photo undefined (as it was), null (taken away) or
+ * base64 JPEG.
+ */
+function profileDialog({ title, who, withEmail, save }) {
+  const err = errorBox();
+  let photo, pictured = !!who.photo;
+  const face = h("div", { class: "face" }, avatar(who, 96));
+  const file = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => {
+    const chosen = file.files?.[0];
+    file.value = "";
+    if (!chosen) return;
+    try {
+      const small = await shrinkPhoto(chosen);
+      photo = small.data;
+      face.replaceChildren(avatar(who.name, 96, small.url));
+      if (!still()) face.firstChild.animate([{ transform: "scale(.9)", opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 420, easing: "cubic-bezier(.34, 1.4, .64, 1)" });
+      pictured = true;
+      remove.hidden = false;
+      choose.textContent = "Change Picture";
+      err.hidden = true;
+    } catch (e) { showError(err, e.message?.includes("detailed") ? e : new Error("That picture couldn't be opened. Try a JPEG or PNG.")); }
+  } });
+  const remove = h("button", { type: "button", class: "btn small secondary destructive", hidden: !pictured, onclick: () => {
+    photo = null;
+    pictured = false;
+    face.replaceChildren(avatar(who.name, 96));
+    remove.hidden = true;
+    choose.textContent = "Add Picture";
+  } }, "Remove");
+  const choose = h("button", { type: "button", class: "btn small secondary", onclick: () => file.click() }, pictured ? "Change Picture" : "Add Picture");
+  const name = h("input", { type: "text", value: who.name, placeholder: "Name", autocomplete: withEmail ? "name" : "off", maxlength: withEmail ? 60 : 40, "aria-label": "Name" });
+  const email = withEmail ? h("input", { type: "email", value: who.email, placeholder: "Email", autocomplete: "email", "aria-label": "Email" }) : null;
+  const password = withEmail ? h("input", { type: "password", placeholder: "Current password", autocomplete: "current-password", "aria-label": "Current password" }) : null;
+  const passwordRow = password ? row(password) : null;
+  const emailNote = withEmail ? h("p", { class: "notice", hidden: true }, "To change your email, enter your current password.") : null;
+  if (email) {
+    passwordRow.hidden = true;
+    email.oninput = () => {
+      const changed = email.value.trim().toLowerCase() !== who.email.toLowerCase();
+      passwordRow.hidden = !changed;
+      emailNote.hidden = !changed;
+    };
+  }
+  const saveBtn = h("button", { class: "btn", type: "submit" }, "Save");
+  const dlg = h("dialog", { class: "profile", oncancel: (e) => { e.preventDefault(); dismiss(dlg); } }, h("form", {
+    class: "inner",
+    onsubmit: async (e) => {
+      e.preventDefault();
+      saveBtn.disabled = true;
+      try {
+        await save({ name: name.value.trim(), email: email?.value.trim(), password: password?.value || undefined, photo });
+        dismiss(dlg);
+        toast("Profile saved", "check");
+      } catch (e2) { showError(err, e2); }
+      finally { saveBtn.disabled = false; }
+    },
+  }, h("h1", { class: "large", style: "font-size:28px" }, title),
+  h("div", { class: "edit-face" }, face, h("div", { class: "buttons" }, choose, remove), file),
+  section(null, [row(name), email ? row(email) : null, passwordRow]), emailNote, err,
+  h("div", { class: "buttons" }, h("button", { class: "btn secondary", type: "button", onclick: () => { dismiss(dlg); } }, "Cancel"), saveBtn)));
+  document.body.append(dlg);
+  dlg.showModal();
+  name.focus();
+}
+
+/** The parent's own profile: picture, name and email. */
+function myProfileDialog() {
+  const me = state.family?.me;
+  if (!me) return;
+  profileDialog({ title: "Your Profile", who: me, withEmail: true, save: async ({ name, email, password, photo }) => {
+    if (!name) throw new Error("Enter your name.");
+    await api("PATCH", "/v1/me", { name, email, password });
+    if (photo !== undefined) await api(photo ? "PUT" : "DELETE", "/v1/me/photo", photo ? { photo } : undefined);
+    await refresh();
+  } });
+}
+
+/** A child's profile, changed by their parent (a child's own changes, from their phone, come as requests). */
+function childProfileDialog(c, after) {
+  profileDialog({ title: `${c.name}'s Profile`, who: c, withEmail: false, save: async ({ name, photo }) => {
+    if (!name) throw new Error("Enter their name.");
+    if (name !== c.name) await api("PATCH", `/v1/children/${c.id}`, { name });
+    if (photo !== undefined) await api(photo ? "PUT" : "DELETE", `/v1/children/${c.id}/photo`, photo ? { photo } : undefined);
+    after?.();
+  } });
 }
 
 function changePasswordDialog() {

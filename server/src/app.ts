@@ -25,9 +25,9 @@ export class HttpError extends Error {
 
 export type Env = { db: Db; now?: number; ip?: string };
 type Ctx = { db: Db; now: number; ip: string; origin: string; req: Request; p: string[]; q: URLSearchParams; body: any };
-type Parent = { id: string; email: string; name: string; familyId: string; role: string };
+type Parent = { id: string; email: string; name: string; familyId: string; role: string; photo: string | null };
 type Result = [number, unknown];
-type Route = [string, RegExp, "none" | "parent" | "device", (c: Ctx, who: any) => Promise<Result>];
+type Route = [string, RegExp, "none" | "parent" | "device" | "either", (c: Ctx, who: any) => Promise<Result>];
 
 // ---- small helpers -------------------------------------------------------------------------------
 
@@ -118,11 +118,11 @@ async function newSession(c: Ctx, parentId: string): Promise<string> {
 async function parentFor(c: Ctx): Promise<Parent> {
   const hash = await sha256(bearer(c.req));
   const r = await c.db.first(
-    `SELECT p.id, p.email, p.name, m.family_id, m.role, s.last_used FROM sessions s
+    `SELECT p.id, p.email, p.name, p.photo, m.family_id, m.role, s.last_used FROM sessions s
      JOIN parents p ON p.id = s.parent_id JOIN members m ON m.parent_id = p.id WHERE s.token_hash = ?`, hash);
   if (!r || r.last_used < c.now - KEEP.sessions) throw new HttpError(401, "Please sign in again.");
   if (c.now - r.last_used > HOUR) await c.db.run("UPDATE sessions SET last_used = ? WHERE token_hash = ?", c.now, hash);
-  return { id: r.id, email: r.email, name: r.name, familyId: r.family_id, role: r.role };
+  return { id: r.id, email: r.email, name: r.name, familyId: r.family_id, role: r.role, photo: r.photo ?? null };
 }
 
 async function deviceFor(c: Ctx): Promise<Row> {
@@ -130,6 +130,99 @@ async function deviceFor(c: Ctx): Promise<Row> {
   if (!r) throw new HttpError(401, "This phone is no longer linked.");
   await c.db.run("UPDATE devices SET last_seen = ? WHERE id = ?", c.now, r.id);
   return r;
+}
+
+// ---- profile pictures ------------------------------------------------------------------------------
+
+const MAX_PHOTO = 48 * 1024; // bytes: the apps send 256 px JPEGs of 10 to 30 KB
+
+/** A picture as sent: base64 JPEG (a data: URL is fine too), small enough and really a JPEG. */
+function photoData(v: unknown): string {
+  if (typeof v !== "string" || !v) throw new HttpError(400, "Choose a picture.");
+  const b64 = v.replace(/^data:image\/jpeg;base64,/, "").replace(/\s/g, "");
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw new HttpError(400, "That picture couldn't be read.");
+  if (b64.length * 0.75 > MAX_PHOTO + 3) throw new HttpError(413, "That picture is too big.");
+  const head = atob(b64.slice(0, 8));
+  if (head.charCodeAt(0) !== 0xff || head.charCodeAt(1) !== 0xd8 || head.charCodeAt(2) !== 0xff) throw new HttpError(400, "Pictures need to be JPEGs.");
+  return b64;
+}
+
+async function savePhoto(c: Ctx, owner: string, v: unknown): Promise<string> {
+  const data = photoData(v), id = randomId();
+  await c.db.run("INSERT INTO photos (id, owner, data, created_at) VALUES (?, ?, ?, ?)", id, owner, data, c.now);
+  return id;
+}
+
+async function dropPhoto(c: Ctx, id: unknown): Promise<void> {
+  if (typeof id === "string" && id) await c.db.run("DELETE FROM photos WHERE id = ?", id);
+}
+
+/** A picture, to a parent or child's phone in the family it belongs to. Its id changes with every new picture, so it can be kept. */
+async function getPhoto(c: Ctx, who: any): Promise<Result> {
+  const ph = await c.db.first("SELECT * FROM photos WHERE id = ?", c.p[0]);
+  const fam = who.familyId ?? who.family_id;
+  const ours = ph && await c.db.first(
+    "SELECT 1 AS y FROM children WHERE id = ? AND family_id = ? UNION SELECT 1 AS y FROM members WHERE parent_id = ? AND family_id = ?",
+    ph.owner, fam, ph.owner, fam);
+  if (!ph || !ours) throw new HttpError(404, "No such picture.");
+  const bytes = Uint8Array.from(atob(ph.data), (ch) => ch.charCodeAt(0));
+  return [200, new Response(bytes, { headers: {
+    "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff",
+  } })];
+}
+
+async function setMyPhoto(c: Ctx, who: Parent): Promise<Result> {
+  const id = await savePhoto(c, who.id, c.body.photo);
+  await c.db.run("UPDATE parents SET photo = ? WHERE id = ?", id, who.id);
+  await dropPhoto(c, who.photo);
+  return [200, { photo: id }];
+}
+
+async function removeMyPhoto(c: Ctx, who: Parent): Promise<Result> {
+  await c.db.run("UPDATE parents SET photo = NULL WHERE id = ?", who.id);
+  await dropPhoto(c, who.photo);
+  return [200, { photo: null }];
+}
+
+async function setChildPhoto(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  const id = await savePhoto(c, ch.id, c.body.photo);
+  await c.db.run("UPDATE children SET photo = ? WHERE id = ?", id, ch.id);
+  await dropPhoto(c, ch.photo);
+  return [200, { photo: id }];
+}
+
+async function removeChildPhoto(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  await c.db.run("UPDATE children SET photo = NULL WHERE id = ?", ch.id);
+  await dropPhoto(c, ch.photo);
+  return [200, { photo: null }];
+}
+
+/**
+ * A child asking, from their phone, to change their name or picture: it waits for a parent, like a request for
+ * more time. One change waits at a time; asking again replaces it.
+ */
+async function askProfile(c: Ctx, dev: Row): Promise<Result> {
+  const ch = await c.db.first("SELECT * FROM children WHERE id = ?", dev.child_id);
+  if (!ch) throw new HttpError(401, "This phone is no longer linked.");
+  if (!readPolicy(ch.policy).phone.requests) throw new HttpError(403, "Your parent turned off requests.");
+  if (await tooMany(c, "request:" + dev.id, 30, HOUR)) throw new HttpError(429, "That's a lot of requests. Wait a while before asking again.");
+  const name = text(c.body.name, 40);
+  const photo = c.body.photo ? photoData(c.body.photo) : null; // checked before anything's replaced
+  const detail: Record<string, unknown> = {};
+  if (name && name !== ch.name) detail.name = name;
+  if (!photo && c.body.removePhoto === true && ch.photo) detail.removePhoto = true;
+  if (!photo && !Object.keys(detail).length) throw new HttpError(400, "Change your name or picture first.");
+  await failed(c, "request:" + dev.id);
+  for (const old of await c.db.all("SELECT id, detail FROM requests WHERE child_id = ? AND kind = 'profile' AND status = 'pending'", ch.id)) {
+    try { await dropPhoto(c, JSON.parse(old.detail).photo) } catch { /* ignore */ }
+    await c.db.run("DELETE FROM requests WHERE id = ?", old.id);
+  }
+  if (photo) detail.photo = await savePhoto(c, ch.id, photo);
+  const r = await c.db.run("INSERT INTO requests (family_id, child_id, device_id, kind, detail, note, status, created_at) VALUES (?, ?, ?, 'profile', ?, NULL, 'pending', ?)",
+    dev.family_id, ch.id, dev.id, JSON.stringify(detail), c.now);
+  return [201, { id: r.lastId }];
 }
 
 async function childOf(c: Ctx, who: Parent, id: string): Promise<Row> {
@@ -156,7 +249,7 @@ function deviceJson(d: Row) {
 }
 
 function childJson(ch: Row) {
-  return { id: ch.id, name: ch.name, birthYear: ch.birth_year, color: ch.color, createdAt: ch.created_at };
+  return { id: ch.id, name: ch.name, birthYear: ch.birth_year, color: ch.color, photo: ch.photo ?? null, createdAt: ch.created_at };
 }
 
 function alertJson(a: Row) {
@@ -262,20 +355,35 @@ async function signOut(c: Ctx): Promise<Result> {
   return ok;
 }
 
+const meJson = (who: Parent) => ({ id: who.id, email: who.email, name: who.name, role: who.role, photo: who.photo });
+
 async function me(c: Ctx, who: Parent): Promise<Result> {
-  return [200, { me: { id: who.id, email: who.email, name: who.name, role: who.role } }];
+  return [200, { me: meJson(who) }];
 }
 
+/** A parent's name and email. A new email needs their password, so someone at an unlocked computer can't take the account. */
 async function updateMe(c: Ctx, who: Parent): Promise<Result> {
-  const name = text(c.body.name, 60);
-  if (name) await c.db.run("UPDATE parents SET name = ? WHERE id = ?", name, who.id);
-  return [200, { me: { ...who, name: name || who.name } }];
+  const name = text(c.body.name, 60) || who.name;
+  let email = who.email;
+  if (typeof c.body.email === "string" && c.body.email.trim().toLowerCase() !== who.email.toLowerCase()) {
+    email = cleanEmail(c.body.email);
+    const key = "email:" + who.id;
+    if (await tooMany(c, key, 10, HOUR)) throw new HttpError(429, "Too many tries. Wait an hour and try again.");
+    const p = await c.db.first("SELECT password FROM parents WHERE id = ?", who.id);
+    if (!p || typeof c.body.password !== "string" || !(await verifyPassword(c.body.password, p.password))) {
+      await failed(c, key);
+      throw new HttpError(403, "Enter your current password to change your email.");
+    }
+    if (await c.db.first("SELECT id FROM parents WHERE email = ? AND id != ?", email, who.id)) throw new HttpError(409, "Another account already uses that email.");
+  }
+  await c.db.run("UPDATE parents SET name = ?, email = ? WHERE id = ?", name, email, who.id);
+  return [200, { me: meJson({ ...who, name, email }) }];
 }
 
 async function changePassword(c: Ctx, who: Parent): Promise<Result> {
   const p = await c.db.first("SELECT password FROM parents WHERE id = ?", who.id);
   if (!p || typeof c.body.current !== "string" || !(await verifyPassword(c.body.current, p.password))) {
-    throw new HttpError(401, "Your current password isn't right.");
+    throw new HttpError(403, "Your current password isn't right.");
   }
   await c.db.run("UPDATE parents SET password = ? WHERE id = ?", await hashPassword(checkPassword(c.body.password)), who.id);
   await c.db.run("DELETE FROM sessions WHERE parent_id = ? AND token_hash != ?", who.id, await sha256(bearer(c.req)));
@@ -294,12 +402,18 @@ async function exportData(c: Ctx, who: Parent): Promise<Result> {
     "SELECT id, child_id, name, platform, model, os_version, app_version, timezone, status, locked, created_at, last_seen FROM devices WHERE family_id = ?", f);
   const inFamily = "device_id IN (SELECT id FROM devices WHERE family_id = ?)";
   const time = (t: unknown) => (typeof t === "number" ? new Date(t).toISOString() : null);
+  const picture = async (id: unknown) => {
+    const ph = typeof id === "string" ? await c.db.first("SELECT data FROM photos WHERE id = ?", id) : null;
+    return ph ? `data:image/jpeg;base64,${ph.data}` : null;
+  };
+  const myPhoto = await picture(who.photo);
+  const childPhotos = await Promise.all(children.map((ch) => picture(ch.photo)));
   return [200, {
     exported: time(c.now),
     note: "Everything ReThink keeps about your family. Alerts are kept 30 days, locations 7 days and screen time 35 days.",
-    you: { ...parents.find((p) => p.id === who.id), created_at: time(parents.find((p) => p.id === who.id)?.created_at), signedIn: sessions.map((s) => ({ device: s.label, since: time(s.created_at), lastUsed: time(s.last_used) })) },
+    you: { ...parents.find((p) => p.id === who.id), created_at: time(parents.find((p) => p.id === who.id)?.created_at), photo: myPhoto, signedIn: sessions.map((s) => ({ device: s.label, since: time(s.created_at), lastUsed: time(s.last_used) })) },
     family: { name: fam?.name, created: time(fam?.created_at), parents: parents.map((p) => ({ name: p.name, email: p.email, role: p.role })) },
-    children: children.map((ch) => ({ id: ch.id, name: ch.name, birthYear: ch.birth_year, created: time(ch.created_at), rules: readPolicy(ch.policy) })),
+    children: children.map((ch, i) => ({ id: ch.id, name: ch.name, birthYear: ch.birth_year, photo: childPhotos[i], created: time(ch.created_at), rules: readPolicy(ch.policy) })),
     phones: devices.map((d) => {
       let status = {};
       try { status = d.status ? JSON.parse(d.status) : {} } catch { /* ignore */ }
@@ -317,10 +431,14 @@ async function exportData(c: Ctx, who: Parent): Promise<Result> {
 async function deleteMe(c: Ctx, who: Parent): Promise<Result> {
   const p = await c.db.first("SELECT password FROM parents WHERE id = ?", who.id);
   if (!p || typeof c.body.password !== "string" || !(await verifyPassword(c.body.password, p.password))) {
-    throw new HttpError(401, "Enter your password to delete your account.");
+    throw new HttpError(403, "Enter your password to delete your account.");
   }
   const others = await c.db.first("SELECT COUNT(*) AS n FROM members WHERE family_id = ? AND parent_id != ?", who.familyId, who.id);
-  if (!others?.n) await c.db.run("DELETE FROM families WHERE id = ?", who.familyId);
+  await c.db.run("DELETE FROM photos WHERE owner = ?", who.id);
+  if (!others?.n) {
+    await c.db.run("DELETE FROM photos WHERE owner IN (SELECT id FROM children WHERE family_id = ?)", who.familyId);
+    await c.db.run("DELETE FROM families WHERE id = ?", who.familyId);
+  }
   else if (who.role === "organiser") {
     await c.db.run(`UPDATE members SET role = 'organiser' WHERE parent_id =
       (SELECT parent_id FROM members WHERE family_id = ? AND parent_id != ? LIMIT 1)`, who.familyId, who.id);
@@ -335,7 +453,7 @@ async function family(c: Ctx, who: Parent): Promise<Result> {
   await noticeQuietPhones(c, who.familyId);
   const fam = await c.db.first("SELECT * FROM families WHERE id = ?", who.familyId);
   const parents = await c.db.all(
-    "SELECT p.id, p.name, p.email, m.role FROM members m JOIN parents p ON p.id = m.parent_id WHERE m.family_id = ? ORDER BY m.role = 'organiser' DESC, p.created_at",
+    "SELECT p.id, p.name, p.email, p.photo, m.role FROM members m JOIN parents p ON p.id = m.parent_id WHERE m.family_id = ? ORDER BY m.role = 'organiser' DESC, p.created_at",
     who.familyId);
   const children = await c.db.all("SELECT * FROM children WHERE family_id = ? ORDER BY created_at", who.familyId);
   const devices = await c.db.all("SELECT * FROM devices WHERE family_id = ? ORDER BY created_at", who.familyId);
@@ -357,7 +475,7 @@ async function family(c: Ctx, who: Parent): Promise<Result> {
   }
   return [200, {
     family: { id: fam?.id, name: fam?.name },
-    me: { id: who.id, email: who.email, name: who.name, role: who.role },
+    me: meJson(who),
     parents, children: kids,
   }];
 }
@@ -452,6 +570,7 @@ async function deleteChild(c: Ctx, who: Parent): Promise<Result> {
   await childOf(c, who, c.p[0]);
   await c.db.run("DELETE FROM alerts WHERE child_id = ?", c.p[0]);
   await c.db.run("DELETE FROM unlink_codes WHERE child_id = ?", c.p[0]);
+  await c.db.run("DELETE FROM photos WHERE owner = ?", c.p[0]);
   await c.db.run("DELETE FROM children WHERE id = ?", c.p[0]);
   return ok;
 }
@@ -727,6 +846,12 @@ async function decide(c: Ctx, who: Parent): Promise<Result> {
     } else if (r.kind === "app" && typeof detail.package === "string") {
       policy.apps.blocked = policy.apps.blocked.filter((p) => p !== detail.package);
       await c.db.run("UPDATE children SET policy = ?, policy_version = policy_version + 1 WHERE id = ?", JSON.stringify(policy), ch.id);
+    } else if (r.kind === "profile") {
+      if (typeof detail.name === "string" && detail.name.trim()) await c.db.run("UPDATE children SET name = ? WHERE id = ?", detail.name.trim().slice(0, 40), ch.id);
+      if (typeof detail.photo === "string" || detail.removePhoto === true) {
+        await c.db.run("UPDATE children SET photo = ? WHERE id = ?", typeof detail.photo === "string" ? detail.photo : null, ch.id);
+        if (ch.photo !== detail.photo) await dropPhoto(c, ch.photo);
+      }
     } else if (r.kind === "site" && typeof detail.host === "string") {
       const host = String(detail.host).toLowerCase();
       policy.web.blocked = policy.web.blocked.filter((h) => h !== host);
@@ -734,6 +859,8 @@ async function decide(c: Ctx, who: Parent): Promise<Result> {
       await c.db.run("UPDATE children SET policy = ?, policy_version = policy_version + 1 WHERE id = ?",
         JSON.stringify(mergePolicy(policy, policy)), ch.id);
     }
+  } else if (!approve && r.kind === "profile") {
+    await dropPhoto(c, detail.photo);
   } else if (!approve && ch && r.kind === "app" && typeof detail.package === "string") {
     const policy = readPolicy(ch.policy);
     if (!policy.apps.blocked.includes(detail.package)) policy.apps.blocked.push(detail.package);
@@ -1003,6 +1130,9 @@ const ROUTES: Route[] = [
   ["POST", /^\/v1\/me\/password$/, "parent", changePassword],
   ["DELETE", /^\/v1\/me$/, "parent", deleteMe],
   ["GET", /^\/v1\/me\/export$/, "parent", exportData],
+  ["PUT", /^\/v1\/me\/photo$/, "parent", setMyPhoto],
+  ["DELETE", /^\/v1\/me\/photo$/, "parent", removeMyPhoto],
+  ["GET", new RegExp(`^/v1/photos/${ID}$`), "either", getPhoto],
   ["GET", /^\/v1\/family$/, "parent", family],
   ["PATCH", /^\/v1\/family$/, "parent", renameFamily],
   ["POST", /^\/v1\/family\/invites$/, "parent", invite],
@@ -1012,6 +1142,8 @@ const ROUTES: Route[] = [
   ["GET", new RegExp(`^/v1/children/${ID}$`), "parent", getChild],
   ["PATCH", new RegExp(`^/v1/children/${ID}$`), "parent", updateChild],
   ["DELETE", new RegExp(`^/v1/children/${ID}$`), "parent", deleteChild],
+  ["PUT", new RegExp(`^/v1/children/${ID}/photo$`), "parent", setChildPhoto],
+  ["DELETE", new RegExp(`^/v1/children/${ID}/photo$`), "parent", removeChildPhoto],
   ["GET", new RegExp(`^/v1/children/${ID}/policy$`), "parent", getPolicy],
   ["PUT", new RegExp(`^/v1/children/${ID}/policy$`), "parent", setPolicy],
   ["POST", new RegExp(`^/v1/children/${ID}/bonus$`), "parent", bonus],
@@ -1042,6 +1174,7 @@ const ROUTES: Route[] = [
   ["POST", /^\/v1\/device\/sos$/, "device", postSos],
   ["POST", /^\/v1\/device\/requests$/, "device", postRequest],
   ["GET", /^\/v1\/device\/requests$/, "device", myRequests],
+  ["POST", /^\/v1\/device\/profile$/, "device", askProfile],
   ["POST", /^\/v1\/device\/commands\/(\d+)\/done$/, "device", commandDone],
   ["DELETE", /^\/v1\/device$/, "device", unlinkSelf],
   ["POST", /^\/v1\/device\/unlink$/, "device", unlinkSelf],
@@ -1058,14 +1191,16 @@ function json(status: number, body: unknown): Response {
 export async function handle(req: Request, env: Env): Promise<Response | null> {
   const url = new URL(req.url);
   if (!url.pathname.startsWith("/v1/") && url.pathname !== "/healthz") return null;
-  const route = ROUTES.find(([m, re]) => m === req.method && re.test(url.pathname));
+  // Android's HTTP client can't send PATCH, so it sends POST saying it means PATCH.
+  const method = req.method === "POST" && req.headers.get("X-HTTP-Method-Override") === "PATCH" ? "PATCH" : req.method;
+  const route = ROUTES.find(([m, re]) => m === method && re.test(url.pathname));
   if (!route) {
     return ROUTES.some(([, re]) => re.test(url.pathname)) ? json(405, { error: "Method not allowed" }) : json(404, { error: "Not found" });
   }
   const [, re, auth, fn] = route;
   try {
     let body: any = {};
-    if (req.method !== "GET") {
+    if (method !== "GET") {
       if (Number(req.headers.get("Content-Length") ?? 0) > MAX_BODY) throw new HttpError(413, "Too large");
       const raw = await req.text();
       if (raw.length > MAX_BODY) throw new HttpError(413, "Too large");
@@ -1078,9 +1213,10 @@ export async function handle(req: Request, env: Env): Promise<Response | null> {
       db: env.db, now: env.now ?? Date.now(), ip: ipKey(env.ip ?? "unknown"), origin: url.origin, req,
       p: url.pathname.match(re)!.slice(1), q: url.searchParams, body,
     };
-    const who = auth === "parent" ? await parentFor(c) : auth === "device" ? await deviceFor(c) : null;
+    const who = auth === "parent" ? await parentFor(c) : auth === "device" ? await deviceFor(c)
+      : auth === "either" ? (bearer(req).startsWith("s_") ? await parentFor(c) : await deviceFor(c)) : null;
     const [status, out] = await fn(c, who);
-    return json(status, out);
+    return out instanceof Response ? out : json(status, out);
   } catch (e) {
     if (e instanceof HttpError) return json(e.status, { error: e.message });
     console.error("internal error", e);
@@ -1102,4 +1238,6 @@ export async function purge(db: Db, now = Date.now()): Promise<void> {
   await db.run("DELETE FROM commands WHERE created_at < ?", now - DAY);
   await db.run("DELETE FROM attempts WHERE at < ?", now - DAY);
   await db.run("DELETE FROM unlink_codes WHERE expires_at < ?", now);
+  await db.run(`DELETE FROM photos WHERE created_at < ? AND id NOT IN (SELECT photo FROM parents WHERE photo IS NOT NULL)
+    AND id NOT IN (SELECT photo FROM children WHERE photo IS NOT NULL)`, now - KEEP.requests - DAY);
 }

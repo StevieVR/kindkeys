@@ -358,7 +358,7 @@ test("deleting an account deletes the family's data", async () => {
   const { token, childId } = await parentWithChild(s);
   const { deviceToken } = await linkedPhone(s, token, childId);
   await s.call("POST", "/v1/device/alerts", { level: "alert", message: "x" }, deviceToken);
-  assert.equal((await s.call("DELETE", "/v1/me", { password: "wrong" }, token)).status, 401);
+  assert.equal((await s.call("DELETE", "/v1/me", { password: "wrong" }, token)).status, 403);
   assert.equal((await s.call("DELETE", "/v1/me", { password: "correct horse" }, token)).status, 200);
   for (const t of ["parents", "families", "children", "devices", "alerts", "sessions"]) {
     assert.equal((await s.db.first(`SELECT COUNT(*) AS n FROM ${t}`))!.n, 0, t);
@@ -499,4 +499,101 @@ test("a parent can download the family's data, without secrets", async () => {
   const theirs = await s.call("GET", "/v1/me/export", undefined, other.token);
   assert.equal(theirs.body.alerts.length, 0);
   assert.equal(theirs.body.phones.length, 0);
+});
+
+// A tiny real JPEG (1×1 grey), as the apps send after making the picture small.
+const JPEG = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==";
+
+async function photoBytes(s: ReturnType<typeof server>, id: string, token: string) {
+  const r = await handle(new Request(`https://rethink.test/v1/photos/${id}`, { headers: { Authorization: "Bearer " + token } }), { db: s.db, now: s.clock.now, ip: "10.0.0.1" });
+  return r!;
+}
+
+test("a parent's own picture, name and email", async () => {
+  const s = server();
+  const { token } = await parentWithChild(s);
+  const set = await s.call("PUT", "/v1/me/photo", { photo: JPEG }, token);
+  assert.equal(set.status, 200);
+  const id = set.body.photo as string;
+  assert.equal((await s.call("GET", "/v1/me", undefined, token)).body.me.photo, id);
+  assert.equal((await s.call("GET", "/v1/family", undefined, token)).body.me.photo, id);
+  const got = await photoBytes(s, id, token);
+  assert.equal(got.status, 200);
+  assert.equal(got.headers.get("Content-Type"), "image/jpeg");
+  assert.equal((await got.arrayBuffer()).byteLength, Buffer.from(JPEG, "base64").length);
+  // Not a JPEG, or too big: refused.
+  assert.equal((await s.call("PUT", "/v1/me/photo", { photo: Buffer.from("<svg></svg>").toString("base64") }, token)).status, 400);
+  assert.equal((await s.call("PUT", "/v1/me/photo", { photo: "/9j/" + "A".repeat(70_000) }, token)).status, 413);
+  // A new picture replaces the old, which is gone.
+  const again = await s.call("PUT", "/v1/me/photo", { photo: JPEG }, token);
+  assert.equal((await photoBytes(s, id, token)).status, 404);
+  assert.equal((await s.call("DELETE", "/v1/me/photo", undefined, token)).body.photo, null);
+  assert.equal((await photoBytes(s, again.body.photo, token)).status, 404);
+  // A new name; a new email only with the password, and not one another account has.
+  assert.equal((await s.call("PATCH", "/v1/me", { name: "Sam Rivera" }, token)).body.me.name, "Sam Rivera");
+  assert.equal((await s.call("PATCH", "/v1/me", { email: "new@example.com" }, token)).status, 403);
+  assert.equal((await s.call("PATCH", "/v1/me", { email: "new@example.com", password: "wrong one" }, token)).status, 403);
+  // A wrong password doesn't sign the parent out (the apps sign out on 401).
+  assert.equal((await s.call("POST", "/v1/me/password", { current: "wrong one", password: "a new password" }, token)).status, 403);
+  assert.equal((await s.call("GET", "/v1/me", undefined, token)).status, 200);
+  // Android sends PATCH as POST, saying so.
+  const viaPost = await handle(new Request("https://rethink.test/v1/me", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-HTTP-Method-Override": "PATCH" }, body: JSON.stringify({ name: "Sam R" }) }), { db: s.db, now: s.clock.now, ip: "10.0.0.1" });
+  assert.equal((await viaPost!.json()).me.name, "Sam R");
+  await s.call("POST", "/v1/auth/signup", { email: "taken@example.com", password: "correct horse", name: "Other" });
+  assert.equal((await s.call("PATCH", "/v1/me", { email: "taken@example.com", password: "correct horse" }, token)).status, 409);
+  const moved = await s.call("PATCH", "/v1/me", { email: "New@Example.com", password: "correct horse" }, token);
+  assert.equal(moved.body.me.email, "new@example.com");
+  assert.equal((await s.call("POST", "/v1/auth/signin", { email: "new@example.com", password: "correct horse" })).status, 200);
+});
+
+test("a child's picture: set by a parent, seen only in the family", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  const set = await s.call("PUT", `/v1/children/${childId}/photo`, { photo: JPEG }, token);
+  const id = set.body.photo as string;
+  assert.equal((await s.call("GET", `/v1/children/${childId}`, undefined, token)).body.child.photo, id);
+  assert.equal((await s.call("POST", "/v1/device/checkin", { status: {} }, deviceToken)).body.child.photo, id);
+  assert.equal((await photoBytes(s, id, deviceToken)).status, 200); // the child's own phone
+  const other = await parentWithChild(s, "other@example.com");
+  assert.equal((await photoBytes(s, id, other.token)).status, 404); // another family
+  assert.equal((await s.call("PUT", `/v1/children/${childId}/photo`, { photo: JPEG }, other.token)).status, 404);
+  await s.call("DELETE", `/v1/children/${childId}`, undefined, token);
+  assert.equal((await s.db.first("SELECT COUNT(*) AS n FROM photos"))!.n, 0);
+});
+
+test("a child asks to change their name and picture; a parent decides", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  assert.equal((await s.call("POST", "/v1/device/profile", {}, deviceToken)).status, 400);
+  const ask = await s.call("POST", "/v1/device/profile", { name: "Lexi", photo: JPEG }, deviceToken);
+  assert.equal(ask.status, 201);
+  let waiting = (await s.call("GET", "/v1/requests", undefined, token)).body.requests;
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0].kind, "profile");
+  assert.equal(waiting[0].detail.name, "Lexi");
+  const asked = waiting[0].detail.photo as string;
+  assert.equal((await photoBytes(s, asked, token)).status, 200); // the parent sees the picture before deciding
+  assert.equal((await s.call("GET", "/v1/family", undefined, token)).body.children[0].name, "Alex"); // nothing changes yet
+  // Asking again replaces the first request, and its picture.
+  await s.call("POST", "/v1/device/profile", { name: "Lex", photo: JPEG }, deviceToken);
+  waiting = (await s.call("GET", "/v1/requests", undefined, token)).body.requests;
+  assert.equal(waiting.length, 1);
+  assert.equal((await photoBytes(s, asked, token)).status, 404);
+  // Not allowed: nothing changes and the picture is gone.
+  await s.call("POST", `/v1/requests/${waiting[0].id}`, { decision: "deny" }, token);
+  assert.equal((await photoBytes(s, waiting[0].detail.photo, token)).status, 404);
+  assert.equal((await s.call("GET", "/v1/family", undefined, token)).body.children[0].photo, null);
+  // Allowed: the new name and picture.
+  await s.call("POST", "/v1/device/profile", { name: "Lexi", photo: JPEG }, deviceToken);
+  const r = (await s.call("GET", "/v1/requests", undefined, token)).body.requests[0];
+  await s.call("POST", `/v1/requests/${r.id}`, { decision: "approve" }, token);
+  const kid = (await s.call("GET", "/v1/family", undefined, token)).body.children[0];
+  assert.equal(kid.name, "Lexi");
+  assert.equal(kid.photo, r.detail.photo);
+  // With requests turned off, the child can't ask.
+  const policy = (await s.call("GET", `/v1/children/${childId}/policy`, undefined, token)).body.policy;
+  await s.call("PUT", `/v1/children/${childId}/policy`, { policy: { ...policy, phone: { ...policy.phone, requests: false } } }, token);
+  assert.equal((await s.call("POST", "/v1/device/profile", { name: "Al" }, deviceToken)).status, 403);
 });

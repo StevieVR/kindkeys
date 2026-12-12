@@ -37,7 +37,7 @@ const TYPES: Record<string, string> = {
 };
 // The same headers Cloudflare adds from public/_headers.
 const PAGE_HEADERS = {
-  "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(self), payment=(), usb=()",
@@ -53,6 +53,8 @@ const server = createServer(async (req, res) => {
     const headers: Record<string, string> = {};
     if (req.headers.authorization) headers.authorization = req.headers.authorization;
     if (req.headers["content-type"]) headers["content-type"] = req.headers["content-type"];
+    const override = req.headers["x-http-method-override"];
+    if (typeof override === "string") headers["x-http-method-override"] = override;
     const method = req.method ?? "GET";
     const request = new Request(`http://${req.headers.host ?? `${host}:${port}`}${req.url ?? "/"}`, {
       method, headers, body: method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks),

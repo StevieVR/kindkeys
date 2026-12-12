@@ -164,7 +164,10 @@ object Sync {
         prefs.locked = r.optBoolean("locked", false)
         r.optJSONObject("today")?.let { prefs.bonus = it.optString("day") + "|" + it.optInt("bonusMinutes") }
         r.optJSONArray("pendingApps")?.let { a -> prefs.pendingApps = (0 until a.length()).map { a.optString(it) }.toSet() }
-        r.optJSONObject("child")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { prefs.childName = it }
+        r.optJSONObject("child")?.let { ch ->
+            ch.optString("name").takeIf { it.isNotEmpty() }?.let { prefs.childName = it }
+            if (ch.has("photo")) prefs.childPhoto = if (ch.isNull("photo")) null else ch.optString("photo")
+        }
         r.optJSONObject("device")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { prefs.deviceName = it }
         GuardService.rulesChanged()
         FilterVpn.ensure(c)
@@ -346,11 +349,24 @@ object Notifier {
         }
     }
 
+    /** A change of name or picture a child asked for. */
+    fun profileText(d: JSONObject): String {
+        val name = d.optString("name").takeIf { it.isNotEmpty() && !d.isNull("name") }
+        val pic = when { d.has("photo") && !d.isNull("photo") -> "a new picture"; d.optBoolean("removePhoto") -> "no picture"; else -> null }
+        return when {
+            name != null && pic != null -> "To be called $name, with $pic"
+            name != null -> "To be called $name"
+            pic == "no picture" -> "To remove their picture"
+            else -> "For a new profile picture"
+        }
+    }
+
     fun requestText(r: JSONObject): String {
         val d = r.optJSONObject("detail") ?: JSONObject()
         val text = when (r.optString("kind")) {
             "time" -> "For ${Rules.duration(d.optInt("minutes", 15))} more" + (d.optString("name").takeIf { it.isNotEmpty() }?.let { " on $it" } ?: "")
             "app" -> "To use ${d.optString("name").ifEmpty { d.optString("package") }}"
+            "profile" -> profileText(d)
             else -> "To visit ${d.optString("host")}"
         }
         val note = r.optString("note").takeIf { it.isNotEmpty() && !r.isNull("note") }
