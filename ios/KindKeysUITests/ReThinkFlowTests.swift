@@ -52,7 +52,7 @@ final class ReThinkFlowTests: XCTestCase {
         shot("waiting-for-approval", app)
         try approveAsParent(server: server, token: parent, linkID: linkID)
         // Then the child creates a passcode for opening ReThink on this iPhone.
-        TestPasscode.create(app)
+        TestPasscode.create(app) { self.shot($0, self.app) }
         let openSettings = find(app.buttons["setup.openSettings"], in: app, "the keyboard setup screen", timeout: 20)
         shot("linked", app)
 
@@ -97,7 +97,8 @@ final class ReThinkFlowTests: XCTestCase {
         // 3. Back in ReThink: type a hurtful message in the practice box with the ReThink keyboard.
         // iOS quits ReThink once Full Access changes, and activate() can't always bring a quit app back
         // ("Failed to activate application (current state: Not Running)"): start it again in that case.
-        if app.wait(for: .notRunning, timeout: 6) {
+        // It can take iOS a while to quit it on a busy Mac: activating it just as it quits fails the test.
+        if app.wait(for: .notRunning, timeout: 15) {
             app.launch()
         } else {
             app.activate()
