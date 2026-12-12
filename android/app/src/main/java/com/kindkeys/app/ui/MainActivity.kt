@@ -2,9 +2,6 @@ package com.kindkeys.app.ui
 
 import android.Manifest
 import android.app.admin.DevicePolicyManager
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,7 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.PersistableBundle
 import android.provider.MediaStore
 import android.provider.Settings
 import android.text.InputType
@@ -177,59 +173,59 @@ class MainActivity : IosActivity() {
             name?.let { body.put("name", it.text.toString().trim()) }
             bg({ prefs.api.post(if (signUp) "/v1/auth/signup" else "/v1/auth/signin", null, body) }) { r ->
                 b.enabled(true)
-                r.onSuccess { j -> if (signUp) recoveryKey(j.getString("recoveryKey"), j.getString("token")) else becomeParent(j.getString("token")) }
+                r.onSuccess { j -> becomeParent(j.getString("token")) }
                     .onFailure { err.showError(friendly(it)) }
             }
         }
         if (!signUp) p.add(TextView(this).apply {
             text = "Forgot Password?"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(8)); setOnClickListener { hint(IosActivity.Move.PUSH); recover() }
+            setPadding(0, dp(8), 0, dp(8)); setOnClickListener { hint(IosActivity.Move.PUSH); forgotPassword(email.text.toString().trim()) }
         })
         (name ?: email).requestFocus()
     }
 
-    private fun recover() {
-        screen = "recover"
+    /** A forgotten password, step 1: the account's email, and ReThink emails a code to it. */
+    private fun forgotPassword(given: String = "") {
+        screen = "forgot"
         val p = Page(this, "Reset Password", back = { accountForm(signUp = false) })
-        p.subtitle("Use the recovery key you saved when you made your account.")
-        lateinit var email: EditText
-        lateinit var key: EditText
-        lateinit var password: EditText
-        email = p.outlined("Email", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-        key = p.outlined("Recovery key", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        password = p.outlined("New password", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, bottom = 8)
+        p.subtitle("Enter your account's email, and we'll send you a code to reset your password.")
+        val email = p.outlined("Email", given, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, bottom = 8)
+        val err = p.error()
+        p.button("Send Code") { b ->
+            b.enabled(false)
+            val address = email.text.toString().trim()
+            bg({ prefs.api.post("/v1/auth/reset", null, JSONObject().put("email", address)) }) { r ->
+                b.enabled(true)
+                r.onSuccess { hint(IosActivity.Move.PUSH); resetCode(address) }.onFailure { err.showError(friendly(it)) }
+            }
+        }
+        email.requestFocus()
+    }
+
+    /** A forgotten password, step 2: the code from the email and a new password, then signed in. */
+    private fun resetCode(email: String) {
+        screen = "reset code"
+        val p = Page(this, "Enter the Code", back = { forgotPassword(email) })
+        p.subtitle("We emailed a 6-digit code to $email. It can take a minute to arrive, and works for 15 minutes.")
+        val code = p.outlined("6-digit code", type = InputType.TYPE_CLASS_NUMBER).apply {
+            filters = arrayOf(android.text.InputFilter.LengthFilter(6))
+            setAutofillHints("emailOTPCode")
+        }
+        val password = p.outlined("New password (8 or more characters)", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, bottom = 8)
         val err = p.error()
         p.button("Reset Password") { b ->
             b.enabled(false)
-            val body = JSONObject().put("email", email.text.toString().trim()).put("recoveryKey", key.text.toString().trim()).put("newPassword", password.text.toString())
-            bg({ prefs.api.post("/v1/auth/recover", null, body) }) { r ->
+            val body = JSONObject().put("email", email).put("code", code.text.toString().trim()).put("newPassword", password.text.toString())
+            bg({ prefs.api.post("/v1/auth/reset/confirm", null, body) }) { r ->
                 b.enabled(true)
-                r.onSuccess { j -> recoveryKey(j.getString("recoveryKey"), j.getString("token")) }
-                    .onFailure { err.showError(friendly(it)) }
+                r.onSuccess { j -> becomeParent(j.getString("token")) }.onFailure { err.showError(friendly(it)) }
             }
         }
-    }
-
-    private fun recoveryKey(key: String, token: String) {
-        screen = "recovery"
-        val p = Page(this, null, large = false)
-        p.hero("key", "Save Your Recovery Key", "If you forget your password, this key is the only way back into your account. Keep it somewhere safe, like a password manager.")
-        p.section {
-            view(TextView(this@MainActivity).apply {
-                text = key; textSize = 24f; typeface = android.graphics.Typeface.MONOSPACE; gravity = Gravity.CENTER
-                setTextColor(col(R.color.ink)); setTextIsSelectable(true); setPadding(0, dp(10), 0, dp(10))
-                contentDescription = "Recovery key"
-            })
-            action("Copy") {
-                val clip = ClipData.newPlainText("ReThink recovery key", key)
-                if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-                getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-            }
-        }
-        lateinit var cont: TextView
-        p.section { toggle("I've saved my recovery key", false) { cont.enabled(it) } }
-        cont = p.button("Continue") { becomeParent(token) }
-        cont.enabled(false)
+        p.add(TextView(this).apply {
+            text = "Send a New Code"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(8)); setOnClickListener { hint(IosActivity.Move.PUSH); forgotPassword(email) }
+        })
+        code.requestFocus()
     }
 
     private fun becomeParent(token: String) {

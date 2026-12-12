@@ -46,14 +46,23 @@ Privacy Addendum allows), then give Pages its keys: `npx wrangler pages secret p
 and `npx wrangler pages secret put TURNSTILE_SECRET` in `server/pages`. On this computer, set the same two
 environment variables before `node src/node.ts`.
 
+**Emails** (the code for a forgotten password) go through [Resend](https://resend.com): its free plan sends
+100 a day. Make an account, add and verify a domain you own (Resend shows the DNS records to add), make an
+API key that can only send, then `npx wrangler pages secret put RESEND_API_KEY` and
+`npx wrangler pages secret put MAIL_FROM` (like `ReThink <noreply@your-domain>`) in `server/pages`. Until
+they're set, the website and apps say passwords can't be reset yet. On this computer, without them, the
+server shows each code in its own window instead of emailing it.
+
 ## How it keeps families' data safe
 
 - Passwords: PBKDF2-SHA256, 100,000 rounds, salted. Sign-in tokens and phone tokens are stored only as
   SHA-256 hashes, so a copy of the database can't be used to sign in.
-- Forgotten password: a recovery key shown once at sign-up (also hashed); it changes each time it's used.
+- Forgotten password: a 6-digit code emailed to the parent (kept only as a hash), good for 15 minutes and
+  five tries; using it signs out everywhere else. Asking for one answers the same whether or not the email
+  has an account. There are no recovery keys.
 - Linking a phone: a 6-digit code (or QR code) that works for 10 minutes, then a parent must approve
   the exact phone.
-- Passwords and codes (sign-in, recovery, sign-up, invite, link and unlink codes, a password asked again):
+- Passwords and codes (sign-in, reset codes, sign-up, invite, link and unlink codes, a password asked again):
   more than 5 tries in a minute waits a minute; after a few wrong ones, each further try needs Cloudflare
   Turnstile's "not a robot" check; after many, only waiting helps. A right password clears its account's
   wrong tries. Rate limits count a whole IPv6 network (/64) as one address, so new addresses don't mean new tries.
@@ -78,7 +87,7 @@ All under `/v1`, JSON in and out, `Authorization: Bearer <token>`.
 
 | Who | What |
 | --- | --- |
-| Parents | `auth/signup`, `auth/signin`, `auth/recover`, `auth/signout`, `me`, `me/password` |
+| Parents | `auth/signup`, `auth/signin`, `auth/reset`, `auth/reset/confirm`, `auth/signout`, `me`, `me/password` |
 | | `family`, `family/invites`, `family/join`, `family/parents/:id` |
 | | `children`, `children/:id`, `children/:id/policy`, `/bonus`, `/usage`, `/apps`, `/locations`, `/links` |
 | | `links/:id`, `/approve`, `/deny`; `devices/:id`, `/lock`, `/commands` (ring, locate, refresh) |

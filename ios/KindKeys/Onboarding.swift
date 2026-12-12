@@ -80,9 +80,7 @@ struct AccountFormView: View {
     @State private var password = ""
     @State private var busy = false
     @State private var error: String?
-    @State private var recoveryKey: String?
-    @State private var pendingToken: String?
-    @State private var showRecover = false
+    @State private var showForgot = false
     @FocusState private var focus: Field?
     enum Field { case name, email, password }
 
@@ -158,7 +156,7 @@ struct AccountFormView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
                 if mode == .signIn {
-                    Button("Forgot Password?") { showRecover = true }
+                    Button("Forgot Password?") { showForgot = true }
                         .frame(maxWidth: .infinity)
                         .listRowBackground(Color.clear)
                 }
@@ -167,15 +165,8 @@ struct AccountFormView: View {
         .navigationTitle(mode == .signUp ? "Create Account" : "Sign In")
         .navigationBarTitleDisplayMode(.large)
         .animation(.smooth, value: error)
-        .navigationDestination(isPresented: $showRecover) { RecoverView() }
+        .navigationDestination(isPresented: $showForgot) { ForgotPasswordView(email: email.trimmingCharacters(in: .whitespaces)) }
         .onAppear { focus = mode == .signUp ? .name : .email }
-        .sheet(item: Binding(get: { recoveryKey.map { RecoveryKeyItem(key: $0) } }, set: { _ in })) { item in
-            RecoveryKeyView(key: item.key) {
-                recoveryKey = nil
-                if let token = pendingToken { model.signedIn(token: token) }
-            }
-            .interactiveDismissDisabled()
-        }
     }
 
     private func submit() async {
@@ -187,8 +178,7 @@ struct AccountFormView: View {
             if mode == .signUp {
                 let r: AuthReply = try await api.post("/v1/auth/signup", token: nil,
                     json: ["name": name, "email": email, "password": password, "deviceName": UIDevice.current.name])
-                pendingToken = r.token
-                recoveryKey = r.recoveryKey
+                model.signedIn(token: r.token)
             } else {
                 let r: AuthReply = try await api.post("/v1/auth/signin", token: nil,
                     json: ["email": email, "password": password, "deviceName": UIDevice.current.name])
@@ -200,89 +190,131 @@ struct AccountFormView: View {
     }
 }
 
-struct RecoveryKeyItem: Identifiable { let key: String; var id: String { key } }
-
-/// The one-time recovery key, shown after creating an account or resetting a password.
-struct RecoveryKeyView: View {
-    let key: String
-    let done: () -> Void
-    @State private var saved = false
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 28) {
-                    PageHeader(symbol: "key.horizontal", title: "Your Recovery Key",
-                               text: "If you forget your password, this key is the only way back into your account. Keep it somewhere safe, like your password manager.")
-                    Text(key)
-                        .font(.system(.title2, design: .monospaced).weight(.semibold))
-                        .textSelection(.enabled)
-                        .padding(.vertical, 18)
-                        .frame(maxWidth: .infinity)
-                        .glassCard(radius: 20)
-                        .accessibilityIdentifier("recovery.key")
-                    Button {
-                        UIPasteboard.general.string = key
-                    } label: { Label("Copy Key", systemImage: "doc.on.doc") }
-                    Toggle("I've saved my recovery key", isOn: $saved)
-                        .accessibilityIdentifier("recovery.saved")
-                }
-                .padding(24)
-            }
-            .bottomButtons {
-                Button(action: done) { WideLabel("Continue") }
-                    .prominentButton()
-                    .disabled(!saved)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 12)
-                    .accessibilityIdentifier("recovery.continue")
-            }
-        }
-    }
-}
-
-struct RecoverView: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var email = ""
-    @State private var key = ""
-    @State private var password = ""
+/// A forgotten password, step 1: the account's email, and ReThink emails a code to it.
+struct ForgotPasswordView: View {
+    @State var email: String
     @State private var busy = false
     @State private var error: String?
-    @State private var newKey: String?
-    @State private var pendingToken: String?
+    @State private var sent = false
+    @FocusState private var focused: Bool
+
+    private var ready: Bool { email.contains("@") }
 
     var body: some View {
         Form {
             Section {
                 TextField("Email", text: $email)
-                    .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("Recovery key (XXXX-XXXX-XXXX-XXXX)", text: $key)
-                    .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                    .font(.body.monospaced())
-                SecureField("New password", text: $password).textContentType(.newPassword)
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($focused)
+                    .submitLabel(.send)
+                    .onSubmit { if ready { Task { await send() } } }
+                    .accessibilityIdentifier("forgot.email")
             } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("You were given your recovery key when you created your account. Resetting your password signs you out everywhere else.")
+                VStack(alignment: .leading, spacing: 8) {
                     ErrorText(message: error)
+                    Text("Enter your account's email, and we'll send you a code to reset your password.")
+                }
+            }
+            Section {
+                Button {
+                    Task { await send() }
+                } label: {
+                    WideLabel("Send Code")
+                        .opacity(busy ? 0 : 1)
+                        .overlay { if busy { ProgressView().tint(.white) } }
+                }
+                .prominentButton()
+                .disabled(!ready || busy)
+                .accessibilityIdentifier("forgot.send")
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
+        }
+        .navigationTitle("Reset Password")
+        .navigationBarTitleDisplayMode(.large)
+        .animation(.smooth, value: error)
+        .navigationDestination(isPresented: $sent) { ResetCodeView(email: email.trimmingCharacters(in: .whitespaces)) }
+        .onAppear { if email.isEmpty { focused = true } }
+    }
+
+    private func send() async {
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            let _: Empty = try await SharedStore.shared.api.post("/v1/auth/reset", token: nil,
+                json: ["email": email.trimmingCharacters(in: .whitespaces)])
+            sent = true
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// A forgotten password, step 2: the code from the email and a new password, then signed in. Signs out everywhere else.
+struct ResetCodeView: View {
+    let email: String
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var code = ""
+    @State private var password = ""
+    @State private var busy = false
+    @State private var error: String?
+    @FocusState private var focus: Field?
+    enum Field { case code, password }
+
+    private var ready: Bool { code.count == 6 && password.count >= 8 }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("6-digit code", text: $code)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode) // iOS offers the code from Mail above the keyboard
+                    .focused($focus, equals: .code)
+                    .onChange(of: code) { _, typed in
+                        let digits = String(typed.filter(\.isNumber).prefix(6))
+                        if digits != typed { code = digits }
+                        if digits.count == 6 && password.isEmpty { focus = .password }
+                    }
+                    .accessibilityIdentifier("reset.code")
+                SecureField("New password", text: $password)
+                    .textContentType(.newPassword)
+                    .focused($focus, equals: .password)
+                    .submitLabel(.go)
+                    .onSubmit { if ready { Task { await reset() } } }
+                    .accessibilityIdentifier("reset.password")
+            } footer: {
+                VStack(alignment: .leading, spacing: 8) {
+                    ErrorText(message: error)
+                    Text("We emailed a 6-digit code to \(email). It can take a minute to arrive, and works for 15 minutes. Use 8 or more characters for your new password.")
                 }
             }
             Section {
                 Button {
                     Task { await reset() }
                 } label: {
-                    HStack { Spacer(); if busy { ProgressView().tint(Color(.systemGray)) } else { Text("Reset Password").bold() }; Spacer() }
+                    WideLabel("Reset Password")
+                        .opacity(busy ? 0 : 1)
+                        .overlay { if busy { ProgressView().tint(.white) } }
                 }
-                .disabled(busy || !email.contains("@") || key.count < 16 || password.count < 8)
+                .prominentButton()
+                .disabled(!ready || busy)
+                .accessibilityIdentifier("reset.submit")
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                Button("Send a New Code") { dismiss() }
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
             }
         }
-        .navigationTitle("Reset Password")
-        .sheet(item: Binding(get: { newKey.map { RecoveryKeyItem(key: $0) } }, set: { _ in })) { item in
-            RecoveryKeyView(key: item.key) {
-                newKey = nil
-                if let token = pendingToken { model.signedIn(token: token) }
-            }
-            .interactiveDismissDisabled()
-        }
+        .navigationTitle("Enter the Code")
+        .navigationBarTitleDisplayMode(.large)
+        .animation(.smooth, value: error)
+        .onAppear { focus = .code }
     }
 
     private func reset() async {
@@ -290,10 +322,9 @@ struct RecoverView: View {
         error = nil
         defer { busy = false }
         do {
-            let r: AuthReply = try await SharedStore.shared.api.post("/v1/auth/recover", token: nil,
-                json: ["email": email, "recoveryKey": key, "newPassword": password])
-            pendingToken = r.token
-            newKey = r.recoveryKey
+            let r: AuthReply = try await SharedStore.shared.api.post("/v1/auth/reset/confirm", token: nil,
+                json: ["email": email, "code": code, "newPassword": password])
+            model.signedIn(token: r.token)
         } catch {
             self.error = error.localizedDescription
         }

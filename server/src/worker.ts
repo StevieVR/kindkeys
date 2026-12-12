@@ -1,6 +1,6 @@
 // Cloudflare Workers entry point. The parent website in public/ is served by Cloudflare itself;
 // anything else comes here.
-import { handle, purge, turnstile } from "./app.ts";
+import { handle, purge, resend, turnstile } from "./app.ts";
 import { d1Db } from "./db.ts";
 import type { D1Database } from "./db.ts";
 
@@ -8,13 +8,16 @@ interface Env {
   DB: D1Database;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET?: string;
+  RESEND_API_KEY?: string;
+  MAIL_FROM?: string;
   ASSETS: { fetch(req: Request): Promise<Response> };
 }
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const res = await handle(req, {
-      db: d1Db(env.DB), captcha: turnstile(env.TURNSTILE_SITE_KEY, env.TURNSTILE_SECRET), ip: req.headers.get("CF-Connecting-IP") ?? "unknown",
+      db: d1Db(env.DB), captcha: turnstile(env.TURNSTILE_SITE_KEY, env.TURNSTILE_SECRET),
+      mail: resend(env.RESEND_API_KEY, env.MAIL_FROM), ip: req.headers.get("CF-Connecting-IP") ?? "unknown",
     });
     return res ?? env.ASSETS.fetch(req);
   },

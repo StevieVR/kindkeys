@@ -49,8 +49,30 @@ export function turnstile(siteKey?: string, secret?: string): Captcha {
   };
 }
 
-export type Env = { db: Db; now?: number; ip?: string; captcha?: Captcha };
-type Ctx = { db: Db; now: number; ip: string; origin: string; req: Request; p: string[]; q: URLSearchParams; body: any; captcha: Captcha };
+/** Sends ReThink's emails (the codes for a forgotten password). Says whether the email went. */
+export type Mailer = { send(to: string, subject: string, text: string, html: string): Promise<boolean> };
+
+/** Resend's email service, once its key (RESEND_API_KEY) and the address to send from (MAIL_FROM) are set. */
+export function resend(apiKey?: string, from?: string): Mailer | undefined {
+  if (!apiKey || !from) return undefined;
+  return {
+    async send(to, subject, text, html) {
+      try {
+        const r = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ from, to: [to], subject, text, html }),
+        });
+        return r.ok;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+export type Env = { db: Db; now?: number; ip?: string; captcha?: Captcha; mail?: Mailer };
+type Ctx = { db: Db; now: number; ip: string; origin: string; req: Request; p: string[]; q: URLSearchParams; body: any; captcha: Captcha; mail: Mailer | null };
 type Parent = { id: string; email: string; name: string; familyId: string; role: string; photo: string | null };
 type Result = [number, unknown];
 type Route = [string, RegExp, "none" | "parent" | "device" | "either", (c: Ctx, who: any) => Promise<Result>];
@@ -389,14 +411,14 @@ async function signUp(c: Ctx): Promise<Result> {
   await guard(c, "Too many new accounts from here. Try again later.", { key: "signup:" + c.ip, captchaAfter: 3, max: 20, window: HOUR });
   if (await c.db.first("SELECT 1 FROM parents WHERE email = ?", email)) throw new HttpError(409, "There's already an account with this email. Sign in instead.");
   await failed(c, "signup:" + c.ip); // counts sign-ups, not only failures
-  const id = randomId(), family = randomId(), key = recoveryKey();
-  await c.db.run("INSERT INTO parents (id, email, name, password, recovery, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-    id, email, name, await hashPassword(password), await sha256(key.replace(/-/g, "")), c.now);
+  const id = randomId(), family = randomId();
+  await c.db.run("INSERT INTO parents (id, email, name, password, recovery, created_at) VALUES (?, ?, ?, ?, '', ?)",
+    id, email, name, await hashPassword(password), c.now);
   const familyName = text(c.body.familyName, 60) || `${name.split(/\s+/)[0]}'s Family`;
   await c.db.run("INSERT INTO families (id, name, created_at) VALUES (?, ?, ?)", family, familyName, c.now);
   await c.db.run("INSERT INTO members (family_id, parent_id, role) VALUES (?, ?, 'organiser')", family, id);
   const token = await newSession(c, id);
-  return [201, { token, recoveryKey: key, me: { id, email, name, role: "organiser" } }];
+  return [201, { token, me: { id, email, name, role: "organiser" } }];
 }
 
 async function signIn(c: Ctx): Promise<Result> {
@@ -418,24 +440,68 @@ async function signIn(c: Ctx): Promise<Result> {
 
 let dummyHash: Promise<string> | null = null;
 
-async function recover(c: Ctx): Promise<Result> {
+/** A forgotten password, step 1: email a 6-digit code. The answer is the same whether or not there's an account. */
+async function resetStart(c: Ctx): Promise<Result> {
+  const email = cleanEmail(c.body.email);
+  const key = "reset:" + email, here = "reset-ip:" + c.ip;
+  await guard(c, "Too many codes asked for. Wait an hour and try again.",
+    { key, captchaAfter: 2, max: 5, window: HOUR }, { key: here, captchaAfter: 5, max: 30, window: HOUR });
+  await failed(c, key, here); // counts codes asked for, not only failures
+  if (!c.mail) throw new HttpError(503, "ReThink can't send emails yet, so passwords can't be reset. Try again later.");
+  const p = await c.db.first("SELECT id, name FROM parents WHERE email = ?", email);
+  if (p) {
+    const code = randomDigits(6);
+    await c.db.run(
+      `INSERT INTO reset_codes (parent_id, code_hash, expires_at, tries) VALUES (?, ?, ?, 0)
+       ON CONFLICT(parent_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, tries = 0`,
+      p.id, await sha256(`${p.id}:${code}`), c.now + RESET_FOR);
+    const first = String(p.name).split(/\s+/)[0];
+    const sent = await c.mail.send(email, `${code} is your ReThink code`,
+      `Hi ${first},\n\nYour code to reset your ReThink password is ${code}. It works for 15 minutes.\n\n` +
+      `If you didn't ask for it, ignore this email: your password hasn't changed.\n\nReThink`,
+      resetEmail(first, code));
+    if (!sent) throw new HttpError(502, "The email couldn't be sent. Try again in a minute.");
+  }
+  return ok;
+}
+
+const RESET_FOR = 15 * MIN;
+
+/** The reset email, in plain black and white. */
+function resetEmail(first: string, code: string): string {
+  const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  return `<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f4f5f7;font-family:-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#111">
+<div style="max-width:440px;margin:0 auto;background:#fff;border-radius:24px;padding:32px">
+<p style="margin:0 0 16px;font-size:16px">Hi ${esc(first)},</p>
+<p style="margin:0 0 24px;font-size:16px;line-height:1.5">Here's your code to reset your ReThink password. It works for 15 minutes.</p>
+<p style="margin:0 0 24px;font-size:36px;font-weight:600;letter-spacing:8px;text-align:center">${code}</p>
+<p style="margin:0;font-size:14px;line-height:1.5;color:#5e6573">If you didn't ask for it, ignore this email: your password hasn't changed.</p>
+</div></body></html>`;
+}
+
+/** A forgotten password, step 2: the code from the email and a new password. Signs out everywhere else. */
+async function resetFinish(c: Ctx): Promise<Result> {
   const email = cleanEmail(c.body.email);
   const password = checkPassword(c.body.newPassword, email);
-  const key = "recover:" + email;
-  await guard(c, "Too many tries. Wait an hour and try again.",
-    { key, captchaAfter: 2, max: 5, window: HOUR }, { key: "recover-ip:" + c.ip, captchaAfter: 5, max: 30, window: HOUR });
+  const key = "reset-try:" + email, here = "reset-try-ip:" + c.ip;
+  await guard(c, "Too many tries. Wait an hour, then ask for a new code.",
+    { key, captchaAfter: 3, max: 10, window: HOUR }, { key: here, captchaAfter: 10, max: 50, window: HOUR });
+  const code = text(c.body.code, 20).replace(/\D/g, "");
   const p = await c.db.first("SELECT p.*, m.role FROM parents p JOIN members m ON m.parent_id = p.id WHERE p.email = ?", email);
-  const given = text(c.body.recoveryKey, 40).toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (!p || !sameText(await sha256(given), p.recovery)) {
-    await failed(c, key, "recover-ip:" + c.ip);
-    throw new HttpError(401, "That recovery key doesn't match this account.");
+  const row = p ? await c.db.first("SELECT * FROM reset_codes WHERE parent_id = ?", p.id) : null;
+  const usable = row && row.expires_at >= c.now && row.tries < 5;
+  if (!p || !usable || !sameText(await sha256(`${p.id}:${code}`), row.code_hash)) {
+    await failed(c, key, here);
+    if (usable) await c.db.run("UPDATE reset_codes SET tries = tries + 1 WHERE parent_id = ?", p.id);
+    throw new HttpError(401, row && !usable ? "That code has run out. Ask for a new one." : "That code isn't right. Check the email and try again.");
   }
-  const next = recoveryKey();
-  await c.db.run("UPDATE parents SET password = ?, recovery = ? WHERE id = ?",
-    await hashPassword(password), await sha256(next.replace(/-/g, "")), p.id);
+  await c.db.run("DELETE FROM reset_codes WHERE parent_id = ?", p.id);
+  await c.db.run("UPDATE parents SET password = ? WHERE id = ?", await hashPassword(password), p.id);
   await c.db.run("DELETE FROM sessions WHERE parent_id = ?", p.id);
+  await forgive(c, key);
+  await forgive(c, "login:" + email);
   const token = await newSession(c, p.id);
-  return [200, { token, recoveryKey: next, me: { id: p.id, email: p.email, name: p.name, role: p.role } }];
+  return [200, { token, me: { id: p.id, email: p.email, name: p.name, role: p.role } }];
 }
 
 async function signOut(c: Ctx): Promise<Result> {
@@ -534,6 +600,7 @@ async function deleteMe(c: Ctx, who: Parent): Promise<Result> {
     await c.db.run(`UPDATE members SET role = 'organiser' WHERE parent_id =
       (SELECT parent_id FROM members WHERE family_id = ? AND parent_id != ? LIMIT 1)`, who.familyId, who.id);
   }
+  await c.db.run("DELETE FROM reset_codes WHERE parent_id = ?", who.id);
   await c.db.run("DELETE FROM parents WHERE id = ?", who.id);
   return ok;
 }
@@ -1225,7 +1292,8 @@ const ROUTES: Route[] = [
   ["GET", /^\/healthz$/, "none", async () => [200, { ok: true, version: VERSION }]],
   ["POST", /^\/v1\/auth\/signup$/, "none", signUp],
   ["POST", /^\/v1\/auth\/signin$/, "none", signIn],
-  ["POST", /^\/v1\/auth\/recover$/, "none", recover],
+  ["POST", /^\/v1\/auth\/reset$/, "none", resetStart],
+  ["POST", /^\/v1\/auth\/reset\/confirm$/, "none", resetFinish],
   ["POST", /^\/v1\/auth\/signout$/, "none", signOut],
   ["GET", /^\/v1\/me$/, "parent", me],
   ["PATCH", /^\/v1\/me$/, "parent", updateMe],
@@ -1313,7 +1381,7 @@ export async function handle(req: Request, env: Env): Promise<Response | null> {
     }
     const c: Ctx = {
       db: env.db, now: env.now ?? Date.now(), ip: ipKey(env.ip ?? "unknown"), origin: url.origin, req,
-      p: url.pathname.match(re)!.slice(1), q: url.searchParams, body, captcha: env.captcha ?? turnstile(),
+      p: url.pathname.match(re)!.slice(1), q: url.searchParams, body, captcha: env.captcha ?? turnstile(), mail: env.mail ?? null,
     };
     const who = auth === "parent" ? await parentFor(c) : auth === "device" ? await deviceFor(c)
       : auth === "either" ? (bearer(req).startsWith("s_") ? await parentFor(c) : await deviceFor(c)) : null;
@@ -1340,6 +1408,7 @@ export async function purge(db: Db, now = Date.now()): Promise<void> {
   await db.run("DELETE FROM commands WHERE created_at < ?", now - DAY);
   await db.run("DELETE FROM attempts WHERE at < ?", now - DAY);
   await db.run("DELETE FROM unlink_codes WHERE expires_at < ?", now);
+  await db.run("DELETE FROM reset_codes WHERE expires_at < ?", now);
   await db.run(`DELETE FROM photos WHERE created_at < ? AND id NOT IN (SELECT photo FROM parents WHERE photo IS NOT NULL)
     AND id NOT IN (SELECT photo FROM children WHERE photo IS NOT NULL)`, now - KEEP.requests - DAY);
 }

@@ -1,12 +1,12 @@
 // Cloudflare Pages Functions: the API (/v1/... and /healthz) runs the same code as on Workers and Node.
 // Everything else is the parent website in ../public, served by Pages itself.
-import { handle, purge, turnstile } from "../src/app.ts";
+import { handle, purge, resend, turnstile } from "../src/app.ts";
 import { d1Db } from "../src/db.ts";
 import type { D1Database } from "../src/db.ts";
 
 type Context = {
   request: Request;
-  env: { DB: D1Database; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string };
+  env: { DB: D1Database; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; RESEND_API_KEY?: string; MAIL_FROM?: string };
   waitUntil(p: Promise<unknown>): void;
 };
 
@@ -15,7 +15,8 @@ let checkedAt = 0;
 export async function api({ request, env, waitUntil }: Context): Promise<Response> {
   const db = d1Db(env.DB);
   const captcha = turnstile(env.TURNSTILE_SITE_KEY, env.TURNSTILE_SECRET);
-  const res = await handle(request, { db, captcha, ip: request.headers.get("CF-Connecting-IP") ?? "unknown" });
+  const mail = resend(env.RESEND_API_KEY, env.MAIL_FROM); // reset codes by email, once these are set
+  const res = await handle(request, { db, captcha, mail, ip: request.headers.get("CF-Connecting-IP") ?? "unknown" });
   // Pages has no daily timer, so old data is cleared here too, once a day, after answering.
   if (Date.now() - checkedAt > 10 * 60_000) {
     checkedAt = Date.now();

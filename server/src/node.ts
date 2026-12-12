@@ -9,7 +9,8 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { handle, purge, turnstile } from "./app.ts";
+import { handle, purge, resend, turnstile } from "./app.ts";
+import type { Mailer } from "./app.ts";
 import { migrate, syncDb } from "./db.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -30,6 +31,9 @@ const db = syncDb(sqlite);
 await purge(db);
 // The "not a robot" check: Cloudflare's always-passing test keys unless real ones are given.
 const captcha = turnstile(process.env.TURNSTILE_SITE_KEY, process.env.TURNSTILE_SECRET);
+// Reset codes by email with Resend's keys; without them, the code is shown here instead (not who it's for).
+const shown: Mailer = { async send(_to, subject) { console.log(`Email not sent (emails aren't set up on this computer): "${subject}"`); return true; } };
+const mail = resend(process.env.RESEND_API_KEY, process.env.MAIL_FROM) ?? shown;
 setInterval(() => purge(db).catch(console.error), 3600_000).unref();
 
 const TYPES: Record<string, string> = {
@@ -67,7 +71,7 @@ const server = createServer(async (req, res) => {
     const request = new Request(`http://${req.headers.host ?? `${host}:${port}`}${req.url ?? "/"}`, {
       method, headers, body: method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks),
     });
-    const out = await handle(request, { db, captcha, ip: req.socket.remoteAddress ?? "unknown" });
+    const out = await handle(request, { db, captcha, mail, ip: req.socket.remoteAddress ?? "unknown" });
     if (out) {
       if (logRequests) console.log(`${new Date().toISOString()} ${method} ${new URL(request.url).pathname} ${out.status}`);
       res.writeHead(out.status, Object.fromEntries(out.headers));

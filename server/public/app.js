@@ -860,13 +860,18 @@ function signedIn(token) {
   refresh();
 }
 
-function authPage(mode = "signin") {
+/**
+ * Signing in, creating an account, and a forgotten password: "forgot" asks for the email and sends a code to it,
+ * then "code" takes that code and a new password.
+ */
+function authPage(mode = "signin", sentTo = "") {
   const err = errorBox();
+  const newPassword = mode === "signup" || mode === "code";
   const name = h("input", { type: "text", placeholder: "Name", autocomplete: "name" });
-  const email = h("input", { type: "email", placeholder: "Email", autocomplete: "username" });
-  const password = h("input", { type: "password", placeholder: mode === "signup" ? "Password (8 or more characters)" : "Password", autocomplete: mode === "signup" ? "new-password" : "current-password" });
-  const key = h("input", { type: "text", placeholder: "Recovery key", autocomplete: "off" });
-  const submit = h("button", { class: "btn", type: "submit" }, mode === "signup" ? "Create Account" : mode === "recover" ? "Reset Password" : "Sign In");
+  const email = h("input", { type: "email", placeholder: "Email", autocomplete: "username", value: sentTo });
+  const password = h("input", { type: "password", placeholder: mode === "code" ? "New password (8 or more characters)" : newPassword ? "Password (8 or more characters)" : "Password", autocomplete: newPassword ? "new-password" : "current-password" });
+  const code = h("input", { type: "text", placeholder: "6-digit code", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7" });
+  const submit = h("button", { class: "btn", type: "submit" }, { signup: "Create Account", forgot: "Send Code", code: "Reset Password" }[mode] ?? "Sign In");
   const form = h("form", {
     onsubmit: async (e) => {
       e.preventDefault();
@@ -875,11 +880,15 @@ function authPage(mode = "signin") {
         if (mode === "signup") {
           const r = await api("POST", "/v1/auth/signup", { name: name.value, email: email.value, password: password.value, deviceName: "Web browser" });
           await leaveAuth();
-          recoveryPage(r.recoveryKey, r.token);
-        } else if (mode === "recover") {
-          const r = await api("POST", "/v1/auth/recover", { email: email.value, recoveryKey: key.value, newPassword: password.value });
+          signedIn(r.token);
+        } else if (mode === "forgot") {
+          await api("POST", "/v1/auth/reset", { email: email.value });
+          move = "push";
+          authPage("code", email.value.trim());
+        } else if (mode === "code") {
+          const r = await api("POST", "/v1/auth/reset/confirm", { email: sentTo, code: code.value, newPassword: password.value });
           await leaveAuth();
-          recoveryPage(r.recoveryKey, r.token);
+          signedIn(r.token);
         } else {
           const r = await api("POST", "/v1/auth/signin", { email: email.value, password: password.value, deviceName: "Web browser" });
           await leaveAuth();
@@ -888,25 +897,29 @@ function authPage(mode = "signin") {
       } catch (e2) {
         showError(err, e2);
         submit.disabled = false;
-        if (mode !== "signup") dissolveClear(password); // a wrong password goes, ready to type again
+        if (mode === "signin") dissolveClear(password); // a wrong password goes, ready to type again
       }
     },
   },
-  section(null, [mode === "signup" ? row(name) : null, row(email), mode === "recover" ? row(key) : null, row(password)].filter(Boolean),
+  section(null, (mode === "code" ? [row(code), row(password)] : mode === "forgot" ? [row(email)]
+    : [mode === "signup" ? row(name) : null, row(email), row(password)]).filter(Boolean),
     mode === "signup" ? ["By creating an account, you confirm you're 18 or over and have read the ",
       h("a", { href: "/privacy.html", target: "_blank", rel: "noopener" }, "Privacy Policy"), "."] : null),
   err, submit);
   show(h("div", { class: "center-page" },
     logo(),
-    h("h1", { class: "large", style: "text-align:center" }, mode === "signup" ? "Create Account" : mode === "recover" ? "Reset Password" : "ReThink"),
+    h("h1", { class: "large", style: "text-align:center" }, mode === "signup" ? "Create Account" : mode === "forgot" || mode === "code" ? "Reset Password" : "ReThink"),
     h("p", { class: "subtitle", style: "text-align:center;margin-top:-6px" },
-      mode === "recover" ? "Use the recovery key you saved when you created your account." : "Keeping parents updated and kids safer online."),
+      mode === "forgot" ? "Enter your account's email, and we'll send you a code to reset your password."
+        : mode === "code" ? `Enter the code we emailed to ${sentTo} and a new password. It can take a minute to arrive.`
+          : "Keeping parents updated and kids safer online."),
     form,
     h("div", { style: "text-align:center;margin-top:20px;display:grid;gap:10px" },
       mode !== "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signin"); } }, "Sign in instead") : null,
       mode !== "signup" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signup"); } }, "Create an account") : null,
-      mode === "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("recover"); } }, "Forgot password?") : null)));
-  (mode === "signup" ? name : email).focus({ preventScroll: true });
+      mode === "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("forgot"); } }, "Forgot password?") : null,
+      mode === "code" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("forgot", sentTo); } }, "Send a new code") : null)));
+  (mode === "signup" ? name : mode === "code" ? code : email).focus({ preventScroll: true });
   if (!titleShown) {
     // Opening the website: the logo settles in, the title appears word by word, and the rest rises in after it.
     titleShown = true;
@@ -938,19 +951,6 @@ function logo() {
   svg.setAttribute("viewBox", "20 14 70 72");
   svg.innerHTML = '<path fill="currentColor" d="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z"/>';
   return h("div", { class: "logo", "aria-hidden": "true" }, svg);
-}
-
-function recoveryPage(key, token) {
-  move = move === "reveal" ? "reveal" : "push";
-  const saved = toggle(false, (on) => { cont.disabled = !on; });
-  const cont = h("button", { class: "btn", disabled: true, onclick: () => signedIn(token) }, "Continue");
-  show(h("div", { class: "center-page" },
-    h("h1", { class: "large", style: "text-align:center" }, "Your Recovery Key"),
-    h("p", { class: "subtitle", style: "text-align:center;margin-top:-6px" },
-      "If you forget your password, this key is the only way back into your account. Keep it somewhere safe, like your password manager."),
-    section(null, [h("div", { class: "key" }, key)]),
-    section(null, [row(h("div", { class: "grow" }, "I've saved my recovery key"), saved)]),
-    cont));
 }
 
 // ---- data ----------------------------------------------------------------------------------------

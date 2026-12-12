@@ -16,16 +16,18 @@ function server() {
   migrate(sqlite, (name) => readFileSync(new URL("../migrations/" + name, import.meta.url), "utf8"));
   const db = syncDb(sqlite);
   const clock = { now: Date.UTC(2026, 11, 6, 12) };
+  const sent: { to: string; subject: string; text: string }[] = []; // the emails the server sent
   async function call(method: string, path: string, body?: unknown, token?: string, ip = "10.0.0.1") {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (token) headers.Authorization = "Bearer " + token;
     const r = await handle(new Request("https://rethink.test" + path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-    }), { db, now: clock.now, ip, captcha: { siteKey: "test-site-key", verify: async (t) => t === HUMAN } });
+    }), { db, now: clock.now, ip, captcha: { siteKey: "test-site-key", verify: async (t) => t === HUMAN },
+      mail: { send: async (to, subject, text) => { sent.push({ to, subject, text }); return true } } });
     assert.ok(r, `${path} isn't an API path`);
     return { status: r.status, body: (await r.json()) as any };
   }
-  return { call, db, clock };
+  return { call, db, clock, sent };
 }
 
 async function parentWithChild(s: ReturnType<typeof server>, email = "parent@example.com") {
@@ -34,7 +36,8 @@ async function parentWithChild(s: ReturnType<typeof server>, email = "parent@exa
   const token = up.body.token as string;
   const child = await s.call("POST", "/v1/children", { name: "Alex", birthYear: 2014 }, token);
   assert.equal(child.status, 201);
-  return { token, recoveryKey: up.body.recoveryKey as string, childId: child.body.child.id as string };
+  assert.equal(up.body.recoveryKey, undefined); // no recovery keys: a forgotten password gets an emailed code
+  return { token, childId: child.body.child.id as string };
 }
 
 async function linkedPhone(s: ReturnType<typeof server>, token: string, childId: string, how: "code" | "qr" = "code") {
@@ -144,18 +147,71 @@ test("a signed-in parent's password, asked again, is limited too", async () => {
   assert.equal((await change("correct horse", HUMAN)).status, 200);
 });
 
-test("the recovery key resets the password and signs out everywhere", async () => {
+test("a forgotten password: an emailed code resets it and signs out everywhere", async () => {
   const s = server();
-  const { token, recoveryKey } = await parentWithChild(s);
-  assert.match(recoveryKey, /^[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$/);
-  assert.equal((await s.call("POST", "/v1/auth/recover", { email: "parent@example.com", recoveryKey: "AAAA-BBBB-CCCC-DDDD", newPassword: "new password" })).status, 401);
-  const r = await s.call("POST", "/v1/auth/recover", { email: "parent@example.com", recoveryKey: recoveryKey.toLowerCase(), newPassword: "new password" });
-  assert.equal(r.status, 200);
-  assert.notEqual(r.body.recoveryKey, recoveryKey);
+  const { token } = await parentWithChild(s);
+  const email = "parent@example.com";
+  assert.equal((await s.call("POST", "/v1/auth/reset", { email })).status, 200);
+  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent[0].to, email);
+  const code = s.sent[0].subject.match(/^(\d{6}) is your ReThink code$/)?.[1];
+  assert.ok(code, s.sent[0].subject);
+  assert.match(s.sent[0].text, /Hi Sam,/);
+  const wrong = code === "000000" ? "111111" : "000000";
+  const bad = await s.call("POST", "/v1/auth/reset/confirm", { email, code: wrong, newPassword: "new password" });
+  assert.equal(bad.status, 401);
+  assert.match(bad.body.error, /isn't right/);
+  const r = await s.call("POST", "/v1/auth/reset/confirm", { email, code: code.slice(0, 3) + " " + code.slice(3), newPassword: "new password" });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.me.email, email);
   assert.equal((await s.call("GET", "/v1/me", undefined, token)).status, 401);
-  assert.equal((await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "new password" })).status, 200);
-  // A recovery key works once.
-  assert.equal((await s.call("POST", "/v1/auth/recover", { email: "parent@example.com", recoveryKey, newPassword: "third password" })).status, 401);
+  assert.equal((await s.call("GET", "/v1/me", undefined, r.body.token)).status, 200);
+  assert.equal((await s.call("POST", "/v1/auth/signin", { email, password: "new password" })).status, 200);
+  // A code works once.
+  assert.equal((await s.call("POST", "/v1/auth/reset/confirm", { email, code, newPassword: "third password" })).status, 401);
+});
+
+test("reset codes: no account gets the same answer, codes run out, and guesses are limited", async () => {
+  const s = server();
+  await parentWithChild(s);
+  const email = "parent@example.com";
+  // Nobody can find out who has an account: the same answer, and no email.
+  const none = await s.call("POST", "/v1/auth/reset", { email: "nobody@example.com" });
+  assert.equal(none.status, 200);
+  assert.equal(s.sent.length, 0);
+  // A code runs out after 15 minutes.
+  await s.call("POST", "/v1/auth/reset", { email });
+  const old = s.sent.at(-1)!.subject.slice(0, 6);
+  s.clock.now += 16 * MIN;
+  const late = await s.call("POST", "/v1/auth/reset/confirm", { email, code: old, newPassword: "new password" });
+  assert.equal(late.status, 401);
+  assert.match(late.body.error, /run out/);
+  // Five wrong tries use a code up, even the right one after them.
+  await s.call("POST", "/v1/auth/reset", { email, captcha: HUMAN });
+  const code = s.sent.at(-1)!.subject.slice(0, 6);
+  const wrong = code === "000000" ? "111111" : "000000";
+  for (let i = 0; i < 5; i++) {
+    s.clock.now += 15_000;
+    await s.call("POST", "/v1/auth/reset/confirm", { email, code: wrong, newPassword: "new password", captcha: HUMAN });
+  }
+  s.clock.now += 15_000;
+  const used = await s.call("POST", "/v1/auth/reset/confirm", { email, code, newPassword: "new password", captcha: HUMAN });
+  assert.equal(used.status, 401);
+  assert.match(used.body.error, /run out/);
+  // Asking for codes again and again needs the robot check, then stops.
+  s.clock.now += 2 * 60 * MIN;
+  for (let i = 0; i < 2; i++) { s.clock.now += 15_000; assert.equal((await s.call("POST", "/v1/auth/reset", { email })).status, 200); }
+  s.clock.now += 15_000;
+  assert.equal((await s.call("POST", "/v1/auth/reset", { email })).status, 428);
+});
+
+test("without email set up, a reset says so", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  migrate(sqlite, (name) => readFileSync(new URL("../migrations/" + name, import.meta.url), "utf8"));
+  const r = await handle(new Request("https://rethink.test/v1/auth/reset", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "parent@example.com" }),
+  }), { db: syncDb(sqlite), ip: "10.0.0.1", captcha: { siteKey: "k", verify: async () => true } });
+  assert.equal(r!.status, 503);
 });
 
 test("linking a phone with the code or the QR code, approved by the parent", async () => {

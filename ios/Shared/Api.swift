@@ -16,7 +16,7 @@ enum RobotCheck {
 // MARK: - What the server sends (see server/src/app.ts). Times are milliseconds since 1970.
 
 struct Me: Codable, Hashable { let id: String; let email: String; let name: String; let role: String?; let photo: String? }
-struct AuthReply: Codable { let token: String; let recoveryKey: String?; let me: Me }
+struct AuthReply: Codable { let token: String; let me: Me }
 
 struct FamilyReply: Codable {
     struct Info: Codable { let id: String?; let name: String? }

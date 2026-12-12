@@ -42,13 +42,8 @@ final class ReThinkParentTests: XCTestCase {
         shot("parent-create-account")
         tap("account.submit", "the Create Account button")
 
-        // The recovery key, once.
-        expect(app.staticTexts["recovery.key"], "the recovery key", timeout: 20)
-        shot("parent-recovery-key")
-        let saved = app.switches["recovery.saved"]
-        if saved.value as? String != "1" { saved.switches.firstMatch.exists ? saved.switches.firstMatch.tap() : saved.tap() }
-        tap("recovery.continue", "Continue")
-        // Then a passcode for opening ReThink on this iPhone.
+        // Straight on to a passcode for opening ReThink on this iPhone (no recovery key: a forgotten
+        // password gets a code by email).
         TestPasscode.create(app) { self.shot($0) }
         shot("parent-passcode-created")
         // iOS asks about notifications now. Answer it directly: a tap on the page to wake the monitor above
