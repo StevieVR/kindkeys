@@ -71,22 +71,63 @@ object Usage {
             list += Shown(e.packageName ?: continue, e.className, kind, e.timeStamp)
         }
         list.sortBy { it.at } // records filed under different dates come back one date at a time
-        return count(list, start, now, ignored(c))
+        return count(list, start, now, ignored(c), covered(c, now))
     }
+
+    // While ReThink's block or lock screen is up, the app behind it is still "on screen" as far as Android knows,
+    // but nobody is using it: those minutes don't count (or a lock would use up a child's daily time).
+
+    /** ReThink's block or lock screen just went up. */
+    fun coverShown(c: Context, now: Long = System.currentTimeMillis()) {
+        val p = Prefs(c)
+        if (p.raw(COVER_SINCE) == null) p.raw(COVER_SINCE, now.toString())
+    }
+
+    /** ReThink's block or lock screen just went away. */
+    fun coverGone(c: Context, now: Long = System.currentTimeMillis()) {
+        val p = Prefs(c)
+        val since = p.raw(COVER_SINCE)?.toLongOrNull() ?: return
+        val kept = spans(p.raw(COVERED)).filter { it.last > now - 2 * 86_400_000L } + listOf(since..now)
+        p.raw(COVERED, kept.joinToString(";") { "${it.first}-${it.last}" })
+        p.raw(COVER_SINCE, null)
+    }
+
+    /** The times ReThink's screens covered the phone lately, the one up now included. */
+    fun covered(c: Context, now: Long = System.currentTimeMillis()): List<LongRange> {
+        val p = Prefs(c)
+        return spans(p.raw(COVERED)) + listOfNotNull(p.raw(COVER_SINCE)?.toLongOrNull()?.let { it..now })
+    }
+
+    private fun spans(s: String?): List<LongRange> = s.orEmpty().split(';').mapNotNull { part ->
+        val (a, b) = part.split('-').takeIf { it.size == 2 } ?: return@mapNotNull null
+        val from = a.toLongOrNull() ?: return@mapNotNull null
+        val to = b.toLongOrNull() ?: return@mapNotNull null
+        from..to
+    }
+
+    private const val COVERED = "covered"
+    private const val COVER_SINCE = "cover_since"
 
     /** One of the phone's records of a screen being shown or hidden (for [count]). */
     class Shown(val pkg: String, val screen: String?, val kind: Int, val at: Long) {
         companion object { const val RESUMED = 1; const val PAUSED = 2; const val SCREEN_OFF = 3 }
     }
 
-    /** Adds up [list] (oldest first) into minutes and opens per app, from [start] to [now]. Apps in [skip] don't count. */
-    fun count(list: List<Shown>, start: Long, now: Long, skip: Set<String>): Day {
+    /**
+     * Adds up [list] (oldest first) into minutes and opens per app, from [start] to [now]. Apps in [skip] don't count,
+     * and nor do times in [covered] (ReThink's block or lock screen was over them).
+     */
+    fun count(list: List<Shown>, start: Long, now: Long, skip: Set<String>, covered: List<LongRange> = emptyList()): Day {
         val ms = HashMap<String, Long>()
         val opens = HashMap<String, Int>()
         val open = HashMap<String, Pair<String, Long>>() // screen -> (app, shown since)
         val seen = HashSet<String>()
         var last: String? = null
-        fun add(pkg: String, from: Long, to: Long) { if (to > from) ms[pkg] = (ms[pkg] ?: 0) + (to - from) }
+        fun add(pkg: String, from: Long, to: Long) {
+            if (to <= from) return
+            val hidden = covered.sumOf { (minOf(to, it.last) - maxOf(from, it.first)).coerceAtLeast(0) }
+            if (to - from > hidden) ms[pkg] = (ms[pkg] ?: 0) + (to - from - hidden)
+        }
         for (e in list) {
             val key = e.pkg + "/" + (e.screen ?: "")
             when (e.kind) {

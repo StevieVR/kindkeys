@@ -415,6 +415,10 @@ class MainActivity : IosActivity() {
             }
             if (FilterVpn.wanted(rules)) step(this, FilterVpn.allowed(this@MainActivity) && !Protections.privateDnsBypass(this@MainActivity), "Website Filter",
                 "Blocks adult websites and keeps searches family-friendly in every app. Android calls this a VPN.", "globe") { filterDisclosure() }
+            step(this, com.kindkeys.app.guard.Quiet.allowed(this@MainActivity), "Quiet When Locked",
+                "When your parent locks this phone, notifications stay silent. Calls still ring and alarms still go off. Android calls this Do Not Disturb access.", "quiet") {
+                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+            }
             if (rules.incomingOn) step(this, Protections.incoming(this@MainActivity), "Incoming Messages",
                 "Your parent turned on checks of messages you receive, to catch bullying. Android calls this notification access.", "tray") { incomingDisclosure() }
         }

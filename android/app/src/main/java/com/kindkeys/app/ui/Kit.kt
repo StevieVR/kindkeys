@@ -128,6 +128,7 @@ class Glyph(ctx: Context, name: String, private var color: Int, filled: Boolean 
             "heart" to R.drawable.ms_favorite,
             "hourglass" to R.drawable.ms_hourglass_empty,
             "moon" to R.drawable.ms_bedtime,
+            "quiet" to R.drawable.ms_do_not_disturb_on,
             "book" to R.drawable.ms_menu_book,
             "square.grid" to R.drawable.ms_apps,
             "globe" to R.drawable.ms_language,
@@ -1713,13 +1714,32 @@ class CodeBoxes(context: Context, onComplete: (String) -> Unit) : FrameLayout(co
  * one fades out; Back does the reverse; another tab fades through. System Back does what the page's Back button
  * does (Android 13+ uses a callback for it).
  */
-/** Light, dark or the phone's setting, as chosen in Settings (light unless changed). */
+/** Light, dark or the phone's setting, as chosen in Settings (the phone's unless changed). */
 object Appearance {
     /** The night-mode bits to force, or null to follow the phone. */
     fun night(ctx: Context): Int? = when (com.kindkeys.app.data.Prefs(ctx).theme) {
         "dark" -> android.content.res.Configuration.UI_MODE_NIGHT_YES
-        "system" -> null
-        else -> android.content.res.Configuration.UI_MODE_NIGHT_NO
+        "light" -> android.content.res.Configuration.UI_MODE_NIGHT_NO
+        else -> null
+    }
+
+    /**
+     * ReThink's theme (Inter, its colours) in the light or dark chosen in Settings, for windows that aren't an
+     * activity's, like the block screens: kept until the choice or the phone's own setting changes.
+     */
+    class Themed(private val base: Context) {
+        private var key = Int.MIN_VALUE
+        private var made: Context? = null
+
+        fun get(): Context {
+            val mask = android.content.res.Configuration.UI_MODE_NIGHT_MASK
+            val phone = base.resources.configuration.uiMode and mask
+            val want = night(base) ?: phone
+            made?.let { if (key == want) return it }
+            val config = android.content.res.Configuration(base.resources.configuration).apply { uiMode = (uiMode and mask.inv()) or want }
+            return android.view.ContextThemeWrapper(base.createConfigurationContext(config), com.kindkeys.app.R.style.Theme_KindKeys)
+                .also { made = it; key = want }
+        }
     }
 }
 

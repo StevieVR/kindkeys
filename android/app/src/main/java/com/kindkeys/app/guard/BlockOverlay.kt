@@ -17,6 +17,7 @@ import com.kindkeys.app.R
 import com.kindkeys.app.data.Block
 import com.kindkeys.app.data.BlockKind
 import com.kindkeys.app.data.Prefs
+import com.kindkeys.app.data.Usage
 import com.kindkeys.app.ui.Fonts
 import com.kindkeys.app.ui.Glyph
 import com.kindkeys.app.ui.capsule
@@ -30,8 +31,10 @@ import java.util.concurrent.Executors
  * screen: what's paused and why, OK, and a way to ask a parent.
  */
 class BlockOverlay(private val service: AccessibilityService) {
-    // ReThink's theme, for its typeface (Inter) and colours; windows still go through the service.
-    private val ctx: Context = android.view.ContextThemeWrapper(service, com.kindkeys.app.R.style.Theme_KindKeys)
+    // ReThink's theme, for its typeface (Inter) and colours, light or dark as chosen in ReThink; windows still go
+    // through the service.
+    private val themed = com.kindkeys.app.ui.Appearance.Themed(service)
+    private val ctx: Context get() = themed.get()
     private val wm = service.getSystemService(WindowManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private var view: FrameLayout? = null
@@ -47,9 +50,60 @@ class BlockOverlay(private val service: AccessibilityService) {
     private val leaveLater = Runnable { hide() }
 
     private fun leave(onDone: () -> Unit) {
-        onDone()
         main.removeCallbacks(leaveLater)
         main.postDelayed(leaveLater, 1200)
+        onDone()
+    }
+
+    /** Keeps the screen up after OK until [hide], while what OK does takes longer than a moment. */
+    fun keep() = main.removeCallbacks(leaveLater)
+
+    /**
+     * Back for the app behind (a browser leaving a blocked website), not this screen, which otherwise takes Back:
+     * the screen stops taking it for a moment.
+     */
+    fun backBehind() {
+        passThrough(550)
+        main.postDelayed({ service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }, 150)
+    }
+
+    /** For [ms], keys and typing go to the app behind (while it's still covered), not to this screen. */
+    fun passThrough(ms: Long) {
+        val v = view ?: return
+        val lp = v.layoutParams as? WindowManager.LayoutParams ?: return
+        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        runCatching { wm.updateViewLayout(v, lp) }
+        main.postDelayed({
+            if (view === v) {
+                lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+                runCatching { wm.updateViewLayout(v, lp) }
+            }
+        }, ms)
+    }
+
+    /**
+     * The whole-screen frame of a cover. Its window takes Back, so Back doesn't reach the app behind: Back does
+     * [onBack] (what OK does), or nothing on the lock screen.
+     */
+    private fun frame(onBack: (() -> Unit)?): FrameLayout = object : FrameLayout(ctx) {
+        private var backDone = false
+        private fun back() { if (!backDone) { backDone = true; onBack?.invoke() } }
+
+        override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+            if (event.keyCode != android.view.KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+            if (event.action == android.view.KeyEvent.ACTION_UP) back()
+            return true
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            // Android 13 and later: Back (and the back gesture) comes this way instead.
+            if (android.os.Build.VERSION.SDK_INT >= 33) findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, android.window.OnBackInvokedCallback { back() })
+        }
+    }.apply {
+        // It takes keys, so after a key press Android would tint the whole screen grey as "focused".
+        defaultFocusHighlightEnabled = false
     }
 
     fun show(block: Block, pkg: String, appName: String, host: String? = null, onDone: () -> Unit, safeUrl: String? = null) {
@@ -128,13 +182,13 @@ class BlockOverlay(private val service: AccessibilityService) {
             }
         })
 
-        cover(page, block.title)
+        cover(page, block.title, onBack = { leave(onDone) })
     }
 
     /**
      * The parent's lock, like a phone's own lock screen: the time and date in white over the phone's wallpaper,
-     * blurred, with a padlock. Nothing to tap, and nothing behind it shows. It covers the home screen too, and goes
-     * the moment the parent unlocks the phone. (Calls and always-allowed apps aren't blocked.)
+     * blurred, with a padlock. Nothing to tap, nothing behind it shows, and Back does nothing. It covers every app
+     * and the home screen, and goes the moment the parent unlocks the phone, or while a call rings or goes on.
      */
     private fun showLocked(block: Block, pkg: String) {
         target = pkg
@@ -161,7 +215,7 @@ class BlockOverlay(private val service: AccessibilityService) {
             letterSpacing = -0.02f
             setTextColor(android.graphics.Color.WHITE); setShadowLayer(ctx.dp(16).toFloat(), 0f, ctx.dp(2).toFloat(), shade)
         })
-        val frame = FrameLayout(ctx).apply {
+        val frame = frame(onBack = null).apply {
             // A little over a fifth of the way down, where a phone's own lock screen has its clock.
             addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
                 topMargin = (ctx.resources.displayMetrics.heightPixels * 0.17f).toInt()
@@ -177,8 +231,7 @@ class BlockOverlay(private val service: AccessibilityService) {
         wm.addView(frame, WindowManager.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, // takes Back
             PixelFormat.OPAQUE,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -186,6 +239,7 @@ class BlockOverlay(private val service: AccessibilityService) {
             if (android.os.Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
         })
         view = frame
+        Usage.coverShown(service) // what's behind isn't being used: it's left out of screen time
     }
 
     /**
@@ -217,9 +271,9 @@ class BlockOverlay(private val service: AccessibilityService) {
         ))
     }
 
-    /** Puts [page] over the whole screen, so nothing behind it shows or can be tapped. */
-    private fun cover(page: View, title: String, fill: Boolean = false) {
-        val frame = FrameLayout(ctx).apply {
+    /** Puts [page] over the whole screen, so nothing behind it shows or can be tapped; Back does [onBack]. */
+    private fun cover(page: View, title: String, fill: Boolean = false, onBack: (() -> Unit)? = null) {
+        val frame = frame(onBack).apply {
             setBackgroundColor(ctx.col(R.color.bg))
             addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 if (fill) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
@@ -229,7 +283,7 @@ class BlockOverlay(private val service: AccessibilityService) {
         wm.addView(frame, WindowManager.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, // takes Back
             PixelFormat.OPAQUE,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -238,11 +292,12 @@ class BlockOverlay(private val service: AccessibilityService) {
             if (android.os.Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
         })
         view = frame
+        Usage.coverShown(service) // what's behind isn't being used: it's left out of screen time
     }
 
     fun hide() {
         main.removeCallbacks(leaveLater)
-        view?.let { runCatching { wm.removeView(it) } }
+        view?.let { runCatching { wm.removeView(it) }; Usage.coverGone(service) }
         view = null
         shownKey = null
         target = null

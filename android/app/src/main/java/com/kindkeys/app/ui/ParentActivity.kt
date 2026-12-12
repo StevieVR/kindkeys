@@ -952,7 +952,7 @@ class ParentActivity : IosActivity() {
                 r.addView(glyphView(if (on) "checkmark" else "xmark", col(if (on) R.color.ink else R.color.danger), 20))
             }
         }
-        p.section(footer = if (android) "Locking pauses every app except calls and always-allowed apps until you unlock it." else null) {
+        p.section(footer = if (android) "Locking covers the whole phone with a lock screen until you unlock it. Notifications stay silent; calls still ring." else null) {
             if (android) toggle("Lock Phone", dev.optBoolean("locked"), icon("lock")) { on ->
                 call({ a, t -> a.post("/v1/devices/$id/lock", t, JSONObject().put("locked", on)) }) { dev.put("locked", on) }
             }

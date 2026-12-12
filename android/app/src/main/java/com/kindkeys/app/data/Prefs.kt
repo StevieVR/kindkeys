@@ -75,9 +75,9 @@ class Prefs(context: Context) {
         get() = str("role")
         set(v) = put("role", v)
 
-    /** The app's theme, chosen in Settings: "light" (the default), "dark", or "system" to follow the phone. */
+    /** The app's theme, chosen in Settings: "system" to follow the phone (the default), "light" or "dark". */
     var theme: String
-        get() = str("theme") ?: "light"
+        get() = str("theme") ?: "system"
         set(v) = put("theme", v)
 
     /**
@@ -212,15 +212,21 @@ class Prefs(context: Context) {
         return if (day == today) m else 0
     }
 
+    /** A value another part of ReThink keeps under its own [key]. */
+    fun raw(key: String): String? = str(key)
+    fun raw(key: String, v: String?) = put(key, v)
+
     /** Forget everything except a test build's server and the theme. */
     fun clear() {
         val server = str("server")
         val theme = str("theme")
+        val quiet = str("quiet_saved") // the phone's own Do Not Disturb settings, until they're put back
         val push = str("push_token") // this copy of the app's, not the account's: sent again once linked again
         sp.edit().clear().apply()
         if (server != null) put("server", server)
         if (push != null) put("push_token", push)
         if (theme != null) put("theme", theme) // the phone's choice, not the account's
+        if (quiet != null) put("quiet_saved", quiet)
     }
 
     companion object {

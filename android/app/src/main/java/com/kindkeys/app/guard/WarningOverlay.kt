@@ -35,7 +35,8 @@ class WarningOverlay(private val service: AccessibilityService, private val list
     }
 
     // ReThink's theme, for its typeface (Inter) and colours; windows still go through the service.
-    private val ctx: Context = android.view.ContextThemeWrapper(service, com.kindkeys.app.R.style.Theme_KindKeys)
+    private val themed = com.kindkeys.app.ui.Appearance.Themed(service) // light or dark as chosen in ReThink
+    private val ctx: Context get() = themed.get()
     private val wm = service.getSystemService(WindowManager::class.java)
     private var card: FrameLayout? = null
     private var shield: View? = null

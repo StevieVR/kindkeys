@@ -29,6 +29,16 @@ class UsageTest {
         assertEquals(mapOf("com.video" to 10, "com.chat" to 10), Usage.count(list, 0, 30 * min, emptySet()).minutes)
     }
 
+    @Test fun timeUnderReThinksBlockOrLockScreenDoesntCount() {
+        // The video app stays "on screen" behind a 20-minute lock, from minute 5 to 25.
+        val list = listOf(
+            shown("com.video", "Player", Shown.RESUMED, 0),
+            shown("com.video", "Player", Shown.PAUSED, 30),
+        )
+        val lock = listOf(5 * min..25 * min)
+        assertEquals(mapOf("com.video" to 10), Usage.count(list, 0, 60 * min, emptySet(), lock).minutes)
+    }
+
     @Test fun openSinceBeforeMidnightCountsFromMidnight() {
         val list = listOf(shown("com.video", "Player", Shown.PAUSED, 7))
         assertEquals(mapOf("com.video" to 7), Usage.count(list, 0, 30 * min, emptySet()).minutes)

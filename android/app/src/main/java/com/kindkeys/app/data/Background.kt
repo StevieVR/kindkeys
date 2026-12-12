@@ -237,6 +237,7 @@ object Sync {
 
     /** A parent unlinked this phone (or removed the child): stop applying rules and go back to the start. */
     fun unlinked(c: Context) {
+        com.kindkeys.app.guard.Quiet.off(c) // the phone's own Do Not Disturb settings back, if it was locked
         Prefs(c).clear()
         AlertQueue.clear(c)
         // Nothing left to protect: ReThink stops being a device admin, so it can be removed like any other app.

@@ -1,8 +1,8 @@
-// The website's theme: Light (the default), Dark, or Automatic (following the device). Chosen in Settings and
+// The website's theme: Automatic (following the device, the default), Light or Dark. Chosen in Settings and
 // kept in this browser. Loaded before the page is drawn, so it never shows the other theme first.
 (() => {
   const dark = matchMedia("(prefers-color-scheme: dark)");
-  const read = () => { try { return localStorage.getItem("theme") || "light"; } catch { return "light"; } };
+  const read = () => { try { return localStorage.getItem("theme") || "system"; } catch { return "system"; } };
   const apply = () => {
     const t = read();
     const on = t === "dark" || (t === "system" && dark.matches);

@@ -7,12 +7,16 @@ import android.content.IntentFilter
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Rect
+import android.app.KeyguardManager
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.telecom.TelecomManager
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -84,6 +88,15 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     private var categories: Map<String, String?> = emptyMap()
     private var categoriesAt = 0L
     private var homes: Set<String> = emptySet()
+    private var callApps: Set<String> = emptySet()
+    /** The app whose block screen is up, and the one being closed (its card swiped away) after it. */
+    private var blockedApp: String? = null
+    private var closing: String? = null
+    private var closingAt = 0L
+    /** The website the browser was just taken back from: its block screen stays until OK. */
+    private var siteHold: String? = null
+    private var siteLeftAt = 0L
+    private var shadeAt = 0L
 
     /**
      * The screen: turned off, nothing of ReThink's is left over the phone's own lock screen (which must work,
@@ -126,7 +139,10 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         getSystemService(InputMethodManager::class.java).inputMethodList.forEach { ignored += it.packageName }
         essentials = essentialApps()
         homes = Usage.ignored(this) - setOf(packageName, "com.android.systemui", "android")
+        callApps = CALL_APPS + setOfNotNull(runCatching { getSystemService(TelecomManager::class.java).defaultDialerPackage }.getOrNull())
         wasLocked = prefs.locked
+        Usage.coverGone(this) // a block screen from before the guard restarted is long gone
+        Quiet.follow(this, prefs.isLinkedChild && prefs.locked)
         if (prefs.isLinkedChild) Notifier.showProtectionOn(this)
         FilterVpn.ensure(this)
         registerReceiver(screen, IntentFilter().apply {
@@ -139,6 +155,8 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
         handler.removeCallbacksAndMessages(null)
+        closing = null // its steps were just cancelled
+        blockedApp = null
         runCatching { unregisterReceiver(screen) }
         if (::overlay.isInitialized) overlay.hide()
         if (::blocker.isInitialized) blocker.hide()
@@ -152,6 +170,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val pkg = e.packageName?.toString() ?: return
+        if (pkg == "com.android.systemui") { if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) onSystemUi(e); return }
         if (pkg in ignored) return
         when (e.eventType) {
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> onTextChanged(e, pkg)
@@ -236,13 +255,37 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
 
     /** Covers [pkg] if the rules don't allow it now, or uncovers it if they do. */
     private fun check(pkg: String) {
-        // A locked phone's lock screen covers the home screen too (calls and always-allowed apps open from it).
-        if (prefs.isLinkedChild && prefs.locked && pkg in homes) {
-            blocker.show(Block(BlockKind.LOCKED, "Phone Locked", ""), pkg, Usage.label(this, pkg), onDone = {})
+        // A parent's lock covers everything, every app and the home screen, with notifications silent. Only a call
+        // (ringing or going on), emergency calls and alarms come through.
+        if (prefs.isLinkedChild && prefs.locked) {
+            Quiet.follow(this, true)
+            // A call: while it rings the lock steps aside (Android shows the call over whatever is in front), and
+            // while it goes on, the call screen and home screen come through. It's back as soon as the call ends.
+            val call = callState()
+            callWasOn = call != CALL_NONE
+            handler.removeCallbacks(callWatch)
+            handler.postDelayed(callWatch, 1500)
+            val callThrough = call == CALL_RINGING || (call == CALL_ON && (pkg in callApps || pkg in homes))
+            if (pkg == packageName || pkg in LOCK_ALLOWED || callThrough) {
+                if (blocker.showing) blocker.hide()
+            } else {
+                blocker.show(Block(BlockKind.LOCKED, "Phone Locked", ""), pkg, Usage.label(this, pkg), onDone = {})
+            }
             return
         }
+        Quiet.follow(this, false)
+        // A blocked app being closed: its block screen stays up till that's done (a few seconds at most).
+        if (closing != null && SystemClock.elapsedRealtime() - closingAt < 6000) return
+        closing = null
         if (!prefs.isLinkedChild || pkg == packageName || pkg in essentials) {
-            if (blocker.showing && pkg != packageName) blocker.hide()
+            if (blocker.showing && pkg != packageName) {
+                // The browser just sent back to the home screen from a blocked website: its block screen stays till OK.
+                if (siteHold != null && blocker.target == siteHold && pkg in homes &&
+                    SystemClock.elapsedRealtime() - siteLeftAt < 2500) return
+                // Home (or recent apps) from a blocked app's screen: it's closed fully, as OK does.
+                val app = blockedApp
+                if (app != null && blocker.target == app && pkg in homes) closeFully(app) else blocker.hide()
+            }
             return
         }
         val rules = prefs.rules
@@ -258,7 +301,8 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         }
         val block = rules.appBlock(pkg, name, day, time.hour * 60 + time.minute, { todayUsage().minutes }, prefs.bonusMinutes(today.toString()), prefs.locked, waiting, ::categoryOf)
         if (block != null) {
-            blocker.show(block, pkg, name, onDone = { performGlobalAction(GLOBAL_ACTION_HOME) })
+            blockedApp = pkg
+            blocker.show(block, pkg, name, onDone = { closeFully(pkg) })
         } else if (blocker.showing && blocker.target == pkg) {
             blocker.hide()
         } else if (pkg in BROWSERS) {
@@ -277,18 +321,158 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         if (bar.isFocused) return // still typing
         val address = bar.text?.toString()?.trim().orEmpty()
         if (address.isEmpty() || address.contains(' ')) return
+        if (address.startsWith("about:") || address.contains("://newtab")) return // the browser's own blank pages
         val host = address.removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore(':').lowercase()
         val rules = prefs.rules
         rules.searchQuery(address)?.let { q -> worrying(q)?.let { v -> reportSearch(q, pkg, v) } }
         val block = rules.siteBlock(host)
         val safe = if (block == null) rules.safeSearchUrl(address) else null
         when {
-            block != null -> blocker.show(block, pkg, Usage.label(this, pkg), host, onDone = { performGlobalAction(GLOBAL_ACTION_BACK) })
+            block != null -> {
+                val fresh = !(blocker.showing && blocker.target == host)
+                blocker.show(block, pkg, Usage.label(this, pkg), host, onDone = { siteHold = null })
+                if (fresh) leaveSite(pkg, host)
+            }
             safe != null -> blocker.show(
                 Block(BlockKind.SAFE_SEARCH, "Use SafeSearch", "Your parent turned on SafeSearch, which keeps search results family-friendly."),
-                pkg, Usage.label(this, pkg), host, onDone = { performGlobalAction(GLOBAL_ACTION_BACK) }, safeUrl = safe,
+                pkg, Usage.label(this, pkg), host, onDone = { blocker.backBehind() }, safeUrl = safe,
             )
-            blocker.showing && blocker.target != pkg -> blocker.hide()
+            blocker.showing && blocker.target != pkg && blocker.target != siteHold -> blocker.hide()
+        }
+    }
+
+    /**
+     * Takes the browser's tab off a blocked website straight away, under its block screen, so the site isn't still
+     * open (and covered all over again) the next time the browser is opened: the tab goes to a blank page, or where
+     * that can't be done, back a page. The block screen stays until OK.
+     */
+    private fun leaveSite(pkg: String, host: String) {
+        siteHold = host
+        siteLeftAt = SystemClock.elapsedRealtime()
+        handler.postDelayed({
+            if (blocker.target != host) return@postDelayed
+            blankTab(pkg) { blanked ->
+                if (!blanked && blocker.target == host) {
+                    siteLeftAt = SystemClock.elapsedRealtime()
+                    blocker.backBehind()
+                }
+            }
+        }, 250)
+    }
+
+    /** The browser's window, read under the block screen (which is the active window while it's up). */
+    private fun browserRoot(pkg: String): AccessibilityNodeInfo? =
+        runCatching { windows }.getOrDefault(emptyList()).firstNotNullOfOrNull { w -> w.root?.takeIf { it.packageName == pkg } }
+
+    private fun barText(pkg: String): String? {
+        val root = browserRoot(pkg) ?: return null
+        val id = BROWSERS[pkg] ?: return null
+        return root.findAccessibilityNodeInfosByViewId(id)?.firstOrNull()?.text?.toString()
+    }
+
+    /**
+     * Opens about:blank in the browser's own tab, the one on the blocked website (browsers reuse the tab when asked
+     * for a page as themselves). [done] says whether the tab got there.
+     */
+    private fun blankTab(pkg: String, done: (Boolean) -> Unit) {
+        val opened = runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("about:blank")).setPackage(pkg)
+                .putExtra(android.provider.Browser.EXTRA_APPLICATION_ID, pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+        if (!opened) { done(false); return }
+        handler.postDelayed({ done(barText(pkg)?.startsWith("about:") == true) }, 900)
+    }
+
+    /**
+     * Closes a blocked app the way swiping it away in recent apps does, so it isn't left running (or playing) in the
+     * background, then goes to the home screen, all under its block screen. Where recent apps can't be read, it
+     * just goes home.
+     */
+    private fun closeFully(pkg: String) {
+        if (closing != null) return
+        closing = pkg
+        closingAt = SystemClock.elapsedRealtime()
+        blocker.keep()
+        pauseMedia()
+        val showing = card(pkg) != null
+        if (!showing) performGlobalAction(GLOBAL_ACTION_RECENTS)
+        var tries = 0
+        val step = object : Runnable {
+            override fun run() {
+                val card = card(pkg)
+                if (card == null && ++tries < 8) { handler.postDelayed(this, 150); return }
+                val closed = card?.let { runCatching { closeCard(it) }.getOrDefault(false) } ?: false
+                handler.postDelayed({
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    // Long enough for recent apps to finish sliding away, so it's the home screen that shows.
+                    handler.postDelayed({ closing = null; blockedApp = null; blocker.hide() }, 800)
+                }, if (closed) 450 else 0)
+            }
+        }
+        handler.postDelayed(step, if (showing) 0 else 350)
+    }
+
+    /** [pkg]'s card in recent apps, while they're on screen. */
+    private fun card(pkg: String): AccessibilityNodeInfo? {
+        val label = Usage.label(this, pkg)
+        for (w in runCatching { windows }.getOrDefault(emptyList())) {
+            val root = w.root ?: continue
+            val home = root.packageName?.toString() ?: continue
+            if (home !in homes) continue
+            val cards = runCatching { root.findAccessibilityNodeInfosByViewId("$home:id/task") }.getOrNull().orEmpty()
+            val card = cards.firstOrNull { it.contentDescription?.toString() == label }
+                ?: cards.firstOrNull { it.contentDescription?.toString()?.startsWith(label) == true }
+            if (card != null) return card
+        }
+        return null
+    }
+
+    /** Closes a card in recent apps with the launcher's own Close action, which is what swiping it away does. */
+    private fun closeCard(card: AccessibilityNodeInfo): Boolean {
+        val home = card.packageName?.toString() ?: return false
+        val closeId = runCatching { packageManager.getResourcesForApplication(home).getIdentifier("accessibility_close", "string", home) }.getOrDefault(0)
+        val action = card.actionList.firstOrNull { (closeId != 0 && it.id == closeId) || it.label?.toString()?.lowercase() in CLOSE_WORDS }
+            ?: return false
+        return card.performAction(action.id)
+    }
+
+    /** Stops what's playing: a blocked app's video or music shouldn't carry on in the background. */
+    private fun pauseMedia() = runCatching {
+        val audio = getSystemService(AudioManager::class.java)
+        for (a in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) audio.dispatchMediaKeyEvent(KeyEvent(a, KeyEvent.KEYCODE_MEDIA_PAUSE))
+    }
+
+    /** A phone call ringing, going on, or neither: Android's audio mode says so, without reading the phone's state. */
+    private fun callState(): Int = when (getSystemService(AudioManager::class.java).mode) {
+        AudioManager.MODE_RINGTONE -> CALL_RINGING
+        AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION -> CALL_ON
+        AudioManager.MODE_CALL_SCREENING -> if (Build.VERSION.SDK_INT >= 30) CALL_RINGING else CALL_NONE
+        else -> CALL_NONE
+    }
+
+    private fun callGoingOn() = callState() != CALL_NONE
+
+    /** While locked: a call starting or ending is noticed within a couple of seconds, so the lock steps aside or comes back. */
+    private var callWasOn = false
+    private val callWatch = object : Runnable {
+        override fun run() {
+            if (!prefs.isLinkedChild || !prefs.locked) return
+            if (callGoingOn() != callWasOn) inFront()?.let { check(it) } ?: run { callWasOn = !callWasOn }
+            handler.postDelayed(this, 1500)
+        }
+    }
+
+    /** While locked, the notification shade and quick settings close as soon as they open (unless a call rings). */
+    private fun onSystemUi(e: AccessibilityEvent) {
+        if (!prefs.isLinkedChild || !prefs.locked || callGoingOn()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - shadeAt < 250) return
+        shadeAt = now
+        if (Build.VERSION.SDK_INT >= 31) {
+            performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        } else {
+            val words = (e.text.joinToString(" ") + " " + (e.contentDescription ?: "")).lowercase()
+            if ("shade" in words || "quick settings" in words) performGlobalAction(GLOBAL_ACTION_BACK)
         }
     }
 
@@ -300,7 +484,9 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     private val tick = object : Runnable {
         override fun run() {
             val screenOn = getSystemService(PowerManager::class.java).isInteractive
-            if (screenOn && prefs.isLinkedChild) {
+            // Not over the phone's own lock screen, which must work (for emergency calls too).
+            val keyguard = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+            if (screenOn && !keyguard && prefs.isLinkedChild) {
                 usageAt = 0
                 inFront()?.let { check(it) }
                 Sync.due(this@GuardService)
@@ -313,9 +499,11 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     private fun onRulesChanged() {
         if (!prefs.isLinkedChild) {
             blocker.hide()
+            Quiet.off(this)
             Notifier.hideProtectionOn(this)
             return
         }
+        Quiet.follow(this, prefs.locked)
         Notifier.showProtectionOn(this)
         // Locked or unlocked: the lock screen shows or goes at once, over whatever's in front (it no longer
         // just turns the screen off, which left a black screen with nothing saying why).
@@ -593,6 +781,25 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             "com.opera.browser" to "com.opera.browser:id/url_field",
             "com.duckduckgo.mobile.android" to "com.duckduckgo.mobile.android:id/omnibarTextInput",
         )
+
+        /** While locked: what can still come up by itself: Android's emergency calls and SOS, and alarms. */
+        private val LOCK_ALLOWED = setOf(
+            "com.android.phone", "com.android.emergency", "com.google.android.apps.safetyhub",
+            "com.google.android.deskclock", "com.android.deskclock", "com.sec.android.app.clockpackage",
+        )
+
+        /** The phone's call screens, which come through a lock while a call rings or goes on. */
+        private val CALL_APPS = setOf(
+            "com.android.server.telecom", "com.google.android.dialer", "com.android.dialer", "com.android.incallui",
+            "com.samsung.android.incallui", "com.samsung.android.dialer",
+        )
+
+        private const val CALL_NONE = 0
+        private const val CALL_RINGING = 1
+        private const val CALL_ON = 2
+
+        /** What launchers call closing a card in recent apps, where they don't use Launcher3's own words. */
+        private val CLOSE_WORDS = setOf("close", "dismiss", "remove", "clear")
 
         @Volatile private var instance: GuardService? = null
 

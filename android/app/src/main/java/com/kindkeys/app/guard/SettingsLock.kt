@@ -81,7 +81,8 @@ object SettingsLock {
  * seconds and goes, and can't be tapped (taps go through to whatever is under it).
  */
 class LockedNotice(private val service: AccessibilityService) {
-    private val ctx = android.view.ContextThemeWrapper(service, R.style.Theme_KindKeys)
+    private val themed = com.kindkeys.app.ui.Appearance.Themed(service) // light or dark as chosen in ReThink
+    private val ctx: android.content.Context get() = themed.get()
     private val wm = service.getSystemService(WindowManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private var view: View? = null

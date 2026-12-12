@@ -102,7 +102,7 @@ class Rules(json: JSONObject) {
     ): Block? {
         val used by lazy(LazyThreadSafetyMode.NONE, usedNow)
         if (pkg in alwaysAllowed) return null
-        if (locked) return Block(BlockKind.LOCKED, "This Phone Is Locked", "Your parent locked this phone for now. Calls and always-allowed apps still work.")
+        if (locked) return Block(BlockKind.LOCKED, "This Phone Is Locked", "Your parent locked this phone for now. Calls still come through.")
         if (downtime.activeAt(day, minute)) {
             return Block(BlockKind.DOWNTIME, "Downtime", "It's downtime until ${downtime.endText}. Calls and always-allowed apps still work.", ask("Ask for More Time"))
         }

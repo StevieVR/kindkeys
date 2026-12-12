@@ -20,7 +20,7 @@
   -webkit-font-smoothing: antialiased;
   color-scheme: light;
 }
-/* Dark: chosen in Settings, or following the device (theme.js sets data-theme). Light is the default. */
+/* Dark: chosen in Settings, or following the device, the default (theme.js sets data-theme). */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0e0e0e; --cell: #171717; --cell2: #202020; --label: #f3f4f6; --label2: #9aa1ad; --label3: #5e6571;
