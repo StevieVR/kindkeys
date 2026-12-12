@@ -76,13 +76,14 @@ class ParentActivity : IosActivity() {
         resumed = true
         refresh()
         main.postDelayed(timer, 20_000)
-        if (mapView != null) pollLive()
+        if (mapView != null) { pollLive(); locateMe(ask = false, center = false) }
     }
 
     override fun onPause() {
         resumed = false
         main.removeCallbacks(timer)
         main.removeCallbacks(livePoll)
+        stopMe()
         super.onPause()
     }
 
@@ -741,8 +742,13 @@ class ParentActivity : IosActivity() {
             settings.allowContentAccess = false
             settings.setGeolocationEnabled(false)
             webViewClient = object : WebViewClient() {
-                // Only the map shows here: its links (the map's credits) open in the browser.
+                // Only the map shows here: its links (the map's credits) open in the browser. Its locate button,
+                // when the page doesn't know where the parent is yet, comes here as rethink-app://locate.
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (request.url.scheme == "rethink-app") {
+                        if (request.url.host == "locate" && view === mapView) locateMe(ask = true, center = true)
+                        return true
+                    }
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
                     return true
                 }
@@ -750,6 +756,8 @@ class ParentActivity : IosActivity() {
                     if (view !== mapView) return
                     mapLoaded = true
                     pollLive()
+                    // The first time the map opens, Android asks whether the parent may see themselves on it.
+                    locateMe(ask = !prefs.mapLocationAsked, center = false)
                 }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                     if (request.isForMainFrame && view === mapView) mapFailed()
@@ -810,8 +818,66 @@ class ParentActivity : IosActivity() {
     }
 
     /** Stops the map and its asking, when another page takes its place. */
+    // ---- the parent on the map: a blue dot, as in Apple and Google Maps. Only ever drawn here, never sent. ----
+
+    private var meListener: android.location.LocationListener? = null
+    private var centerOnMe = false
+
+    /** Shows where the parent is, if Android allows it; [ask]: asks Android first if it doesn't yet. */
+    private fun locateMe(ask: Boolean, center: Boolean) {
+        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (fine || coarse) return startMe(center)
+        if (!ask) return
+        if (prefs.mapLocationAsked && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            // Android won't ask again by itself: only Settings can turn it on now.
+            iosAlert("Location Is Off", "To see yourself on the map, let ReThink use this phone's location in Settings. It's only shown to you, on this map.",
+                listOf(AlertButton("Cancel", AlertButton.CANCEL) {}, AlertButton("Open Settings") {
+                    runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
+                }))
+            return
+        }
+        prefs.mapLocationAsked = true
+        centerOnMe = center
+        requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 3)
+    }
+
+    @android.annotation.SuppressLint("MissingPermission") // checked by locateMe
+    private fun startMe(center: Boolean) {
+        val web = mapView ?: return
+        if (center) centerOnMe = true
+        if (meListener != null) {
+            if (center) { centerOnMe = false; web.evaluateJavascript("window.rethinkMap && rethinkMap.centerOnMe()", null) }
+            return
+        }
+        val lm = getSystemService(android.location.LocationManager::class.java) ?: return
+        val providers = if (Build.VERSION.SDK_INT >= 31 && lm.hasProvider(android.location.LocationManager.FUSED_PROVIDER))
+            listOf(android.location.LocationManager.FUSED_PROVIDER)
+        else listOf(android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER).filter { it in lm.allProviders }
+        val listener = android.location.LocationListener { showMe(it) }
+        meListener = listener
+        for (p in providers) runCatching { lm.requestLocationUpdates(p, 5_000L, 3f, listener, mainLooper) }
+        // Where the phone last was, if it's recent, so the dot shows straight away.
+        providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
+            ?.takeIf { System.currentTimeMillis() - it.time < 120_000 }?.let { showMe(it) }
+    }
+
+    private fun showMe(loc: android.location.Location) {
+        val web = mapView ?: return
+        val center = centerOnMe
+        centerOnMe = false
+        web.evaluateJavascript("window.rethinkMap && rethinkMap.me(${loc.latitude}, ${loc.longitude}, ${if (loc.hasAccuracy()) loc.accuracy else 0}, $center)", null)
+    }
+
+    private fun stopMe() {
+        val l = meListener ?: return
+        meListener = null
+        runCatching { getSystemService(android.location.LocationManager::class.java)?.removeUpdates(l) }
+    }
+
     private fun dropMap() {
         main.removeCallbacks(livePoll)
+        stopMe()
         val web = mapView ?: return
         mapView = null
         mapLoaded = false
@@ -1281,6 +1347,7 @@ class ParentActivity : IosActivity() {
             setNotifications(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
             if (tab == "settings" && pushed == null) render(keepScroll = true)
         }
+        if (requestCode == 3 && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) startMe(centerOnMe)
     }
 
     @Deprecated("The file the parent chose for their data comes back here.")

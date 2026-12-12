@@ -70,6 +70,8 @@ struct LiveMapView: View {
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var phase
+    @Namespace private var mapScope
+    @StateObject private var locator = MeLocator()
     @State private var answer: LiveAnswer?
     @State private var camera: MapCameraPosition = .automatic
     @State private var placed = false
@@ -104,7 +106,9 @@ struct LiveMapView: View {
     private var now: Double { answer?.now ?? Date().timeIntervalSince1970 * 1000 }
 
     var body: some View {
-        Map(position: $camera, interactionModes: [.pan, .zoom]) {
+        Map(position: $camera, interactionModes: [.pan, .zoom], scope: mapScope) {
+            // The parent: Apple's blue dot, once iOS allows it. Only ever shown here, never sent.
+            UserAnnotation()
             ForEach(places, id: \.self) { p in
                 MapCircle(center: p.coordinate, radius: p.radius ?? 150)
                     .foregroundStyle(Color.ink.opacity(0.05))
@@ -133,8 +137,23 @@ struct LiveMapView: View {
             }
         }
         .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
-        .mapControls { MapScaleView() }
+        .mapControls {}
+        // The map runs up under the title, which sits on frosted glass that thins away, as on the website.
+        .ignoresSafeArea(edges: .top)
+        .overlay(alignment: .top) { TopFrost() }
+        .overlay(alignment: .topTrailing) {
+            // Apple's locate button and scale, below the title.
+            VStack(alignment: .trailing, spacing: 8) {
+                MapUserLocationButton(scope: mapScope)
+                MapScaleView(scope: mapScope)
+            }
+            .padding(.top, 10)
+            .padding(.trailing, 12)
+        }
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .mapScope(mapScope)
         .safeAreaInset(edge: .bottom) { card }
+        .onAppear { locator.askIfNeeded() }
         .overlay {
             if answer == nil {
                 if let failed {
@@ -221,7 +240,8 @@ struct LiveMapView: View {
             return
         }
         let pts = a.children.filter(\.sharing).flatMap { $0.devices.compactMap(\.location) }
-        guard let first = pts.first else { return }
+        // No child to show yet: where the parent is, if iOS allows it.
+        guard let first = pts.first else { camera = .userLocation(fallback: .automatic); return }
         if pts.count == 1 {
             camera = .region(MKCoordinateRegion(center: first.coordinate, latitudinalMeters: 1200, longitudinalMeters: 1200))
             return
@@ -243,6 +263,32 @@ struct LiveMapView: View {
         } catch {
             if answer == nil { failed = error.localizedDescription }
         }
+    }
+}
+
+/// The frosted strip behind the map's title, as on the website: the map under it blurred and washed with the page's
+/// colour, most at the top, the frost thinning to nothing a little below the title.
+private struct TopFrost: View {
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .overlay(LinearGradient(colors: [Color.onInk.opacity(0.65), Color.onInk.opacity(0.25), .clear],
+                                    startPoint: .top, endPoint: .bottom))
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .frame(height: 30)
+            .ignoresSafeArea(edges: .top) // grows up over the title and status bar
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Asks iOS, the first time a map opens, whether the parent may see themselves on it (Apple's blue dot).
+@MainActor final class MeLocator: ObservableObject {
+    private let manager = CLLocationManager()
+
+    func askIfNeeded() {
+        if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
     }
 }
 

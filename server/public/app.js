@@ -1285,7 +1285,7 @@ function mapPage() {
   const view = mapView = { page, dark, live: null, timer: 0, start };
   loadMap().then((m) => {
     if (mapView !== view) return;
-    view.live = m.liveMap(box, { dark, photo: (c) => photoUrl(c.photo) });
+    view.live = m.liveMap(box, { dark, photo: (c) => photoUrl(c.photo), notice: (text) => toast(text, "navigation") });
     pollMap();
   }).catch(() => box.replaceChildren(h("div", { class: "error", style: "margin:16px" }, "The map couldn't load. Check your internet connection, then try again.")));
   return page;

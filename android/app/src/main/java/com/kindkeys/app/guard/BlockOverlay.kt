@@ -17,7 +17,6 @@ import com.kindkeys.app.R
 import com.kindkeys.app.data.Block
 import com.kindkeys.app.data.BlockKind
 import com.kindkeys.app.data.Prefs
-import com.kindkeys.app.data.Usage
 import com.kindkeys.app.ui.Fonts
 import com.kindkeys.app.ui.Glyph
 import com.kindkeys.app.ui.capsule
@@ -137,78 +136,95 @@ class BlockOverlay(private val service: AccessibilityService) {
      * calls (Phone opens the dialer, for emergencies too) and the apps the parent always allows. It covers the
      * home screen too, and goes the moment the parent unlocks the phone.
      */
+    /**
+     * The parent's lock, like a phone's own lock screen: the time and date in white over the phone's wallpaper,
+     * blurred, with a padlock. Nothing to tap. (Emergency calls still work through Android's own emergency
+     * button, and calls and always-allowed apps opened some other way aren't blocked.)
+     */
     private fun showLocked(block: Block, pkg: String) {
         target = pkg
-        val allowed = Prefs(ctx).rules.alwaysAllowed.sorted()
-        val key = "LOCKED|${allowed.joinToString(",")}"
-        if (key == shownKey && view != null) return
+        if (shownKey == "LOCKED" && view != null) return
         hide()
-        shownKey = key
+        shownKey = "LOCKED"
         target = pkg
-        val pm = service.packageManager
+        val shade = 0x40000000 // a soft shadow, so white text reads on a light wallpaper too
         val page = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(ctx.dp(32), ctx.dp(24), ctx.dp(32), ctx.dp(24))
+            setPadding(ctx.dp(24), 0, ctx.dp(24), 0)
         }
-        page.addView(android.widget.TextClock(ctx).apply {
-            format12Hour = "h:mm"; format24Hour = "HH:mm"
-            textSize = 72f; typeface = Fonts.weight(300); gravity = Gravity.CENTER; setTextColor(ctx.col(R.color.ink))
-            includeFontPadding = false
-        })
+        page.addView(ImageView(ctx).apply { setImageDrawable(Glyph(ctx, "lock", android.graphics.Color.WHITE)) },
+            LinearLayout.LayoutParams(ctx.dp(28), ctx.dp(28)).apply { bottomMargin = ctx.dp(14) })
         page.addView(android.widget.TextClock(ctx).apply {
             format12Hour = "EEEE d MMMM"; format24Hour = "EEEE d MMMM"
-            textSize = 17f; gravity = Gravity.CENTER; setTextColor(ctx.col(R.color.muted)); setPadding(0, ctx.dp(4), 0, ctx.dp(40))
+            textSize = 19f; typeface = Fonts.medium; gravity = Gravity.CENTER
+            setTextColor(android.graphics.Color.WHITE); setShadowLayer(ctx.dp(10).toFloat(), 0f, ctx.dp(1).toFloat(), shade)
         })
-        page.addView(ImageView(ctx).apply { setImageDrawable(Glyph(ctx, "lock", ctx.col(R.color.ink))) },
-            LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)).apply { bottomMargin = ctx.dp(14) })
-        page.addView(TextView(ctx).apply {
-            text = "Phone Locked"; textSize = 26f; typeface = Fonts.regular; gravity = Gravity.CENTER; setTextColor(ctx.col(R.color.ink))
+        page.addView(android.widget.TextClock(ctx).apply {
+            format12Hour = "h:mm"; format24Hour = "HH:mm"
+            textSize = 96f; typeface = Fonts.weight(500); gravity = Gravity.CENTER; includeFontPadding = false
+            letterSpacing = -0.02f
+            setTextColor(android.graphics.Color.WHITE); setShadowLayer(ctx.dp(16).toFloat(), 0f, ctx.dp(2).toFloat(), shade)
         })
-        page.addView(TextView(ctx).apply {
-            text = "Your parent locked this phone for now. You can still make calls" + (if (allowed.isEmpty()) "." else " and use the apps below.")
-            textSize = 16f; gravity = Gravity.CENTER; setTextColor(ctx.col(R.color.muted)); setPadding(0, ctx.dp(8), 0, ctx.dp(28))
-        })
-        fun open(intent: android.content.Intent?) {
-            intent ?: return
-            runCatching { service.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        val frame = FrameLayout(ctx).apply {
+            // A little over a fifth of the way down, where a phone's own lock screen has its clock.
+            addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
+                topMargin = (ctx.resources.displayMetrics.heightPixels * 0.17f).toInt()
+            })
+            isClickable = true // nothing behind it can be tapped
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription = block.title
         }
-        page.addView(ctx.capsule("Phone") { open(android.content.Intent(android.content.Intent.ACTION_DIAL)) }.apply {
-            setCompoundDrawablesRelativeWithIntrinsicBounds(Glyph(ctx, "phone", currentTextColor).apply { setBounds(0, 0, ctx.dp(20), ctx.dp(20)) }, null, null, null)
-            compoundDrawablePadding = ctx.dp(8)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        // The always-allowed apps, as on a home screen: icon and name, four to a row.
-        val apps = allowed.mapNotNull { p -> pm.getLaunchIntentForPackage(p)?.let { p to it } }.take(8)
-        if (apps.isNotEmpty()) {
-            val grid = android.widget.GridLayout(ctx).apply { columnCount = 4; setPadding(0, ctx.dp(28), 0, 0) }
-            for ((p, launch) in apps) {
-                val cell = LinearLayout(ctx).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    setPadding(ctx.dp(4), ctx.dp(6), ctx.dp(4), ctx.dp(6))
-                    isClickable = true
-                    background = ctx.getDrawable(android.R.drawable.list_selector_background)
-                    setOnClickListener { open(launch) }
-                    contentDescription = Usage.label(ctx, p)
-                }
-                cell.addView(ImageView(ctx).apply { setImageDrawable(runCatching { pm.getApplicationIcon(p) }.getOrNull()) },
-                    LinearLayout.LayoutParams(ctx.dp(52), ctx.dp(52)))
-                cell.addView(TextView(ctx).apply {
-                    text = Usage.label(ctx, p); textSize = 12f; gravity = Gravity.CENTER; maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END; setTextColor(ctx.col(R.color.ink)); setPadding(0, ctx.dp(6), 0, 0)
-                }, LinearLayout.LayoutParams(ctx.dp(72), ViewGroup.LayoutParams.WRAP_CONTENT))
-                grid.addView(cell)
+        // The wallpaper, blurred, when the phone can blur windows (Android 12 and later, unless battery saver or
+        // the phone turned blurs off); otherwise a blur-like wash of the wallpaper's own colours, never see-through.
+        val blurs = android.os.Build.VERSION.SDK_INT >= 31 && wm.isCrossWindowBlurEnabled
+        fun backdrop(blurOn: Boolean) {
+            frame.background = if (blurOn) android.graphics.drawable.ColorDrawable(0x33000000) else wallpaperWash()
+        }
+        backdrop(blurs)
+        val params = WindowManager.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            if (android.os.Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            if (android.os.Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                blurBehindRadius = ctx.dp(48)
             }
-            page.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        cover(android.widget.ScrollView(ctx).apply {
-            isFillViewport = true
-            isVerticalScrollBarEnabled = false
-            addView(FrameLayout(ctx).apply {
-                addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        }, block.title, fill = true)
+        wm.addView(frame, params)
+        view = frame
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            // Blurs can be switched off while it's up (battery saver): the wash takes over, so nothing shows through.
+            val listener = java.util.function.Consumer<Boolean> { on -> main.post { if (view === frame) backdrop(on) } }
+            wm.addCrossWindowBlurEnabledListener(ctx.mainExecutor, listener)
+            stopListening = { wm.removeCrossWindowBlurEnabledListener(listener) }
+        }
+    }
+
+    /** Undoes what [showLocked] set up when its cover goes. */
+    private var stopListening: (() -> Unit)? = null
+
+    /**
+     * A soft wash of the wallpaper's main colours, darkened a little for white text: what a heavily blurred
+     * wallpaper looks like. (Android no longer lets apps read the wallpaper itself, but it does share its colours.)
+     */
+    private fun wallpaperWash(): android.graphics.drawable.Drawable {
+        val colors = if (android.os.Build.VERSION.SDK_INT >= 27) runCatching {
+            android.app.WallpaperManager.getInstance(ctx).getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM)
+        }.getOrNull() else null
+        val first = colors?.primaryColor?.toArgb() ?: 0xFF3A4A5C.toInt()
+        val second = colors?.secondaryColor?.toArgb() ?: first
+        val third = colors?.tertiaryColor?.toArgb() ?: second
+        fun dim(c: Int) = androidx.core.graphics.ColorUtils.blendARGB(c or 0xFF000000.toInt(), android.graphics.Color.BLACK, 0.28f)
+        return android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(dim(first), dim(second), dim(third)),
+        )
     }
 
     /** Puts [page] over the whole screen, so nothing behind it shows or can be tapped. */
@@ -236,6 +252,8 @@ class BlockOverlay(private val service: AccessibilityService) {
 
     fun hide() {
         main.removeCallbacks(leaveLater)
+        stopListening?.invoke()
+        stopListening = null
         view?.let { runCatching { wm.removeView(it) } }
         view = null
         shownKey = null

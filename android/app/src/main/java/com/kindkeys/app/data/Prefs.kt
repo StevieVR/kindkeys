@@ -99,6 +99,10 @@ class Prefs(context: Context) {
     var parentNotifications: Boolean
         get() = sp.getBoolean("parent_notifications", false)
         set(v) = sp.edit().putBoolean("parent_notifications", v).apply()
+    /** Android has asked once, on the map, whether the parent may see themselves on it (not asked again by itself). */
+    var mapLocationAsked: Boolean
+        get() = sp.getBoolean("map_location_asked", false)
+        set(v) = sp.edit().putBoolean("map_location_asked", v).apply()
     /** Newest alert or request time (ms) the parent has been notified about. */
     var lastFeedAt: Long
         get() = sp.getLong("last_feed_at", 0)

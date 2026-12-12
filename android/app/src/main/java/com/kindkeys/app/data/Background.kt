@@ -239,6 +239,11 @@ object Sync {
     fun unlinked(c: Context) {
         Prefs(c).clear()
         AlertQueue.clear(c)
+        // Nothing left to protect: ReThink stops being a device admin, so it can be removed like any other app.
+        if (Protections.admin(c)) runCatching {
+            c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+                .removeActiveAdmin(android.content.ComponentName(c, com.kindkeys.app.guard.AdminReceiver::class.java))
+        }
         SyncWorker.stop(c)
         GuardService.rulesChanged()
         FilterVpn.ensure(c)

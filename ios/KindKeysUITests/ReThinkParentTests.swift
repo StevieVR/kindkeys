@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 
 /// A parent setting up ReThink on their iPhone, with screenshots of each screen: creating an account,
@@ -93,8 +94,15 @@ final class ReThinkParentTests: XCTestCase {
             app.navigationBars.buttons.firstMatch.tap()
         }
 
+        // A pretend position (Westminster), so the map shows the parent's blue dot. iOS asks the first time.
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 51.5007, longitude: -0.1246))
         app.tabBars.buttons["Map"].tap()
-        sleep(5)
+        let allowLocation = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow While Using App"]
+        if allowLocation.waitForExistence(timeout: 8) {
+            shot("parent-map-location-ask")
+            allowLocation.tap()
+        }
+        sleep(6)
         shot("parent-map")
         app.tabBars.buttons["Alerts"].tap()
         sleep(1)

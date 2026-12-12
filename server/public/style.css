@@ -482,10 +482,32 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
 .livemap-sos-pin { width: 44px; height: 44px; font-size: 13px; border: 3px solid #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .28); }
 .livemap-sos-dot { flex: none; width: 40px; height: 40px; font-size: 12px; }
 .livemap .maplibregl-ctrl-group { border-radius: 10px; box-shadow: var(--lift); }
-.livemap .maplibregl-ctrl-attrib { font-size: 11px; }
-:root[data-theme="dark"] .livemap .maplibregl-ctrl-attrib { background: rgba(28, 28, 30, .8); color: #aaa; }
-:root[data-theme="dark"] .livemap .maplibregl-ctrl-attrib a { color: #ddd; }
-:root[data-theme="dark"] .livemap .maplibregl-ctrl-attrib-button { filter: invert(1); }
+/* The locate button: the arrow, filled in blue once the parent's position is on the map. */
+.livemap-locate svg { width: 18px; height: 18px; fill: #333; display: block; margin: auto; }
+.livemap-locate.on svg { fill: #0a84ff; }
+:root[data-theme="dark"] .livemap-locate svg { fill: #eee; }
+:root[data-theme="dark"] .livemap-locate.on svg { fill: #409cff; }
+/* The parent: a blue dot in a white ring, breathing softly, under the children's pictures. */
+.livemap-me { width: 18px; height: 18px; z-index: 0; pointer-events: none; }
+.livemap-me::before { content: ""; position: absolute; inset: -9px; border-radius: 50%; background: rgba(10, 132, 255, .28);
+  animation: livemap-halo 2.4s ease-out infinite; }
+.livemap-me::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #0a84ff; border: 3px solid #fff;
+  box-sizing: border-box; box-shadow: 0 1px 5px rgba(0, 0, 0, .3); }
+@keyframes livemap-halo { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .livemap-me::before { animation: none; opacity: .5; } }
+.livemap-pin { z-index: 1; }
+/* The map's credit: a small (i), which opens into the credit line. */
+.livemap-credit { display: flex; align-items: center; gap: 6px; max-width: calc(100% - 20px); margin: 10px !important; padding: 3px; border-radius: 999px;
+  background: rgba(255, 255, 255, .85); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: var(--shadow);
+  font-size: 11px; line-height: 1.2; color: #555; }
+.livemap-credit-i { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  background: rgba(0, 0, 0, .06); color: #444; font: 700 12px/20px Georgia, "Times New Roman", serif; font-style: italic; text-align: center; }
+.livemap-credit-text { display: none; padding-right: 8px; white-space: nowrap; }
+.livemap-credit.open .livemap-credit-text { display: inline; }
+.livemap-credit a { color: inherit; text-decoration: none; }
+.livemap-credit a:hover { text-decoration: underline; }
+:root[data-theme="dark"] .livemap-credit { background: rgba(44, 44, 46, .85); color: #bbb; }
+:root[data-theme="dark"] .livemap-credit-i { background: rgba(255, 255, 255, .1); color: #ddd; }
 :root[data-theme="dark"] .livemap .maplibregl-ctrl-group { background: #2c2c2e; }
 :root[data-theme="dark"] .livemap .maplibregl-ctrl-group button + button { border-top-color: #3a3a3c; }
 :root[data-theme="dark"] .livemap .maplibregl-ctrl-icon { filter: invert(1); }
