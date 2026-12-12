@@ -185,7 +185,13 @@ final class ReThinkFlowTests: XCTestCase {
         useReThinkKeyboard(in: messages)
         sleep(4) // time for the keyboard to tell the server
         shot("back-on-rethink", messages)
-        let now = (try serverCall("GET", server + "/v1/alerts", token: parent)["alerts"] as? [[String: Any]]) ?? []
+        // It can take a little longer on a busy runner: look again for up to 20 seconds.
+        var now: [[String: Any]] = []
+        for _ in 0..<5 {
+            now = (try serverCall("GET", server + "/v1/alerts", token: parent)["alerts"] as? [[String: Any]]) ?? []
+            if now.contains(where: { ($0["message"] as? String)?.contains("another keyboard") == true }) { break }
+            sleep(4)
+        }
         XCTAssertTrue(now.contains { ($0["message"] as? String)?.contains("another keyboard") == true },
                       "The parent wasn't told about words typed with another keyboard (alerts: \(now.map { $0["message"] ?? "" }))")
     }
