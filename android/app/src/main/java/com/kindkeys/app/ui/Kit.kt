@@ -259,8 +259,15 @@ class Silhouette : android.graphics.drawable.Drawable() {
  * that shows or hides what's typed. The box is the text field's parent: see [boxed].
  */
 fun Context.outlinedField(label: String, type: Int = InputType.TYPE_CLASS_TEXT, value: String = ""): EditText {
-    val box = com.google.android.material.textfield.TextInputLayout(this, null, com.google.android.material.R.attr.textInputOutlinedStyle)
+    // Google's filled text box, in Material 3 Expressive's rounder shape: a soft fill rounded all round, no lines.
+    // The label sits inside and moves up when it's used.
+    val box = com.google.android.material.textfield.TextInputLayout(this, null, com.google.android.material.R.attr.textInputFilledStyle)
     box.hint = label
+    val r = dp(16).toFloat()
+    box.setBoxCornerRadii(r, r, r, r)
+    box.boxBackgroundColor = col(R.color.field)
+    box.boxStrokeWidth = 0
+    box.boxStrokeWidthFocused = 0
     // Made in the box's own context, so it takes the box's style (no underline of its own).
     val e = com.google.android.material.textfield.TextInputEditText(box.context).apply {
         inputType = type

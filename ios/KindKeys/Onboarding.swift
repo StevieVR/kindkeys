@@ -270,7 +270,7 @@ struct RecoverView: View {
                 Button {
                     Task { await reset() }
                 } label: {
-                    HStack { Spacer(); if busy { ProgressView() } else { Text("Reset Password").bold() }; Spacer() }
+                    HStack { Spacer(); if busy { ProgressView().tint(Color(.systemGray)) } else { Text("Reset Password").bold() }; Spacer() }
                 }
                 .disabled(busy || !email.contains("@") || key.count < 16 || password.count < 8)
             }

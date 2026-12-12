@@ -35,5 +35,6 @@
     <color name="indicator">#DFE2E7</color>   <!-- the chosen tab's pill, a chosen menu item, a picture with no photo -->
     <color name="nav">#ECEEF1</color>         <!-- the navigation bar along the bottom -->
     <color name="bar_scrolled">#E9EBEF</color>  <!-- the top bar once the page is under it -->
-    <color name="dialog">#F3F4F7</color>      <!-- dialogs, sheets and menus -->
+    <color name="dialog">#F3F4F7</color>
+    <color name="field">#E6E8EC</color>       <!-- the fill of text boxes, on pages and in dialogs -->      <!-- dialogs, sheets and menus -->
 </resources>

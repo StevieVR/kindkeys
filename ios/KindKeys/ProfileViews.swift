@@ -173,7 +173,7 @@ struct ProfileEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    if saving { ProgressView() } else {
+                    if saving { ProgressView().tint(Color(.systemGray)) } else {
                         Button(saveLabel) { Task { await doSave() } }
                             .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
                     }

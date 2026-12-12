@@ -149,12 +149,12 @@ struct ClaimView: View {
             } else if let claim {
                 PageHeader(symbol: "hourglass", title: "Waiting for Approval",
                            text: "Ask \(claim.parents.first ?? "your parent") to approve “\(UIDevice.current.name)” on their phone. It's for \(claim.child.name ?? "you") in \(claim.family.name ?? "your family").")
-                ProgressView().controlSize(.large)
+                ProgressView().controlSize(.large).tint(Color(.systemGray))
                 Text("Waiting for \(claim.parents.first ?? "your parent")…")
                     .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     .shimmer()
             } else {
-                ProgressView("Checking the code…").controlSize(.large)
+                ProgressView("Checking the code…").controlSize(.large).tint(Color(.systemGray))
             }
             Spacer()
         }
@@ -577,7 +577,7 @@ struct UnlinkView: View {
                             CubicKeyframe(0, duration: 0.08)
                         }
                     }
-                    if busy { ProgressView() }
+                    if busy { ProgressView().tint(Color(.systemGray)) }
                     ErrorText(message: error)
                         .contentTransition(.opacity)
                 }

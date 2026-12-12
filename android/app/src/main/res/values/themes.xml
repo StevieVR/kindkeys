@@ -4,7 +4,7 @@
         (white and black in dark mode, from values-night), so Google's text boxes, date and time pickers and loading
         indicator match the rest of the app.
     -->
-    <style name="Base.Theme.KindKeys" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Base.Theme.KindKeys" parent="Theme.Material3Expressive.DayNight.NoActionBar">
         <item name="colorPrimary">@color/ink</item>
         <item name="colorOnPrimary">@color/card</item>
         <item name="colorPrimaryContainer">@color/switch_off</item>

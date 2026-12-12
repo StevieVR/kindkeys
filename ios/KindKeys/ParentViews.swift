@@ -364,7 +364,7 @@ struct LinkPhoneView: View {
                 } else if let error {
                     PageHeader(symbol: "exclamationmark.triangle", title: "Couldn't Make a Code", text: error)
                 } else {
-                    ProgressView().padding(.top, 80)
+                    ProgressView().tint(Color(.systemGray)).padding(.top, 80)
                 }
             }
             .padding(24)
