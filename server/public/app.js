@@ -54,11 +54,11 @@ function show(...kids) {
     if (appears && animate && m !== "tab") bar.nav.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" });
   }
   if (!animate) return;
-  const from = m === "push" ? "translateX(32px)" : m === "pop" ? "translateX(-32px)" : m === "tab" ? "translateY(8px) scale(.985)" : m === "reveal" ? "translateY(4px)" : "translateY(10px)";
+  const from = m === "push" ? "translateX(32px)" : m === "pop" ? "translateX(-32px)" : m === "tab" ? "translateY(16px)" : m === "reveal" ? "translateY(4px)" : "translateY(10px)";
   // The new page waits for the old one to be gone (see leave()), so the two are never on the screen together. A
   // page taking the place of its loading shapes ("reveal") fades up as they fade away: they're only grey shapes.
   const timing = m === "reveal" ? { duration: 260, easing: "ease-out" }
-    : { duration: m === "tab" ? 260 : 380, delay: GONE, easing: m === "tab" ? "cubic-bezier(.2, .8, .2, 1)" : IOS_EASE, fill: "backwards" };
+    : { duration: m === "tab" ? 360 : 380, delay: GONE, easing: m === "tab" ? "cubic-bezier(.2, .8, .2, 1)" : IOS_EASE, fill: "backwards" };
   settled = performance.now() + (timing.delay || 0) + timing.duration;
   // Each part moves by itself rather than the whole page, as it always has.
   for (const el of parts) if (el instanceof Element) el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], timing);
@@ -82,7 +82,7 @@ function leave(m) {
     style: `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${Math.min(r.height, innerHeight - r.top)}px` }, ...$app.childNodes);
   ghost.inert = true;
   document.body.append(ghost);
-  const to = m === "push" ? "translateX(-16px)" : m === "pop" ? "translateX(16px)" : m === "tab" ? "scale(.99)" : "none";
+  const to = m === "push" ? "translateX(-16px)" : m === "pop" ? "translateX(16px)" : m === "tab" ? "translateY(-6px)" : "none";
   const g = ghost, a = g.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: to }],
     { duration: GONE, easing: "ease-in", fill: "forwards" });
   a.onfinish = a.oncancel = () => { g.remove(); if (ghost === g) ghost = null; };
@@ -907,33 +907,8 @@ function sidebar() {
       item("add", glyph("plus", 18, 2), "Add Child", addChildDialog)),
     f?.me ? h("div", { class: "side-foot" }, avatar(f.me.name, 32),
       h("div", { class: "grow" }, h("div", { class: "who" }, f.me.name), h("div", { class: "sub" }, f.me.email))) : "");
-  slideSideLens();
 }
 
-/** The grey pill behind the sidebar item for the page you're on: it slides from item to item on a gentle spring, as
- * the tab bar's does on a phone, a little longer while it moves. */
-let sideLens = null, sideLensAt = null;
-function slideSideLens() {
-  sideLens ||= h("span", { class: "side-lens", "aria-hidden": "true" });
-  side.classList.add("lensed");
-  side.prepend(sideLens);
-  const on = side.querySelector(".side-item.on");
-  if (!on || !on.offsetParent) { sideLens.hidden = true; sideLensAt = null; return; }
-  sideLens.hidden = false;
-  const y1 = on.offsetTop, y0 = sideLensAt;
-  sideLensAt = y1;
-  Object.assign(sideLens.style, { left: `${on.offsetLeft}px`, width: `${on.offsetWidth}px`, height: `${on.offsetHeight}px`, transform: `translateY(${y1}px)` });
-  if (y0 === null || Math.abs(y1 - y0) < 1 || reduceMotion.matches || !sideLens.animate) return;
-  for (const a of sideLens.getAnimations()) a.cancel();
-  const w0 = (2 * Math.PI) / 0.42, z = 0.84, wd = w0 * Math.sqrt(1 - z * z), ms = 560, frames = [];
-  for (let i = 0; i <= 36; i++) {
-    const t = (i / 36) * (ms / 1000);
-    const p = 1 - Math.exp(-z * w0 * t) * (Math.cos(wd * t) + ((z * w0) / wd) * Math.sin(wd * t));
-    const stretch = 1 + 0.18 * Math.sin(Math.PI * Math.min(t / 0.28, 1));
-    frames.push({ transform: `translateY(${y0 + (y1 - y0) * p}px) scaleY(${stretch})` });
-  }
-  sideLens.animate(frames, { duration: ms, easing: "linear" });
-}
 
 /** One of the three main pages: from the sidebar, from a child's page too, or from a button on the page. */
 function sideGo(id) {
