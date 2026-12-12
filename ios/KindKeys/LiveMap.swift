@@ -67,6 +67,9 @@ struct MapPin: Hashable {
 struct LiveMapView: View {
     var pin: MapPin? = nil
     var focus: String? = nil
+    /// The Map tab's title, drawn by the map itself on frost that thins away into it, as on the website, in place of
+    /// iOS's bar (which draws a hard edge over a map). Maps opened from another page keep iOS's bar and its back button.
+    var title: String? = nil
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var phase
@@ -138,19 +141,19 @@ struct LiveMapView: View {
         }
         .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
         .mapControls {}
-        // The map runs up under the title, which sits on frosted glass that thins away, as on the website.
-        .ignoresSafeArea(edges: .top)
-        .overlay(alignment: .top) { TopFrost() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let title { FrostedTitle(title: title) }
+        }
         .overlay(alignment: .topTrailing) {
             // Apple's locate button and scale, below the title.
             VStack(alignment: .trailing, spacing: 8) {
                 MapUserLocationButton(scope: mapScope)
                 MapScaleView(scope: mapScope)
             }
-            .padding(.top, 10)
+            .padding(.top, 8)
             .padding(.trailing, 12)
         }
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .modifier(MapBar(own: title != nil))
         .mapScope(mapScope)
         .safeAreaInset(edge: .bottom) { card }
         .onAppear { locator.askIfNeeded() }
@@ -266,20 +269,49 @@ struct LiveMapView: View {
     }
 }
 
-/// The frosted strip behind the map's title, as on the website: the map under it blurred and washed with the page's
-/// colour, most at the top, the frost thinning to nothing a little below the title.
-private struct TopFrost: View {
+/// The Map tab's title on frosted glass, as on the website: the map under it blurred and washed with the page's colour,
+/// the frost running up under the status bar and thinning to nothing a little below the title.
+private struct FrostedTitle: View {
+    let title: String
+
     var body: some View {
-        Rectangle()
-            .fill(.ultraThinMaterial)
-            .overlay(LinearGradient(colors: [Color.onInk.opacity(0.65), Color.onInk.opacity(0.25), .clear],
-                                    startPoint: .top, endPoint: .bottom))
-            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
-                                 startPoint: .top, endPoint: .bottom))
-            .frame(height: 30)
-            .ignoresSafeArea(edges: .top) // grows up over the title and status bar
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(Color.ink)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .accessibilityAddTraits(.isHeader)
+            .background {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .overlay(LinearGradient(colors: [Color.onInk.opacity(0.7), Color.onInk.opacity(0.3)],
+                                            startPoint: .top, endPoint: .bottom))
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 40)
+                        }
+                    }
+                    .padding(.bottom, -40) // thins away below the title
+                    .ignoresSafeArea(edges: .top) // and runs up under the status bar
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+/// The Map tab hides iOS's bar (the map draws its own title); a map opened from another page keeps it, with its back
+/// button, and on iOS 26 and later asks for the soft edge that fades into the map rather than the hard one.
+private struct MapBar: ViewModifier {
+    let own: Bool
+
+    func body(content: Content) -> some View {
+        if own {
+            content.toolbar(.hidden, for: .navigationBar)
+        } else if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            content
+        }
     }
 }
 

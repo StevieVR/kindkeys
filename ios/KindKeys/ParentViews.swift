@@ -13,7 +13,7 @@ struct ParentRootView: View {
                 .tint(.accent)
                 .tabItem { Label("Family", systemImage: "figure.2.and.child.holdinghands") }
             NavigationStack {
-                LiveMapView()
+                LiveMapView(title: "Map")
                     .navigationTitle("Map")
                     .navigationBarTitleDisplayMode(.inline)
             }
