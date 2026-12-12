@@ -270,7 +270,7 @@ class ParentActivity : IosActivity() {
     }
 
     private fun addChild() {
-        val name = EditText(this).apply { hint = "First name"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS }
+        val name = outlinedField("First name", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
         var born: String? = null
         val date = birthField("Date of birth (optional)") { born = it }
         iosAlert("Add Child", "Next, you'll link their phone.", listOf(
@@ -542,10 +542,10 @@ class ParentActivity : IosActivity() {
             toggle(title, s.optBoolean("enabled"), icon(symbol)) { s.put("enabled", it); save(); redraw() }
             if (s.optBoolean("enabled")) {
                 for ((label, key) in listOf("From" to "start", "To" to "end")) {
-                    val r = row(label, value = s.optString(key))
+                    val r = row(label, value = clockWords(s.optString(key)))
                     r.isClickable = true
                     r.setOnClickListener {
-                        iosTimePicker(label, Schedule.minutes(s.optString(key)) ?: 0) { m -> s.put(key, Schedule.clock(m).padStart(5, '0')); save(); redraw() }
+                        iosTimePicker(if (key == "start") "$title starts" else "$title ends", Schedule.minutes(s.optString(key)) ?: 0) { m -> s.put(key, Schedule.clock(m).padStart(5, '0')); save(); redraw() }
                     }
                 }
                 val days = s.optJSONArray("days") ?: JSONArray()
@@ -666,7 +666,7 @@ class ParentActivity : IosActivity() {
             iosAlert("Add Place", "Places can be added once $childName's location is known, or on the parent website, where you can use your own location.", listOf(AlertButton("OK")))
             return
         }
-        val field = EditText(this).apply { hint = "Name, like Home or School"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS }
+        val field = outlinedField("Name, like Home or School", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
         iosAlert("Add Place", "Where $childName is now (${ago(where.optLong("at"))}). You'll be told when they arrive or leave.", listOf(
             AlertButton("Cancel", AlertButton.CANCEL),
             AlertButton("Next") {
@@ -692,8 +692,7 @@ class ParentActivity : IosActivity() {
         val list = web.optJSONArray(key) ?: JSONArray().also { web.put(key, it) }
         val title = if (key == "allowed") (if (web.optBoolean("allowListOnly")) "Allowed Websites" else "Always Allow") else "Never Allow"
         val p = page(Page(this, title, back = { flushSave(); backTo { childPage(id) } }))
-        lateinit var field: EditText
-        p.section(footer = if (key == "allowed") "These websites are always allowed, and include their subdomains." else "These websites are blocked, with their subdomains.") {
+        if (list.length() > 0) p.section {
             for (i in 0 until list.length()) {
                 val host = list.optString(i)
                 row(host) {
@@ -703,8 +702,10 @@ class ParentActivity : IosActivity() {
                     }
                 }
             }
-            field = field("Add a website, like example.com", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         }
+        // Google's outlined box, as on Pixel phones, with what the list does under it.
+        val field = p.outlined("Add a website, like example.com", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        field.boxed(if (key == "allowed") "These websites are always allowed, and include their subdomains." else "These websites are blocked, with their subdomains.")
         p.button("Add") {
             val host = field.text.toString().trim().lowercase().removePrefix("https://").removePrefix("http://").removePrefix("www.").substringBefore('/')
             if (host.contains('.')) {
@@ -1088,8 +1089,8 @@ class ParentActivity : IosActivity() {
     }
 
     private fun changePassword() {
-        val current = EditText(this).apply { hint = "Current password"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
-        val next = EditText(this).apply { hint = "New password (8 or more characters)"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        val current = outlinedField("Current password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val next = outlinedField("New password (8 or more characters)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         iosAlert("Change Password", "You'll stay signed in here and be signed out everywhere else.", listOf(
             AlertButton("Cancel", AlertButton.CANCEL),
             AlertButton("Save") {
@@ -1114,7 +1115,7 @@ class ParentActivity : IosActivity() {
     }
 
     private fun join() {
-        val code = EditText(this).apply { hint = "XXXX-XXXX"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS }
+        val code = outlinedField("Invite code", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
         iosAlert("Join a Family", "Enter the invite code another parent made. You'll leave your current family.", listOf(
             AlertButton("Cancel", AlertButton.CANCEL),
             AlertButton("Join") { call({ a, t -> a.post("/v1/family/join", t, JSONObject().put("code", code.text.toString().trim())) }) { refresh() } },
@@ -1122,7 +1123,7 @@ class ParentActivity : IosActivity() {
     }
 
     private fun deleteAccount() {
-        val password = EditText(this).apply { hint = "Password"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        val password = outlinedField("Password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         iosAlert("Delete Account?", "If you're the only parent in your family, your children, their linked phones, alerts and screen time are deleted too. This can't be undone.", listOf(
             AlertButton("Cancel", AlertButton.CANCEL),
             AlertButton("Delete", AlertButton.DESTRUCTIVE) {

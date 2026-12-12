@@ -17,6 +17,7 @@ struct KindKeysApp: App {
         SharedStore.shared.forgetKeychainFromEarlierInstall()
         if args.contains("-resetForTests") { SharedStore.shared.clear() }
         BackgroundRefresh.register()
+        RobotCheckSheet.register()
     }
 
     var body: some Scene {

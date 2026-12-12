@@ -1,13 +1,7 @@
 <resources>
-    <style name="Theme.KindKeys" parent="android:Theme.Material.NoActionBar">
-        <item name="android:colorPrimary">@color/accent</item>
-        <item name="android:colorAccent">@color/accent</item>
-        <item name="android:windowBackground">@color/bg</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
+    <!-- Dark mode: the same Material 3 theme (its colours come from values-night/colors.xml), with light system bar icons. -->
+    <style name="Theme.KindKeys" parent="Base.Theme.KindKeys">
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
-        <item name="android:textCursorDrawable">@null</item>
     </style>
 </resources>

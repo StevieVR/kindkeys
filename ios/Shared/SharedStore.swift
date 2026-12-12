@@ -230,10 +230,14 @@ final class SharedStore {
         save(q)
     }
 
+    /// Alerts are kept on the server for 30 days: one that couldn't be sent in that time is dropped here too.
     func pending() -> [[String: Any]] {
         guard let data = defaults.data(forKey: queueKey),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
-        return arr
+        let now = Date().timeIntervalSince1970 * 1000
+        let keep = arr.filter { now - (($0["occurredAt"] as? Double) ?? now) < 30 * 86_400_000 }
+        if keep.count != arr.count { save(keep) }
+        return keep
     }
 
     func remove(clientID: String) {

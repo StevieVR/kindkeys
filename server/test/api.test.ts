@@ -7,6 +7,8 @@ import { handle, ipKey, purge } from "../src/app.ts";
 import { migrate, syncDb } from "../src/db.ts";
 
 const MIN = 60_000, DAY = 86_400_000;
+/** What the test "not a robot" check accepts. */
+const HUMAN = "passed-the-check";
 
 function server() {
   const sqlite = new DatabaseSync(":memory:");
@@ -19,7 +21,7 @@ function server() {
     if (token) headers.Authorization = "Bearer " + token;
     const r = await handle(new Request("https://rethink.test" + path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-    }), { db, now: clock.now, ip });
+    }), { db, now: clock.now, ip, captcha: { siteKey: "test-site-key", verify: async (t) => t === HUMAN } });
     assert.ok(r, `${path} isn't an API path`);
     return { status: r.status, body: (await r.json()) as any };
   }
@@ -87,13 +89,59 @@ test("sign up, sign in, sign out", async () => {
   assert.equal((await s.call("GET", "/v1/me")).status, 401);
 });
 
-test("password guessing is slowed down", async () => {
+test("password guessing needs the robot check after three tries, then waits", async () => {
   const s = server();
   await parentWithChild(s);
-  for (let i = 0; i < 10; i++) await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "guess " + i });
-  assert.equal((await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "correct horse" })).status, 429);
+  const signIn = (password: string, captcha?: string) => {
+    s.clock.now += 15_000; // slower than "too quick"
+    return s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password, captcha });
+  };
+  for (let i = 0; i < 3; i++) assert.equal((await signIn("guess " + i)).status, 401);
+  const ask = await signIn("correct horse");
+  assert.equal(ask.status, 428);
+  assert.equal(ask.body.captcha, "test-site-key");
+  assert.equal((await signIn("correct horse", "made-up answer")).status, 428);
+  for (let i = 3; i < 10; i++) assert.equal((await signIn("guess " + i, HUMAN)).status, 401);
+  // Ten wrong: even the right password with the check waits now.
+  assert.equal((await signIn("correct horse", HUMAN)).status, 429);
   s.clock.now += 16 * MIN;
-  assert.equal((await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "correct horse" })).status, 200);
+  assert.equal((await signIn("correct horse")).status, 200);
+});
+
+test("the right password clears the wrong ones before it", async () => {
+  const s = server();
+  await parentWithChild(s);
+  const signIn = (password: string, captcha?: string) => {
+    s.clock.now += 15_000;
+    return s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password, captcha });
+  };
+  for (let i = 0; i < 3; i++) await signIn("guess " + i);
+  assert.equal((await signIn("correct horse", HUMAN)).status, 200);
+  assert.equal((await signIn("one more guess")).status, 401);
+});
+
+test("trying too quickly waits a minute, right or wrong", async () => {
+  const s = server();
+  await parentWithChild(s);
+  const signIn = () => s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "correct horse" });
+  for (let i = 0; i < 5; i++) assert.equal((await signIn()).status, 200);
+  const slow = await signIn();
+  assert.equal(slow.status, 429);
+  assert.match(slow.body.error, /too quick/);
+  s.clock.now += MIN + 1;
+  assert.equal((await signIn()).status, 200);
+});
+
+test("a signed-in parent's password, asked again, is limited too", async () => {
+  const s = server();
+  const { token } = await parentWithChild(s);
+  const change = (current: string, captcha?: string) => {
+    s.clock.now += 15_000;
+    return s.call("POST", "/v1/me/password", { current, password: "a brand new password", captcha }, token);
+  };
+  for (let i = 0; i < 3; i++) assert.equal((await change("guess " + i)).status, 403);
+  assert.equal((await change("correct horse")).status, 428);
+  assert.equal((await change("correct horse", HUMAN)).status, 200);
 });
 
 test("the recovery key resets the password and signs out everywhere", async () => {
@@ -142,8 +190,11 @@ test("a denied or expired link gives the phone nothing", async () => {
 
 test("guessing link codes is slowed down", async () => {
   const s = server();
-  for (let i = 0; i < 10; i++) assert.equal((await s.call("POST", "/v1/link/claim", { code: "00000" + i })).status, 404);
-  assert.equal((await s.call("POST", "/v1/link/claim", { code: "123456" })).status, 429);
+  for (let i = 0; i < 10; i++) {
+    s.clock.now += 15_000;
+    assert.equal((await s.call("POST", "/v1/link/claim", { code: "00000" + i, captcha: i >= 3 ? HUMAN : undefined })).status, 404);
+  }
+  assert.equal((await s.call("POST", "/v1/link/claim", { code: "123456", captcha: HUMAN })).status, 429);
   assert.equal((await s.call("POST", "/v1/link/claim", { code: "123456" }, undefined, "10.0.0.2")).status, 404);
 });
 
@@ -315,9 +366,18 @@ test("guessing unlink codes is stopped after five tries", async () => {
   const { deviceToken } = await linkedPhone(s, token, childId);
   const { code } = (await s.call("POST", `/v1/children/${childId}/unlink-code`, {}, token)).body;
   const wrong = code === "000000" ? "111111" : "000000";
-  for (let i = 0; i < 5; i++) assert.equal((await s.call("POST", "/v1/device/unlink", { code: wrong }, deviceToken)).status, 403);
+  for (let i = 0; i < 2; i++) {
+    s.clock.now += 15_000;
+    assert.equal((await s.call("POST", "/v1/device/unlink", { code: wrong }, deviceToken)).status, 403);
+  }
+  s.clock.now += 15_000;
+  assert.equal((await s.call("POST", "/v1/device/unlink", { code: wrong }, deviceToken)).status, 428);
+  for (let i = 2; i < 5; i++) {
+    s.clock.now += 15_000;
+    assert.equal((await s.call("POST", "/v1/device/unlink", { code: wrong, captcha: HUMAN }, deviceToken)).status, 403);
+  }
   // Even the right code waits now.
-  assert.equal((await s.call("POST", "/v1/device/unlink", { code }, deviceToken)).status, 429);
+  assert.equal((await s.call("POST", "/v1/device/unlink", { code, captcha: HUMAN }, deviceToken)).status, 429);
 });
 
 test("a phone that stops checking in is noticed", async () => {
@@ -399,8 +459,12 @@ test("an IPv6 network counts as one address for rate limits", async () => {
   assert.equal(ipKey("192.0.2.7"), "192.0.2.7");
   // Guessing link codes from a new address in the same network each time is still slowed down.
   const s = server();
-  for (let i = 0; i < 10; i++) assert.equal((await s.call("POST", "/v1/link/claim", { code: "00000" + i }, undefined, `2001:db8:1:2::${i + 1}`)).status, 404);
-  assert.equal((await s.call("POST", "/v1/link/claim", { code: "123456" }, undefined, "2001:db8:1:2::99")).status, 429);
+  for (let i = 0; i < 10; i++) {
+    s.clock.now += 15_000;
+    const body = { code: "00000" + i, captcha: i >= 3 ? HUMAN : undefined };
+    assert.equal((await s.call("POST", "/v1/link/claim", body, undefined, `2001:db8:1:2::${i + 1}`)).status, 404);
+  }
+  assert.equal((await s.call("POST", "/v1/link/claim", { code: "123456", captcha: HUMAN }, undefined, "2001:db8:1:2::99")).status, 429);
   assert.equal((await s.call("POST", "/v1/link/claim", { code: "123456" }, undefined, "2001:db8:1:3::1")).status, 404);
 });
 
@@ -546,7 +610,10 @@ test("a parent's own picture, name and email", async () => {
   const viaPost = await handle(new Request("https://rethink.test/v1/me", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-HTTP-Method-Override": "PATCH" }, body: JSON.stringify({ name: "Sam R" }) }), { db: s.db, now: s.clock.now, ip: "10.0.0.1" });
   assert.equal((await viaPost!.json()).me.name, "Sam R");
   await s.call("POST", "/v1/auth/signup", { email: "taken@example.com", password: "correct horse", name: "Other" });
-  assert.equal((await s.call("PATCH", "/v1/me", { email: "taken@example.com", password: "correct horse" }, token)).status, 409);
+  // Three wrong passwords so far: the robot check comes next.
+  assert.equal((await s.call("PATCH", "/v1/me", { email: "taken@example.com", password: "correct horse" }, token)).status, 428);
+  assert.equal((await s.call("PATCH", "/v1/me", { email: "taken@example.com", password: "correct horse", captcha: HUMAN }, token)).status, 409);
+  s.clock.now += MIN; // five password tries were in this minute: slower now
   const moved = await s.call("PATCH", "/v1/me", { email: "New@Example.com", password: "correct horse" }, token);
   assert.equal(moved.body.me.email, "new@example.com");
   assert.equal((await s.call("POST", "/v1/auth/signin", { email: "new@example.com", password: "correct horse" })).status, 200);

@@ -1,11 +1,37 @@
 package com.kindkeys.app.data
 
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class ApiException(val code: Int, message: String) : IOException(message)
+
+/**
+ * Cloudflare's "not a robot" check, which the server asks for after a few wrong passwords or codes. The screen in
+ * front shows it (IosActivity sets [show]); a request waiting for it is sent again with the answer.
+ */
+object RobotCheck {
+    /** Shows the check for this site key and message, then calls back with the answer, or null if it was cancelled. */
+    @Volatile var show: ((siteKey: String, message: String, done: (String?) -> Unit) -> Unit)? = null
+
+    /** Waits (on a background thread) for someone to do the check. Null if nothing can show it, or it was cancelled. */
+    fun answer(siteKey: String, message: String): String? {
+        val shower = show ?: return null
+        if (Looper.myLooper() == Looper.getMainLooper()) return null
+        val latch = CountDownLatch(1)
+        var answer: String? = null
+        Handler(Looper.getMainLooper()).post {
+            runCatching { shower(siteKey, message) { answer = it; latch.countDown() } }.onFailure { latch.countDown() }
+        }
+        latch.await(10, TimeUnit.MINUTES)
+        return answer
+    }
+}
 
 /** Client for the ReThink server (server/src/app.ts). Blocking: call it from a background thread or a Worker. */
 class Api(baseUrl: String) {
@@ -57,6 +83,10 @@ class Api(baseUrl: String) {
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             val json = runCatching { if (text.isBlank()) JSONObject() else JSONObject(text) }.getOrElse { JSONObject() }
+            if (code == 428 && body != null && json.optString("captcha").isNotEmpty()) {
+                val answer = RobotCheck.answer(json.getString("captcha"), json.optString("error"))
+                if (answer != null) return call(method, path, token, JSONObject(body.toString()).put("captcha", answer))
+            }
             if (code !in 200..299) throw ApiException(code, json.optString("error").ifEmpty { "The server answered $code." })
             return json
         } finally {

@@ -38,6 +38,8 @@ kotlin {
 
 dependencies {
     implementation("androidx.work:work-runtime:2.12.0")
+    // Google's Material 3 pieces, as on Pixel phones: text boxes, the date and time pickers, the loading indicator.
+    implementation("com.google.android.material:material:1.14.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
 }

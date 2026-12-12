@@ -6,6 +6,13 @@ struct ApiError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+/// Cloudflare's "not a robot" check, which the server asks for after a few wrong passwords or codes. The app sets
+/// `ask` to show it (the keyboard can't); a request waiting for it is sent again with the answer.
+enum RobotCheck {
+    /// Shows the check for this site key and message; the answer, or nil if it was cancelled.
+    static var ask: ((_ siteKey: String, _ message: String) async -> String?)?
+}
+
 // MARK: - What the server sends (see server/src/app.ts). Times are milliseconds since 1970.
 
 struct Me: Codable, Hashable { let id: String; let email: String; let name: String; let role: String?; let photo: String? }
@@ -280,7 +287,14 @@ struct Api {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            throw ApiError(status: status, message: json?["error"] as? String ?? "Something went wrong (\(status)).")
+            let message = json?["error"] as? String ?? "Something went wrong (\(status))."
+            if status == 428, let key = json?["captcha"] as? String, let body,
+               var fields = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+               let ask = RobotCheck.ask, let answer = await ask(key, message) {
+                fields["captcha"] = answer
+                return try await send(method, path, token: token, body: try JSONSerialization.data(withJSONObject: fields))
+            }
+            throw ApiError(status: status, message: message)
         }
         return data
     }

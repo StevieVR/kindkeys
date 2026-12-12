@@ -14,9 +14,11 @@ enum TestPasscode {
         }
     }
 
-    /// iOS may offer to save a new account's password, in a sheet over everything (the passcode screen too),
-    /// and sometimes only a few seconds after the account was made: say Not Now whenever it's there.
+    /// iOS may offer to save a new account's password, sometimes only a few seconds after the account was made:
+    /// say Not Now when it's there. Not while the passcode screen is up: the offer is then underneath it, and a tap
+    /// on Not Now would land on the keypad instead. It's answered once the passcode screen has gone.
     static func dismissSavePassword(_ app: XCUIApplication) {
+        if app.buttons["passcode.key.1"].exists { return }
         let notNow = app.sheets.buttons["Not Now"].firstMatch
         if notNow.exists { notNow.tap(); sleep(1) }
     }

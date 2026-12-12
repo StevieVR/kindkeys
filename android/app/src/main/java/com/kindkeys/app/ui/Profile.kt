@@ -118,22 +118,35 @@ object Photos {
 class ProfileChoice(val name: String, val email: String?, val password: String?, val photo: String?, val birthDate: String? = null)
 
 /**
- * A child's date of birth ("YYYY-MM-DD"), which a parent can leave out, in Android's own date picker: no more than
- * 25 years ago and not in the future, with Remove once there's one to take away. [onPick] gets the new date, or null.
+ * A child's date of birth ("YYYY-MM-DD") in Google's Material 3 date picker: a month's calendar (tap the month to
+ * choose the year), or typed with its pencil button; no more than 25 years ago and not in the future.
  */
-fun Activity.pickBirthDate(current: String?, onPick: (String?) -> Unit) {
-    val start = current?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now().minusYears(10)
-    // Android's own wheels for the day, month and year, in the app's Material 3 dialog.
-    val wheels = android.widget.DatePicker(this, null, 0, R.style.BirthDateWheels).apply {
-        minDate = LocalDate.now().minusYears(25).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        maxDate = System.currentTimeMillis()
-        updateDate(start.year, start.monthValue - 1, start.dayOfMonth)
+fun Activity.pickBirthDate(current: String?, onPick: (String) -> Unit) {
+    val fragments = (this as? androidx.fragment.app.FragmentActivity)?.supportFragmentManager ?: return
+    if (fragments.isStateSaved) return
+    fun utc(d: LocalDate) = d.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+    val today = LocalDate.now()
+    val earliest = today.minusYears(25)
+    val chosen = current?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val openAt = (chosen ?: today.minusYears(10)).coerceIn(earliest, today)
+    val constraints = com.google.android.material.datepicker.CalendarConstraints.Builder()
+        .setStart(utc(earliest.withDayOfMonth(1)))
+        .setEnd(utc(today))
+        .setOpenAt(utc(openAt))
+        .setValidator(com.google.android.material.datepicker.CompositeDateValidator.allOf(listOf(
+            com.google.android.material.datepicker.DateValidatorPointForward.from(utc(earliest)),
+            com.google.android.material.datepicker.DateValidatorPointBackward.now(),
+        )))
+        .build()
+    val picker = com.google.android.material.datepicker.MaterialDatePicker.Builder.datePicker()
+        .setTitleText("Date of birth")
+        .setCalendarConstraints(constraints)
+        .apply { if (chosen != null) setSelection(utc(chosen)) }
+        .build()
+    picker.addOnPositiveButtonClickListener { ms ->
+        onPick(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString())
     }
-    iosAlert("Date of Birth", null, listOfNotNull(
-        if (current != null) AlertButton("Remove", AlertButton.DESTRUCTIVE) { onPick(null) } else null,
-        AlertButton("Cancel", AlertButton.CANCEL),
-        AlertButton("Done") { onPick(LocalDate.of(wheels.year, wheels.month + 1, wheels.dayOfMonth).toString()) },
-    ), extra = wheels)
+    picker.show(fragments, "birth-date")
 }
 
 /** A date of birth as this phone writes dates: 9 Mar 2017. */
@@ -150,19 +163,30 @@ fun JSONObject.age(): Int? {
 }
 
 /**
- * A box in a form that opens the date picker instead of taking typing (Material's date field), for a child's date
- * of birth. [onChange] gets each new date, or null.
+ * Material's date field, for a child's date of birth: a box that opens the date picker instead of taking typing,
+ * with a calendar button, which turns into an X to take the date away once there's one. It comes in its
+ * outlined box (the box's [android.view.View.getParent]). [onChange] gets each new date, or null.
  */
-fun Activity.birthField(hint: String, onChange: (String?) -> Unit): EditText {
-    var born: String? = null
-    return EditText(this).apply {
-        this.hint = hint
-        inputType = InputType.TYPE_NULL
+fun Activity.birthField(label: String, current: String? = null, helper: String? = null, onChange: (String?) -> Unit): EditText {
+    var born: String? = current
+    val e = outlinedField(label, InputType.TYPE_NULL).apply {
         isFocusable = false
         isLongClickable = false
         isCursorVisible = false
-        setOnClickListener { pickBirthDate(born) { v -> born = v; setText(birthWords(v) ?: ""); onChange(v) } }
+        setText(birthWords(born) ?: "")
     }
+    val box = e.boxed(helper)
+    fun show() {
+        e.setText(birthWords(born) ?: "")
+        box.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_CUSTOM
+        box.endIconDrawable = Glyph(this, if (born == null) "calendar" else "xmark", col(R.color.muted))
+        box.endIconContentDescription = if (born == null) "Choose a date of birth" else "Remove the date of birth"
+    }
+    fun pick() = pickBirthDate(born) { v -> born = v; show(); onChange(v) }
+    e.setOnClickListener { pick() }
+    show()
+    box.setEndIconOnClickListener { if (born == null) pick() else { born = null; show(); onChange(null) } }
+    return e
 }
 
 /**
@@ -236,7 +260,7 @@ fun IosActivity.profileEditor(
     if (footer != null) p.text(footer, 14f, R.color.muted, bottom = 20).apply { setPadding(dp(16), 0, dp(16), 0); setLineSpacing(0f, 1.15f) }
     // The password row shows once the email's been changed.
     passwordField?.let { pw ->
-        val row = pw.parent as View
+        val row: View = pw.boxed()
         row.visibility = View.GONE
         emailField?.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -250,14 +274,9 @@ fun IosActivity.profileEditor(
         })
     }
     // A child's date of birth, for their parent to add, change or take away.
-    if (withBirth) p.section(footer = "Optional. It's used to show their age.") {
-        lateinit var r: LinearLayout
-        r = row("Date of birth", value = birthWords(born) ?: "Add") {
-            pickBirthDate(born) { v ->
-                born = v
-                (r.getChildAt(r.childCount - 1) as? android.widget.TextView)?.text = birthWords(v) ?: "Add"
-            }
-        }
+    if (withBirth) {
+        val date = birthField("Date of birth", born, helper = "Optional. It's used to show their age.") { born = it }
+        p.add(date.boxed(), bottom = 16)
     }
     // The error, under the boxes.
     (err.parent as? ViewGroup)?.removeView(err)

@@ -36,7 +36,17 @@ object AlertQueue {
     private const val FILE = "rethink_alert_queue"
     private const val MAX = 200
 
-    private fun read(c: Context) = JSONArray(c.getSharedPreferences(FILE, 0).getString("q", "[]"))
+    /** Alerts are kept on the server for 30 days: one that couldn't be sent in that time is dropped here too. */
+    private const val KEEP_MS = 30L * 24 * 60 * 60 * 1000
+
+    private fun read(c: Context): JSONArray {
+        val all = JSONArray(c.getSharedPreferences(FILE, 0).getString("q", "[]"))
+        val now = System.currentTimeMillis()
+        val keep = JSONArray()
+        for (i in 0 until all.length()) all.getJSONObject(i).let { if (now - it.optLong("occurredAt", now) < KEEP_MS) keep.put(it) }
+        if (keep.length() != all.length()) write(c, keep)
+        return keep
+    }
     private fun write(c: Context, a: JSONArray) = c.getSharedPreferences(FILE, 0).edit().putString("q", a.toString()).commit()
 
     @Synchronized

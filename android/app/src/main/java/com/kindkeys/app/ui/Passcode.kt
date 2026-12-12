@@ -460,9 +460,21 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
 
     private fun show(animate: Boolean) {
         a.lockScreen = this
+        // The keyboard goes away and the box that had it lets go, so nothing typed lands in the screen underneath
+        // (the keyboard would otherwise stay up over the keypad, straight after signing in).
+        a.currentFocus?.let { f ->
+            (a.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(f.windowToken, 0)
+            f.clearFocus()
+        }
         OpenDialogs.hide(true)
         (a.window.decorView as ViewGroup).addView(this, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        a.findViewById<View>(android.R.id.content)?.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        (a.findViewById<View>(android.R.id.content) as? ViewGroup)?.apply {
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+        isFocusable = true
+        isFocusableInTouchMode = true
+        requestFocus()
         requestApplyInsets()
         if (Build.VERSION.SDK_INT >= 33) {
             val cb = android.window.OnBackInvokedCallback { back() }
@@ -487,7 +499,10 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
         backCallback = null
         if (a.lockScreen === this) a.lockScreen = null
         OpenDialogs.hide(false)
-        a.findViewById<View>(android.R.id.content)?.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        (a.findViewById<View>(android.R.id.content) as? ViewGroup)?.apply {
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
         val gone = { (parent as? ViewGroup)?.removeView(this) }
         if (!animate || Motion.reduced(a)) { gone(); return }
         // It lifts away, growing a touch as it fades, onto the screen underneath.

@@ -116,6 +116,8 @@ final class LockWindow {
         w.rootViewController = host
         window = w
         kind = k
+        // The keyboard stays up over a new window: put it away first, so taps on the keypad don't land on its keys.
+        if fresh { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
         w.makeKeyAndVisible()
         if animated && fresh && !UIAccessibility.isReduceMotionEnabled {
             host.view.alpha = 0

@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { handle, purge } from "./app.ts";
+import { handle, purge, turnstile } from "./app.ts";
 import { migrate, syncDb } from "./db.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,6 +28,8 @@ sqlite.exec("PRAGMA foreign_keys = ON");
 migrate(sqlite, (name) => readFileSync(join(root, "migrations", name), "utf8"));
 const db = syncDb(sqlite);
 await purge(db);
+// The "not a robot" check: Cloudflare's always-passing test keys unless real ones are given.
+const captcha = turnstile(process.env.TURNSTILE_SITE_KEY, process.env.TURNSTILE_SECRET);
 setInterval(() => purge(db).catch(console.error), 3600_000).unref();
 
 const TYPES: Record<string, string> = {
@@ -37,7 +39,7 @@ const TYPES: Record<string, string> = {
 };
 // The same headers Cloudflare adds from public/_headers.
 const PAGE_HEADERS = {
-  "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "Content-Security-Policy": "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(self), payment=(), usb=()",
@@ -65,7 +67,7 @@ const server = createServer(async (req, res) => {
     const request = new Request(`http://${req.headers.host ?? `${host}:${port}`}${req.url ?? "/"}`, {
       method, headers, body: method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks),
     });
-    const out = await handle(request, { db, ip: req.socket.remoteAddress ?? "unknown" });
+    const out = await handle(request, { db, captcha, ip: req.socket.remoteAddress ?? "unknown" });
     if (out) {
       if (logRequests) console.log(`${new Date().toISOString()} ${method} ${new URL(request.url).pathname} ${out.status}`);
       res.writeHead(out.status, Object.fromEntries(out.headers));

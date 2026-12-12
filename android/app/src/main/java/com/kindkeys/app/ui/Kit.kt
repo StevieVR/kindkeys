@@ -33,7 +33,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.NumberPicker
 import android.widget.ScrollView
 import android.widget.TextView
 import com.kindkeys.app.R
@@ -143,6 +142,7 @@ class Glyph(ctx: Context, name: String, private var color: Int, filled: Boolean 
             "clock" to R.drawable.ms_schedule,
             "trash" to R.drawable.ms_delete,
             "xmark" to R.drawable.ms_close,
+            "calendar" to R.drawable.ms_calendar_today,
             "key" to R.drawable.ms_key,
             "envelope" to R.drawable.ms_mail,
             "shield" to R.drawable.ms_shield,
@@ -254,98 +254,62 @@ class Silhouette : android.graphics.drawable.Drawable() {
 }
 
 /**
- * Material 3's outlined text field: a fine outline with 4dp corners and the label inside it, which, once there's
- * something typed or the box is chosen, goes small into a gap in the top edge. While it's chosen, the outline is
- * thicker and black (white in dark mode). [edit] is the box itself.
+ * Google's Material 3 outlined text box (TextInputLayout), as on Pixel phones: a fine outline with the label in
+ * it, which rises into the top edge once the box is chosen or has something in it. A password box has the eye
+ * that shows or hides what's typed. The box is the text field's parent: see [boxed].
  */
-class OutlinedField(ctx: Context, label: String) : FrameLayout(ctx) {
-    val edit = EditText(ctx)
-    private val name = TextView(ctx)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val box = RectF()
-    private val gap = RectF()
-    private var up = 0f // 0: the label in the box; 1: small, in the top edge
-    private var moving: android.animation.ValueAnimator? = null
-
-    init {
-        setWillNotDraw(false)
-        clipChildren = false
-        clipToPadding = false
-        // Room above the outline for the label once it's risen into the edge.
-        setPadding(0, ctx.dp(8), 0, 0)
-        edit.id = View.generateViewId()
-        edit.background = null
-        edit.textSize = 16f
-        edit.typeface = Fonts.regular
-        edit.setTextColor(ctx.col(R.color.ink))
-        edit.setPadding(ctx.dp(16), ctx.dp(16), ctx.dp(16), ctx.dp(16))
-        addView(edit, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        name.text = label
-        name.textSize = 16f
-        name.typeface = Fonts.regular
-        name.pivotX = 0f
-        name.pivotY = 0f
-        name.labelFor = edit.id // what the box is called, for TalkBack
-        name.isClickable = false
-        addView(name, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        edit.setOnFocusChangeListener { _, _ -> settle(true) }
-        edit.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) = settle(true)
-        })
-        settle(false)
+fun Context.outlinedField(label: String, type: Int = InputType.TYPE_CLASS_TEXT, value: String = ""): EditText {
+    val box = com.google.android.material.textfield.TextInputLayout(this, null, com.google.android.material.R.attr.textInputOutlinedStyle)
+    box.hint = label
+    // Made in the box's own context, so it takes the box's style (no underline of its own).
+    val e = com.google.android.material.textfield.TextInputEditText(box.context).apply {
+        inputType = type
+        typeface = Fonts.regular // after inputType: a password box would otherwise be in a typewriter font
+        if (value.isNotEmpty()) setText(value)
     }
+    val variation = type and InputType.TYPE_MASK_VARIATION
+    if ((type and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
+        (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) {
+        box.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE
+    }
+    box.addView(e, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    if (box.endIconMode == com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE) hidePasswordFromAccessibility(e)
+    return e
+}
 
-    private val raised get() = edit.hasFocus() || edit.text.isNotEmpty()
-
-    private fun settle(animate: Boolean) {
-        name.setTextColor(context.col(if (edit.hasFocus()) R.color.ink else R.color.muted))
-        val to = if (raised) 1f else 0f
-        moving?.cancel()
-        if (!animate || !isLaidOut || Motion.reduced(context)) { up = to; place(); invalidate(); return }
-        moving = android.animation.ValueAnimator.ofFloat(up, to).apply {
-            duration = 180
-            interpolator = Motion.standard
-            addUpdateListener { up = it.animatedValue as Float; place(); invalidate() }
-            start()
+/**
+ * The box tells screen readers and other accessibility apps what's typed in it, a password too. Android's own
+ * password boxes don't, while the password is hidden: nor does this one (they get dots, one for each letter).
+ */
+private fun hidePasswordFromAccessibility(e: EditText) {
+    val inner = androidx.core.view.ViewCompat.getAccessibilityDelegate(e)
+    fun hidden() = e.transformationMethod is android.text.method.PasswordTransformationMethod
+    fun dots() = "\u2022".repeat(e.length())
+    androidx.core.view.ViewCompat.setAccessibilityDelegate(e, object : androidx.core.view.AccessibilityDelegateCompat() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: androidx.core.view.accessibility.AccessibilityNodeInfoCompat) {
+            if (inner != null) inner.onInitializeAccessibilityNodeInfo(host, info) else super.onInitializeAccessibilityNodeInfo(host, info)
+            if (hidden()) { info.isPassword = true; info.text = if (e.length() > 0) dots() else null }
         }
-    }
-
-    /** The label: in the box, where typing starts; or small, centred on the top edge, a little in from the corner. */
-    private fun place() {
-        val scale = 1f - 0.25f * up
-        name.scaleX = scale
-        name.scaleY = scale
-        val inside = edit.top + (edit.height - name.height) / 2f
-        val onEdge = edit.top - name.height * 0.75f / 2f
-        name.translationX = context.dpf(16f) - context.dpf(4f) * up
-        name.translationY = inside + (onEdge - inside) * up
-    }
-
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        super.onLayout(changed, l, t, r, b)
-        place()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val focused = edit.hasFocus()
-        stroke.strokeWidth = context.dpf(if (focused) 2f else 1f)
-        stroke.color = context.col(if (focused) R.color.ink else R.color.outline)
-        val half = stroke.strokeWidth / 2
-        box.set(half, edit.top + half, width - half, edit.bottom - half)
-        val radius = context.dpf(4f)
-        canvas.save()
-        if (up > 0f) {
-            // The gap in the top edge the label sits in, opening as it rises.
-            val w = (name.width * 0.75f + context.dpf(8f)) * up
-            gap.set(context.dpf(12f), edit.top - context.dpf(4f), context.dpf(12f) + w, edit.top + context.dpf(4f))
-            canvas.clipOutRect(gap)
+        override fun onPopulateAccessibilityEvent(host: View, event: android.view.accessibility.AccessibilityEvent) {
+            if (inner != null) inner.onPopulateAccessibilityEvent(host, event) else super.onPopulateAccessibilityEvent(host, event)
+            if (hidden()) { event.isPassword = true; event.text.clear(); if (e.length() > 0) event.text.add(dots()) }
         }
-        canvas.drawRoundRect(box, radius, radius, stroke)
-        canvas.restore()
-    }
+        override fun onInitializeAccessibilityEvent(host: View, event: android.view.accessibility.AccessibilityEvent) {
+            if (inner != null) inner.onInitializeAccessibilityEvent(host, event) else super.onInitializeAccessibilityEvent(host, event)
+            if (hidden()) event.isPassword = true
+        }
+        override fun getAccessibilityNodeProvider(host: View) = inner?.getAccessibilityNodeProvider(host) ?: super.getAccessibilityNodeProvider(host)
+    })
+}
+
+/** The outlined box a text field from [outlinedField] is in, with [helper] words under it if given. */
+fun EditText.boxed(helper: String? = null): com.google.android.material.textfield.TextInputLayout {
+    // (The box keeps the field in a frame of its own inside it.)
+    val box = generateSequence(parent) { it.parent }.filterIsInstance<com.google.android.material.textfield.TextInputLayout>().firstOrNull()
+        ?: com.google.android.material.textfield.TextInputLayout(context, null, com.google.android.material.R.attr.textInputOutlinedStyle)
+            .also { it.hint = hint; hint = null; background = null; it.addView(this) }
+    if (helper != null) box.helperText = helper
+    return box
 }
 
 // ---- the switch ------------------------------------------------------------------------------------------
@@ -724,13 +688,11 @@ class Page(
 
     fun error() = text("", 15f, R.color.danger, top = 0, bottom = 12).apply { visibility = View.GONE; setPadding(ctx.dp(16), 0, ctx.dp(16), 0) }
 
-    /** Material 3's outlined text box, on the page itself, with its label in it (see [OutlinedField]). */
+    /** Google's outlined text box, on the page itself, with its label in it (see [boxed]). */
     fun outlined(label: String, value: String = "", type: Int = InputType.TYPE_CLASS_TEXT, bottom: Int = 16): EditText {
-        val f = OutlinedField(ctx, label)
-        f.edit.inputType = type
-        f.edit.setText(value)
-        add(f, bottom = bottom)
-        return f.edit
+        val e = ctx.outlinedField(label, type, value)
+        add(e.boxed(), bottom = bottom)
+        return e
     }
 
     fun space(h: Int) = View(ctx).also { content.addView(it, LinearLayout.LayoutParams(1, ctx.dp(h))) }
@@ -929,27 +891,6 @@ class Section(private val ctx: Context, val list: LinearLayout) {
         return r
     }
 
-    fun field(hint: String, value: String = "", type: Int = InputType.TYPE_CLASS_TEXT, icon: View? = null, label: String? = null): EditText {
-        val r = base(icon)
-        if (label != null) r.addView(TextView(ctx).apply { text = label; textSize = 16f; setTextColor(ctx.col(R.color.ink)); minWidth = ctx.dp(110) })
-        val e = EditText(ctx).apply {
-            this.hint = hint
-            setText(value)
-            inputType = type
-            typeface = Fonts.regular // after inputType: a password type would otherwise switch to a typewriter font
-            textSize = 16f
-            setTextColor(ctx.col(R.color.ink))
-            setHintTextColor(ctx.col(R.color.faint))
-            background = null
-            setPadding(0, ctx.dp(4), 0, ctx.dp(4))
-            imeOptions = EditorInfo.IME_ACTION_NEXT
-            contentDescription = hint
-        }
-        r.addView(e, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addRow(r)
-        return e
-    }
-
     /** Any view as a row. */
     fun view(v: View, pad: Boolean = true): View {
         val wrap = FrameLayout(ctx).apply { if (pad) setPadding(ctx.dp(16), ctx.dp(14), ctx.dp(16), ctx.dp(14)); addView(v) }
@@ -1037,37 +978,20 @@ class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected:
 }
 
 /** Material's circular progress indicator: an arc that goes round, growing and shrinking as it goes. */
-class Spinner(ctx: Context, private val size: Int = 40) : View(ctx) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = ctx.col(R.color.ink); strokeWidth = ctx.dpf(4f)
-    }
-    private val arc = RectF()
-    /** One cycle: the arc's head races ahead and its tail catches up, while the whole thing turns. */
-    private val spin = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 1333; repeatCount = ValueAnimator.INFINITE; interpolator = android.view.animation.LinearInterpolator()
-        addUpdateListener { invalidate() }
-    }
-    private var turns = 0
-    private var lastT = 0f
-
-    init { contentDescription = "Loading" }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(context.dp(size), context.dp(size))
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); spin.start() }
-    override fun onDetachedFromWindow() { spin.cancel(); super.onDetachedFromWindow() }
-
-    override fun onDraw(canvas: Canvas) {
-        val t = spin.animatedValue as Float
-        if (t < lastT) turns++
-        lastT = t
-        val s = paint.strokeWidth / 2 + context.dpf(2f)
-        arc.set(s, s, width - s, height - s)
-        val head = Motion.standard.getInterpolation((t * 2f).coerceAtMost(1f))
-        val tail = Motion.standard.getInterpolation((t * 2f - 1f).coerceAtLeast(0f))
-        val sweep = 10f + 260f * (head - tail)
-        // Where the tail is: carried on from the cycle before (each moves it 260° plus a full turn).
-        val start = (turns * 620f + tail * 260f + 360f * t) % 360f
-        canvas.drawArc(arc, start - 90f, sweep, false, paint)
+/**
+ * Google's Material 3 loading indicator, the shape that morphs as it turns on Pixel phones, in black (white in dark
+ * mode). [size] is its width and height in dp.
+ */
+class Spinner(ctx: Context, private val size: Int = 40) : FrameLayout(ctx) {
+    init {
+        contentDescription = "Loading"
+        addView(com.google.android.material.loadingindicator.LoadingIndicator(ctx).apply {
+            setIndicatorColor(ctx.col(R.color.ink))
+            indicatorSize = ctx.dp(size * 38 / 48)
+            containerWidth = ctx.dp(size)
+            containerHeight = ctx.dp(size)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LayoutParams(ctx.dp(size), ctx.dp(size), Gravity.CENTER))
     }
 }
 
@@ -1213,12 +1137,8 @@ fun Activity.iosAlert(title: String, message: String? = null, buttons: List<Aler
     })
     if (extra != null) card.addView(extra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) })
     for (f in fields) {
-        // Material's outlined text field.
-        f.background = GradientDrawable().apply { cornerRadius = dpf(4f); setStroke(dp(1), col(R.color.outline)) }
-        f.setPadding(dp(16), dp(14), dp(16), dp(14)); f.textSize = 16f
-        f.typeface = Fonts.regular // password boxes would otherwise be in a typewriter font
-        f.setTextColor(col(R.color.ink)); f.setHintTextColor(col(R.color.faint))
-        card.addView(f, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
+        // Google's outlined text box.
+        card.addView(f.boxed(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
     }
     // Side by side when they fit (two, or three short ones like Remove, Cancel and Done), as Material's are.
     val side = buttons.size <= 2 || (buttons.size == 3 && buttons.sumOf { it.label.length } <= 18)
@@ -1238,6 +1158,47 @@ fun Activity.iosAlert(title: String, message: String? = null, buttons: List<Aler
     d.present(card, width)
     fields.firstOrNull()?.requestFocus()
     return d
+}
+
+/**
+ * Cloudflare's "not a robot" check (Turnstile), in a dialog. Its box is ReThink's own captcha.html page, from
+ * ReThink's server, in a web view that goes nowhere else; the page hands the answer back here.
+ */
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
+fun Activity.robotCheck(siteKey: String, message: String, done: (String?) -> Unit) {
+    var answered = false
+    val finish = { answer: String? -> if (!answered) { answered = true; done(answer) } }
+    val base = com.kindkeys.app.data.Api.normalizeUrl(com.kindkeys.app.data.Prefs(this).serverUrl)
+    val page = "$base/captcha.html"
+    val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+        android.content.res.Configuration.UI_MODE_NIGHT_YES
+    var dialog: Dialog? = null
+    val web = android.webkit.WebView(this)
+    web.setBackgroundColor(Color.TRANSPARENT)
+    web.settings.javaScriptEnabled = true
+    web.settings.domStorageEnabled = true
+    web.settings.allowFileAccess = false
+    web.settings.allowContentAccess = false
+    android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+    web.webViewClient = object : android.webkit.WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): Boolean =
+            request.isForMainFrame && !request.url.toString().startsWith(page)
+    }
+    web.addJavascriptInterface(object {
+        @android.webkit.JavascriptInterface
+        fun done(kind: String, value: String) {
+            web.post {
+                when {
+                    kind == "answer" && value.isNotEmpty() -> { finish(value); dialog?.dismiss() }
+                    kind == "expired" || kind == "error" -> web.reload()
+                }
+            }
+        }
+    }, "ReThinkCheck")
+    web.loadUrl("$page?key=${android.net.Uri.encode(siteKey)}&theme=${if (dark) "dark" else "light"}")
+    val holder = FrameLayout(this).apply { addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72))) }
+    dialog = iosAlert("Quick Check", message, listOf(AlertButton("Cancel") { finish(null) }), extra = holder)
+    dialog.setOnDismissListener { finish(null); web.destroy() }
 }
 
 /**
@@ -1302,16 +1263,6 @@ fun Activity.sheet(title: String?, build: LinearLayout.(close: () -> Unit) -> Un
     sheet.build { d.dismiss() }
     d.present(sheet, ViewGroup.LayoutParams.MATCH_PARENT)
     return d
-}
-
-/** Material's outlined text box, for a sheet or a dialog. */
-fun Context.outlinedField(hint: String, type: Int = InputType.TYPE_CLASS_TEXT) = EditText(this).apply {
-    this.hint = hint
-    inputType = type
-    background = GradientDrawable().apply { cornerRadius = dpf(4f); setStroke(dp(1), col(R.color.outline)) }
-    setPadding(dp(16), dp(14), dp(16), dp(14)); textSize = 16f
-    typeface = Fonts.regular
-    setTextColor(col(R.color.ink)); setHintTextColor(col(R.color.faint))
 }
 
 /**
@@ -1411,30 +1362,32 @@ fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, onP
     }
 }
 
-/** Choosing a time, with wheels, in a Material dialog. */
+/** A time of day ("21:00") as this phone shows times: 9:00 PM, or 21:00 when it's set to 24-hour time. */
+fun Context.clockWords(hhmm: String): String = com.kindkeys.app.data.Schedule.minutes(hhmm)?.let { clockWords(it) } ?: hhmm
+
+/** [m] minutes past midnight as this phone shows times. */
+fun Context.clockWords(m: Int): String {
+    val at = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, m / 60); set(java.util.Calendar.MINUTE, m % 60) }
+    return android.text.format.DateFormat.getTimeFormat(this).format(at.time)
+}
+
+/**
+ * Choosing a time in Google's Material 3 time picker: the clock face, with the keyboard button for typing it, in
+ * 24-hour or 12-hour time as the phone is set.
+ */
 fun Activity.iosTimePicker(title: String, minute: Int, onPick: (Int) -> Unit) {
-    val hours = NumberPicker(this).apply { minValue = 0; maxValue = 23; value = minute / 60; setFormatter { "%02d".format(it) } }
-    val mins = NumberPicker(this).apply { minValue = 0; maxValue = 11; value = (minute % 60) / 5; displayedValues = Array(12) { "%02d".format(it * 5) } }
-    val wheels = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-        addView(hours); addView(TextView(this@iosTimePicker).apply { text = ":"; textSize = 22f; setTextColor(col(R.color.ink)); setPadding(dp(8), 0, dp(8), 0) }); addView(mins)
-    }
-    val d = IosDialog(this, bottom = false)
-    val buttons = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END
-        addView(textButton("Cancel") { d.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
-        addView(textButton("OK") { d.dismiss(); onPick(hours.value * 60 + mins.value * 5) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply { marginStart = dp(8) })
-    }
-    val card = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = chip(28f, R.color.dialog)
-        setPadding(dp(24), dp(24), dp(24), dp(18))
-        addView(TextView(this@iosTimePicker).apply { text = title; textSize = 24f; typeface = Fonts.regular; setTextColor(col(R.color.ink)) })
-        addView(wheels, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
-        addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
-    }
-    d.present(card, minOf(dp(320), resources.displayMetrics.widthPixels - dp(48)))
+    val fragments = (this as? androidx.fragment.app.FragmentActivity)?.supportFragmentManager ?: return
+    if (fragments.isStateSaved) return
+    val picker = com.google.android.material.timepicker.MaterialTimePicker.Builder()
+        .setTimeFormat(if (android.text.format.DateFormat.is24HourFormat(this)) com.google.android.material.timepicker.TimeFormat.CLOCK_24H
+            else com.google.android.material.timepicker.TimeFormat.CLOCK_12H)
+        .setHour((minute / 60).coerceIn(0, 23))
+        .setMinute(minute % 60)
+        .setTitleText(title)
+        .setInputMode(com.google.android.material.timepicker.MaterialTimePicker.INPUT_MODE_CLOCK)
+        .build()
+    picker.addOnPositiveButtonClickListener { onPick(picker.hour * 60 + picker.minute) }
+    picker.show(fragments, "time")
 }
 
 // ---- days of the week ------------------------------------------------------------------------------------
@@ -1670,7 +1623,8 @@ object Appearance {
     }
 }
 
-abstract class IosActivity : Activity() {
+// AppCompat's activity, which Google's Material 3 pieces (the date and time pickers) need.
+abstract class IosActivity : androidx.appcompat.app.AppCompatActivity() {
     enum class Move { PUSH, POP, NONE, TAB }
 
     private var back: (() -> Unit)? = null
@@ -1686,11 +1640,12 @@ abstract class IosActivity : Activity() {
 
     // Every screen takes the chosen theme: its colours, status bar and dialogs come from the night resources or not.
     override fun attachBaseContext(base: Context) {
+        delegate.localNightMode = when (Appearance.night(base)) {
+            android.content.res.Configuration.UI_MODE_NIGHT_YES -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+            android.content.res.Configuration.UI_MODE_NIGHT_NO -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
+            else -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        }
         super.attachBaseContext(base)
-        val night = Appearance.night(base) ?: return
-        applyOverrideConfiguration(android.content.res.Configuration().apply {
-            uiMode = (base.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) or night
-        })
     }
 
     /** The passcode screen over this one, while it's shown. */
@@ -1698,6 +1653,8 @@ abstract class IosActivity : Activity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // A date or time picker Android brought back after the screen turned has lost what its OK button does: close it.
+        supportFragmentManager.fragments.filterIsInstance<androidx.fragment.app.DialogFragment>().forEach { it.dismissAllowingStateLoss() }
         // Android 13 and later: the list of recent apps shows a blank card for ReThink, not a family's alerts and rules.
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
     }
@@ -1712,6 +1669,21 @@ abstract class IosActivity : Activity() {
     override fun onStop() {
         AppLock.stopped()
         super.onStop()
+    }
+
+    // The screen in front shows the "not a robot" check when the server asks for it.
+    private val showCheck: (String, String, (String?) -> Unit) -> Unit = { key, message, done ->
+        if (isFinishing || isDestroyed) done(null) else robotCheck(key, message, done)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        com.kindkeys.app.data.RobotCheck.show = showCheck
+    }
+
+    override fun onPause() {
+        if (com.kindkeys.app.data.RobotCheck.show === showCheck) com.kindkeys.app.data.RobotCheck.show = null
+        super.onPause()
     }
 
     // Sent to another app (Settings, a browser, the photo picker): a few minutes away before ReThink asks again.

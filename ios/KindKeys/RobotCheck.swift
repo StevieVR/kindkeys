@@ -1,0 +1,134 @@
+import SwiftUI
+import UIKit
+import WebKit
+
+/// Shows Cloudflare's "not a robot" check (Turnstile) in a sheet when the server asks for it. Its box is ReThink's
+/// own captcha.html page, from ReThink's server, in a web view that goes nowhere else; the page hands back the answer.
+enum RobotCheckSheet {
+    static func register() {
+        RobotCheck.ask = { key, message in await show(key, message) }
+    }
+
+    @MainActor
+    static func show(_ siteKey: String, _ message: String) async -> String? {
+        guard let top = topController() else { return nil }
+        let base = Api.normalize(SharedStore.shared.serverURL)
+        var parts = URLComponents(string: base + "/captcha.html")
+        let dark = top.traitCollection.userInterfaceStyle == .dark
+        parts?.queryItems = [URLQueryItem(name: "key", value: siteKey), URLQueryItem(name: "theme", value: dark ? "dark" : "light")]
+        guard let page = parts?.url else { return nil }
+        return await withCheckedContinuation { (done: CheckedContinuation<String?, Never>) in
+            let session = Session(done)
+            let host = UIHostingController(rootView: RobotCheckView(page: page, pagePrefix: base + "/captcha.html", message: message,
+                                                                    finish: session.finish))
+            host.isModalInPresentation = true // only Cancel closes it, so the waiting request always hears back
+            host.sheetPresentationController?.detents = [.medium()]
+            host.sheetPresentationController?.prefersGrabberVisible = false
+            session.host = host
+            top.present(host, animated: true)
+        }
+    }
+
+    /// The topmost screen of the app's window, to show the sheet over.
+    private static func topController() -> UIViewController? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        guard var top = (windows.first { $0.isKeyWindow } ?? windows.first)?.rootViewController else { return nil }
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        return top
+    }
+
+    /// One showing of the check: answers the waiting request once, then closes the sheet.
+    private final class Session {
+        private var done: CheckedContinuation<String?, Never>?
+        weak var host: UIViewController?
+
+        init(_ done: CheckedContinuation<String?, Never>) { self.done = done }
+
+        func finish(_ answer: String?) {
+            guard let d = done else { return }
+            done = nil
+            host?.dismiss(animated: true)
+            d.resume(returning: answer)
+        }
+    }
+}
+
+private struct RobotCheckView: View {
+    let page: URL
+    let pagePrefix: String
+    let message: String
+    let finish: (String?) -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                CheckWebView(page: page, pagePrefix: pagePrefix, finish: finish)
+                    .frame(height: 72)
+                    .accessibilityLabel("Cloudflare check")
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .navigationTitle("Quick Check")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { finish(nil) } }
+            }
+        }
+    }
+}
+
+private struct CheckWebView: UIViewRepresentable {
+    let page: URL
+    let pagePrefix: String
+    let finish: (String?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(pagePrefix: pagePrefix, finish: finish) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent() // nothing from the check is kept on the iPhone
+        config.userContentController.add(context.coordinator, name: "check")
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.isOpaque = false
+        web.backgroundColor = .clear
+        web.scrollView.isScrollEnabled = false
+        web.navigationDelegate = context.coordinator
+        web.load(URLRequest(url: page))
+        return web
+    }
+
+    func updateUIView(_ web: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "check")
+    }
+
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+        let pagePrefix: String
+        let finish: (String?) -> Void
+
+        init(pagePrefix: String, finish: @escaping (String?) -> Void) {
+            self.pagePrefix = pagePrefix
+            self.finish = finish
+        }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let body = message.body as? [String: Any], let kind = body["kind"] as? String else { return }
+            if kind == "answer", let value = body["value"] as? String, !value.isEmpty { finish(value) }
+            else if kind == "error" || kind == "expired" { message.webView?.reload() }
+        }
+
+        // The page itself may load only ReThink's check page; Cloudflare's box inside it is a frame of its own.
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            let mainFrame = action.targetFrame?.isMainFrame ?? true
+            let ours = action.request.url?.absoluteString.hasPrefix(pagePrefix) ?? false
+            decisionHandler(mainFrame && !ours ? .cancel : .allow)
+        }
+    }
+}

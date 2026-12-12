@@ -432,10 +432,10 @@ class MainActivity : IosActivity() {
                 action("Open App Info") { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
             }
         }
-        p.section("Try It", "Type “nobody likes you” to see the warning. Nothing typed here is sent to anyone.") {
-            field("Type a message…", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
-                .contentDescription = "Practice message"
-        }
+        // A practice box: Google's outlined box, as on Pixel phones.
+        p.text("Try It", 14f, R.color.ink, weight = 500, top = 4, bottom = 10).apply { setPadding(dp(16), 0, dp(16), 0) }
+        p.outlined("Type a message…", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, bottom = 24)
+            .boxed("Type “nobody likes you” to see the warning. Nothing typed here is sent to anyone.")
         p.button(if (guard) "Done" else "Finish Later", prominent = guard) {
             prefs.setupDone = true
             childHome()
@@ -569,10 +569,10 @@ class MainActivity : IosActivity() {
             if (bonus > 0) row("Extra Time", value = Rules.duration(bonus), icon = icon("plus"))
             if (rules.downtime.enabled) {
                 val now = rules.downtime.activeAt(day, minute)
-                row("Downtime", value = if (now) "Until ${rules.downtime.endText}" else "${Schedule.clock(rules.downtime.start)}–${rules.downtime.endText}", icon = icon("moon"))
+                row("Downtime", value = if (now) "Until ${clockWords(rules.downtime.end)}" else "${clockWords(rules.downtime.start)}–${clockWords(rules.downtime.end)}", icon = icon("moon"))
             }
             if (rules.schoolTime.enabled && rules.schoolTime.days.contains(day)) {
-                row("School Time", value = "${Schedule.clock(rules.schoolTime.start)}–${rules.schoolTime.endText}", icon = icon("book"))
+                row("School Time", value = "${clockWords(rules.schoolTime.start)}–${clockWords(rules.schoolTime.end)}", icon = icon("book"))
             }
         }
 
@@ -604,7 +604,7 @@ class MainActivity : IosActivity() {
         val requests = if (!rules.requestsOn) null else p.section("Ask Your Parent") {
             action("Ask for More Time", icon = icon("hourglass")) { askForTime() }
             action("Ask to Visit a Website", icon = icon("globe")) {
-                val host = EditText(this@MainActivity).apply { hint = "example.com"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+                val host = outlinedField("Website, like example.com", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
                 iosAlert("Ask to Visit a Website", "Your parent will be asked to allow it.", listOf(
                     AlertButton("Cancel", AlertButton.CANCEL),
                     AlertButton("Ask") {
@@ -731,7 +731,7 @@ class MainActivity : IosActivity() {
                 addView(TextView(this@MainActivity).apply { text = Rules.duration(120); textSize = 12f; setTextColor(col(R.color.muted)) })
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(20) })
             val note = outlinedField("Why? (optional)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
-            addView(note, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+            addView(note.boxed(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
             val err = TextView(this@MainActivity).apply { textSize = 14f; setTextColor(col(R.color.danger)); visibility = View.GONE }
             addView(err, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
             lateinit var send: TextView

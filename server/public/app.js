@@ -120,8 +120,52 @@ async function api(method, path, body) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.token && !path.startsWith("/v1/auth")) { signOut(); throw new Error("Please sign in again."); }
+  // After a few wrong tries, the server wants Cloudflare's "not a robot" check before the next one.
+  if (res.status === 428 && data.captcha && body !== undefined) {
+    const answer = await robotCheck(data.captcha, data.error);
+    if (!answer) throw new Error(data.error);
+    return api(method, path, { ...body, captcha: answer });
+  }
   if (!res.ok) throw new Error(data.error || `Something went wrong (${res.status}).`);
   return data;
+}
+
+let turnstileReady = null;
+/** Cloudflare Turnstile's script, loaded only the first time the check is needed. */
+function loadTurnstile() {
+  turnstileReady ??= new Promise((resolve, reject) => {
+    const s = h("script", { src: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit", async: true });
+    s.onload = () => resolve(window.turnstile);
+    s.onerror = () => { turnstileReady = null; reject(new Error("The check couldn't load. Check your connection and try again.")); };
+    document.head.append(s);
+  });
+  return turnstileReady;
+}
+
+/** Shows Cloudflare's "not a robot" check in a dialog. Resolves with its answer, or null if it's cancelled. */
+function robotCheck(siteKey, message) {
+  return new Promise((resolve, reject) => {
+    let widget = null;
+    const finish = (value) => {
+      if (widget !== null) try { window.turnstile.remove(widget); } catch {}
+      dismiss(dlg);
+      resolve(value);
+    };
+    const box = h("div", { class: "turnstile" });
+    const dlg = h("dialog", { class: "alert", role: "alertdialog", "aria-labelledby": "robot-title", oncancel: (e) => { e.preventDefault(); finish(null); } },
+      h("div", { class: "inner" }, h("h2", { id: "robot-title" }, "Quick Check"), h("p", {}, message), box,
+        h("div", { class: "buttons stacked" }, h("button", { class: "btn secondary", type: "button", onclick: () => finish(null) }, "Cancel"))));
+    document.body.append(dlg);
+    dlg.showModal();
+    loadTurnstile().then((t) => {
+      widget = t.render(box, {
+        sitekey: siteKey,
+        theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
+        callback: (answer) => finish(answer),
+        "error-callback": () => { box.after(h("p", { class: "error" }, "The check didn't work. Try again.")); },
+      });
+    }).catch((e) => { dismiss(dlg); reject(e); });
+  });
 }
 
 // Outline icons from Lucide (lucide-static 1.88.0, ISC licence, see /licenses/Lucide-LICENSE.txt). Generated; do not edit.

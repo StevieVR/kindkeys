@@ -1,12 +1,32 @@
 // Cloudflare Pages Functions: the API (/v1/... and /healthz) runs the same code as on Workers and Node.
 // Everything else is the parent website in ../public, served by Pages itself.
-import { handle } from "../src/app.ts";
+import { handle, purge, turnstile } from "../src/app.ts";
 import { d1Db } from "../src/db.ts";
 import type { D1Database } from "../src/db.ts";
 
-type Context = { request: Request; env: { DB: D1Database } };
+type Context = {
+  request: Request;
+  env: { DB: D1Database; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string };
+  waitUntil(p: Promise<unknown>): void;
+};
 
-export async function api({ request, env }: Context): Promise<Response> {
-  const res = await handle(request, { db: d1Db(env.DB), ip: request.headers.get("CF-Connecting-IP") ?? "unknown" });
+let checkedAt = 0;
+
+export async function api({ request, env, waitUntil }: Context): Promise<Response> {
+  const db = d1Db(env.DB);
+  const captcha = turnstile(env.TURNSTILE_SITE_KEY, env.TURNSTILE_SECRET);
+  const res = await handle(request, { db, captcha, ip: request.headers.get("CF-Connecting-IP") ?? "unknown" });
+  // Pages has no daily timer, so old data is cleared here too, once a day, after answering.
+  if (Date.now() - checkedAt > 10 * 60_000) {
+    checkedAt = Date.now();
+    waitUntil(dailyPurge(env.DB).catch((e) => console.error("purge failed", e)));
+  }
   return res ?? new Response("Not found", { status: 404 });
+}
+
+async function dailyPurge(raw: D1Database): Promise<void> {
+  const db = d1Db(raw), now = Date.now();
+  if (await db.first("SELECT 1 FROM attempts WHERE key = 'purge' AND at > ?", now - 86_400_000)) return;
+  await db.run("INSERT INTO attempts (key, at) VALUES ('purge', ?)", now);
+  await purge(db, now);
 }

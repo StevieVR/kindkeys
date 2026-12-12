@@ -1,21 +1,57 @@
 <resources>
-    <style name="Theme.KindKeys" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:colorPrimary">@color/accent</item>
-        <item name="android:colorAccent">@color/accent</item>
+    <!--
+        Material 3, from Google's library, as on Pixel phones. Its colour roles are ReThink's black and white
+        (white and black in dark mode, from values-night), so Google's text boxes, date and time pickers and loading
+        indicator match the rest of the app.
+    -->
+    <style name="Base.Theme.KindKeys" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/ink</item>
+        <item name="colorOnPrimary">@color/card</item>
+        <item name="colorPrimaryContainer">@color/switch_off</item>
+        <item name="colorOnPrimaryContainer">@color/ink</item>
+        <item name="colorSecondary">@color/ink</item>
+        <item name="colorOnSecondary">@color/card</item>
+        <item name="colorSecondaryContainer">@color/switch_off</item>
+        <item name="colorOnSecondaryContainer">@color/ink</item>
+        <item name="colorTertiary">@color/ink</item>
+        <item name="colorOnTertiary">@color/card</item>
+        <item name="colorTertiaryContainer">@color/switch_off</item>
+        <item name="colorOnTertiaryContainer">@color/ink</item>
+        <item name="colorError">@color/danger</item>
+        <item name="colorOnError">#FFFFFF</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="colorOnBackground">@color/ink</item>
+        <item name="colorSurface">@color/card</item>
+        <item name="colorOnSurface">@color/ink</item>
+        <item name="colorOnSurfaceVariant">@color/muted</item>
+        <item name="colorSurfaceContainerLowest">@color/card</item>
+        <item name="colorSurfaceContainerLow">@color/card</item>
+        <item name="colorSurfaceContainer">@color/dialog</item>
+        <item name="colorSurfaceContainerHigh">@color/dialog</item>
+        <item name="colorSurfaceContainerHighest">@color/switch_off</item>
+        <item name="colorOutline">@color/outline</item>
+        <item name="colorOutlineVariant">@color/line</item>
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
-        
         <item name="android:textCursorDrawable">@null</item>
+        <item name="materialCalendarTheme">@style/ThemeOverlay.KindKeys.DatePicker</item>
+        <item name="materialTimePickerTheme">@style/ThemeOverlay.KindKeys.TimePicker</item>
     </style>
 
-    <!-- A date of birth: Android's day, month and year wheels (shown in the app's own dialog). -->
-    <style name="BirthDateWheels" parent="android:Widget.Material.Light.DatePicker">
-        <item name="android:datePickerMode">spinner</item>
-        <item name="android:calendarViewShown">false</item>
-        <item name="android:spinnersShown">true</item>
+    <style name="Theme.KindKeys" parent="Base.Theme.KindKeys">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <!-- Google's date picker: its dialog in the same colour as ReThink's own dialogs. -->
+    <style name="ThemeOverlay.KindKeys.DatePicker" parent="ThemeOverlay.Material3.MaterialCalendar">
+        <item name="colorSurfaceContainerHigh">@color/dialog</item>
+    </style>
+
+    <!-- Google's time picker, likewise. -->
+    <style name="ThemeOverlay.KindKeys.TimePicker" parent="ThemeOverlay.Material3.MaterialTimePicker">
+        <item name="colorSurfaceContainerHigh">@color/dialog</item>
     </style>
 </resources>

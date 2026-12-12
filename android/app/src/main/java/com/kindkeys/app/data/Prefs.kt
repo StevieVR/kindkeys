@@ -1,9 +1,55 @@
 package com.kindkeys.app.data
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import com.kindkeys.app.R
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.KeyStore
+import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Secrets kept in this app's storage (sign-ins and the passcode's hash), encrypted with a key that Android's keystore
+ * holds and never lets out of this phone: a copy of the app's files is no use anywhere else.
+ */
+private object Sealed {
+    private const val ALIAS = "rethink_secrets"
+    const val PREFIX = "k1:"
+    private val opened = ConcurrentHashMap<String, String>()
+
+    @Synchronized
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build())
+        return gen.generateKey()
+    }
+
+    fun seal(plain: String): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, key())
+        return PREFIX + Base64.encodeToString(c.iv + c.doFinal(plain.toByteArray()), Base64.NO_WRAP)
+    }
+
+    fun open(stored: String): String {
+        opened[stored]?.let { return it }
+        val b = Base64.decode(stored.substring(PREFIX.length), Base64.NO_WRAP)
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12))
+        return String(c.doFinal(b, 12, b.size - 12)).also { opened[stored] = it }
+    }
+}
 
 /** Settings shared by the app screens, the protection service and the background workers (one process). */
 class Prefs(context: Context) {
@@ -12,6 +58,17 @@ class Prefs(context: Context) {
 
     private fun str(k: String) = sp.getString(k, null)
     private fun put(k: String, v: String?) = sp.edit().putString(k, v).apply()
+
+    /** A secret, decrypted (see Sealed). One kept before secrets were encrypted is encrypted now. */
+    private fun secret(k: String): String? {
+        val v = str(k) ?: return null
+        if (!v.startsWith(Sealed.PREFIX)) {
+            runCatching { put(k, Sealed.seal(v)) }
+            return v
+        }
+        return runCatching { Sealed.open(v) }.getOrNull()
+    }
+    private fun putSecret(k: String, v: String?) = put(k, v?.let { runCatching { Sealed.seal(it) }.getOrDefault(it) })
 
     /** "parent", "child" or null (not set up yet). */
     var role: String?
@@ -37,8 +94,8 @@ class Prefs(context: Context) {
 
     // ---- parent's phone --------------------------------------------------------------------------
     var parentToken: String?
-        get() = str("parent_token")
-        set(v) = put("parent_token", v)
+        get() = secret("parent_token")
+        set(v) = putSecret("parent_token", v)
     var parentNotifications: Boolean
         get() = sp.getBoolean("parent_notifications", false)
         set(v) = sp.edit().putBoolean("parent_notifications", v).apply()
@@ -49,8 +106,8 @@ class Prefs(context: Context) {
 
     // ---- child's phone ---------------------------------------------------------------------------
     var deviceToken: String?
-        get() = str("device_token")
-        set(v) = put("device_token", v)
+        get() = secret("device_token")
+        set(v) = putSecret("device_token", v)
     var deviceName: String?
         get() = str("device_name")
         set(v) = put("device_name", v)
@@ -106,10 +163,10 @@ class Prefs(context: Context) {
         set(v) = put("child_id", v)
 
     // ---- this phone's passcode for opening ReThink ----------------------------------------------------
-    // Only a salted hash is kept, in this app's private storage, and it never leaves the phone.
+    // Only a salted hash is kept, encrypted, in this app's private storage, and it never leaves the phone.
     var passcodeHash: String?
-        get() = str("passcode_hash")
-        set(v) = put("passcode_hash", v)
+        get() = secret("passcode_hash")
+        set(v) = putSecret("passcode_hash", v)
     var passcodeSalt: String?
         get() = str("passcode_salt")
         set(v) = put("passcode_salt", v)

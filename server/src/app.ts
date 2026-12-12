@@ -17,14 +17,40 @@ const LEVELS = new Set(["alert", "wellbeing", "warn", "info"]);
 
 export class HttpError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  extra?: Record<string, unknown>;
+  constructor(status: number, message: string, extra?: Record<string, unknown>) {
     super(message);
     this.status = status;
+    this.extra = extra;
   }
 }
 
-export type Env = { db: Db; now?: number; ip?: string };
-type Ctx = { db: Db; now: number; ip: string; origin: string; req: Request; p: string[]; q: URLSearchParams; body: any };
+/** The "not a robot" check (Cloudflare Turnstile): the key the apps and website show it with, and how an answer is checked. */
+export type Captcha = { siteKey: string; verify(token: string): Promise<boolean> };
+
+/** Cloudflare's test keys: the check shows but always passes. Used until real keys are set (TURNSTILE_SITE_KEY, TURNSTILE_SECRET). */
+const TEST_SITE_KEY = "1x00000000000000000000AA", TEST_SECRET = "1x0000000000000000000000000000000AA";
+
+/** Turnstile with these keys: Cloudflare says whether an answer is real, unused and recent. */
+export function turnstile(siteKey?: string, secret?: string): Captcha {
+  return {
+    siteKey: siteKey || TEST_SITE_KEY,
+    async verify(token: string): Promise<boolean> {
+      const form = new FormData();
+      form.append("secret", secret || TEST_SECRET);
+      form.append("response", token);
+      try {
+        const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: form });
+        return ((await r.json()) as { success?: boolean }).success === true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+export type Env = { db: Db; now?: number; ip?: string; captcha?: Captcha };
+type Ctx = { db: Db; now: number; ip: string; origin: string; req: Request; p: string[]; q: URLSearchParams; body: any; captcha: Captcha };
 type Parent = { id: string; email: string; name: string; familyId: string; role: string; photo: string | null };
 type Result = [number, unknown];
 type Route = [string, RegExp, "none" | "parent" | "device" | "either", (c: Ctx, who: any) => Promise<Result>];
@@ -85,8 +111,37 @@ async function tooMany(c: Ctx, key: string, max: number, window: number): Promis
   return (r?.n ?? 0) >= max;
 }
 
-async function failed(c: Ctx, key: string): Promise<void> {
-  await c.db.run("INSERT INTO attempts (key, at) VALUES (?, ?)", key, c.now);
+async function failed(c: Ctx, ...keys: string[]): Promise<void> {
+  for (const key of keys) await c.db.run("INSERT INTO attempts (key, at) VALUES (?, ?)", key, c.now);
+}
+
+/** How many wrong tries (counted with failed) in a window before the "not a robot" check, and before waiting. */
+type Limit = { key: string; captchaAfter: number; max: number; window: number };
+
+/**
+ * Before a password or code is checked. Trying again and again within a minute waits a minute, right or wrong.
+ * After a few wrong tries, each try after that needs the "not a robot" check; after many, only waiting helps.
+ */
+async function guard(c: Ctx, wait: string, ...limits: Limit[]): Promise<void> {
+  const fast = "fast:" + limits[0].key, fastHere = "fast-ip:" + c.ip;
+  if (await tooMany(c, fast, 5, MIN) || await tooMany(c, fastHere, 30, MIN)) {
+    throw new HttpError(429, "That's too quick. Wait a minute and try again.");
+  }
+  for (const l of limits) if (await tooMany(c, l.key, l.max, l.window)) throw new HttpError(429, wait);
+  for (const l of limits) {
+    if (!(await tooMany(c, l.key, l.captchaAfter, l.window))) continue;
+    // Sent back for the check: nothing was tried, so it doesn't count as trying.
+    const token = text(c.body?.captcha, 4096);
+    if (!token) throw new HttpError(428, "Show you're not a robot to keep going.", { captcha: c.captcha.siteKey });
+    if (!(await c.captcha.verify(token))) throw new HttpError(428, "That check didn't work. Try it again.", { captcha: c.captcha.siteKey });
+    break;
+  }
+  await failed(c, fast, fastHere);
+}
+
+/** A right password or code: the wrong ones before it no longer count against this account. */
+async function forgive(c: Ctx, key: string): Promise<void> {
+  await c.db.run("DELETE FROM attempts WHERE key = ?", key);
 }
 
 /**
@@ -331,7 +386,7 @@ async function signUp(c: Ctx): Promise<Result> {
   const email = cleanEmail(c.body.email);
   const name = need(c.body.name, 60, "Your name");
   const password = checkPassword(c.body.password, email);
-  if (await tooMany(c, "signup:" + c.ip, 20, HOUR)) throw new HttpError(429, "Too many new accounts from here. Try again later.");
+  await guard(c, "Too many new accounts from here. Try again later.", { key: "signup:" + c.ip, captchaAfter: 3, max: 20, window: HOUR });
   if (await c.db.first("SELECT 1 FROM parents WHERE email = ?", email)) throw new HttpError(409, "There's already an account with this email. Sign in instead.");
   await failed(c, "signup:" + c.ip); // counts sign-ups, not only failures
   const id = randomId(), family = randomId(), key = recoveryKey();
@@ -346,18 +401,17 @@ async function signUp(c: Ctx): Promise<Result> {
 
 async function signIn(c: Ctx): Promise<Result> {
   const email = cleanEmail(c.body.email);
-  const key = "login:" + email;
-  if (await tooMany(c, key, 10, 15 * MIN) || await tooMany(c, "login-ip:" + c.ip, 50, 15 * MIN)) {
-    throw new HttpError(429, "Too many tries. Wait 15 minutes and try again.");
-  }
+  const key = "login:" + email, here = "login-ip:" + c.ip;
+  await guard(c, "Too many tries. Wait 15 minutes and try again.",
+    { key, captchaAfter: 3, max: 10, window: 15 * MIN }, { key: here, captchaAfter: 10, max: 50, window: 15 * MIN });
   const p = await c.db.first("SELECT p.*, m.role FROM parents p JOIN members m ON m.parent_id = p.id WHERE p.email = ?", email);
   const password = typeof c.body.password === "string" ? c.body.password : "";
   // No account: check the password against a made-up one anyway, so the answer takes as long as a wrong password.
   if (!(await verifyPassword(password, p?.password ?? await (dummyHash ??= hashPassword(randomToken())))) || !p) {
-    await failed(c, key);
-    await failed(c, "login-ip:" + c.ip);
+    await failed(c, key, here);
     throw new HttpError(401, "That email and password don't match.");
   }
+  await forgive(c, key);
   const token = await newSession(c, p.id);
   return [200, { token, me: { id: p.id, email: p.email, name: p.name, role: p.role } }];
 }
@@ -368,11 +422,12 @@ async function recover(c: Ctx): Promise<Result> {
   const email = cleanEmail(c.body.email);
   const password = checkPassword(c.body.newPassword, email);
   const key = "recover:" + email;
-  if (await tooMany(c, key, 5, HOUR)) throw new HttpError(429, "Too many tries. Wait an hour and try again.");
+  await guard(c, "Too many tries. Wait an hour and try again.",
+    { key, captchaAfter: 2, max: 5, window: HOUR }, { key: "recover-ip:" + c.ip, captchaAfter: 5, max: 30, window: HOUR });
   const p = await c.db.first("SELECT p.*, m.role FROM parents p JOIN members m ON m.parent_id = p.id WHERE p.email = ?", email);
   const given = text(c.body.recoveryKey, 40).toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!p || !sameText(await sha256(given), p.recovery)) {
-    await failed(c, key);
+    await failed(c, key, "recover-ip:" + c.ip);
     throw new HttpError(401, "That recovery key doesn't match this account.");
   }
   const next = recoveryKey();
@@ -400,24 +455,30 @@ async function updateMe(c: Ctx, who: Parent): Promise<Result> {
   let email = who.email;
   if (typeof c.body.email === "string" && c.body.email.trim().toLowerCase() !== who.email.toLowerCase()) {
     email = cleanEmail(c.body.email);
-    const key = "email:" + who.id;
-    if (await tooMany(c, key, 10, HOUR)) throw new HttpError(429, "Too many tries. Wait an hour and try again.");
-    const p = await c.db.first("SELECT password FROM parents WHERE id = ?", who.id);
-    if (!p || typeof c.body.password !== "string" || !(await verifyPassword(c.body.password, p.password))) {
-      await failed(c, key);
-      throw new HttpError(403, "Enter your current password to change your email.");
-    }
+    await passwordAgain(c, who, c.body.password, "Enter your current password to change your email.");
     if (await c.db.first("SELECT id FROM parents WHERE email = ? AND id != ?", email, who.id)) throw new HttpError(409, "Another account already uses that email.");
   }
   await c.db.run("UPDATE parents SET name = ?, email = ? WHERE id = ?", name, email, who.id);
   return [200, { me: meJson({ ...who, name, email }) }];
 }
 
-async function changePassword(c: Ctx, who: Parent): Promise<Result> {
+/**
+ * A signed-in parent's password, asked again before a big change (email, password, deleting the account), so someone
+ * at an unlocked phone or computer can't. Wrong guesses are limited like signing in.
+ */
+async function passwordAgain(c: Ctx, who: Parent, given: unknown, wrong: string): Promise<void> {
+  const key = "password:" + who.id;
+  await guard(c, "Too many tries. Wait an hour and try again.", { key, captchaAfter: 3, max: 10, window: HOUR });
   const p = await c.db.first("SELECT password FROM parents WHERE id = ?", who.id);
-  if (!p || typeof c.body.current !== "string" || !(await verifyPassword(c.body.current, p.password))) {
-    throw new HttpError(403, "Your current password isn't right.");
+  if (!p || typeof given !== "string" || !(await verifyPassword(given, p.password))) {
+    await failed(c, key);
+    throw new HttpError(403, wrong);
   }
+  await forgive(c, key);
+}
+
+async function changePassword(c: Ctx, who: Parent): Promise<Result> {
+  await passwordAgain(c, who, c.body.current, "Your current password isn't right.");
   await c.db.run("UPDATE parents SET password = ? WHERE id = ?", await hashPassword(checkPassword(c.body.password, who.email)), who.id);
   await c.db.run("DELETE FROM sessions WHERE parent_id = ? AND token_hash != ?", who.id, await sha256(bearer(c.req)));
   return ok;
@@ -462,10 +523,7 @@ async function exportData(c: Ctx, who: Parent): Promise<Result> {
 }
 
 async function deleteMe(c: Ctx, who: Parent): Promise<Result> {
-  const p = await c.db.first("SELECT password FROM parents WHERE id = ?", who.id);
-  if (!p || typeof c.body.password !== "string" || !(await verifyPassword(c.body.password, p.password))) {
-    throw new HttpError(403, "Enter your password to delete your account.");
-  }
+  await passwordAgain(c, who, c.body.password, "Enter your password to delete your account.");
   const others = await c.db.first("SELECT COUNT(*) AS n FROM members WHERE family_id = ? AND parent_id != ?", who.familyId, who.id);
   await c.db.run("DELETE FROM photos WHERE owner = ?", who.id);
   if (!others?.n) {
@@ -526,7 +584,7 @@ async function invite(c: Ctx, who: Parent): Promise<Result> {
 
 async function join(c: Ctx, who: Parent): Promise<Result> {
   const code = text(c.body.code, 20).toUpperCase();
-  if (await tooMany(c, "join:" + who.id, 10, HOUR)) throw new HttpError(429, "Too many tries. Wait an hour and try again.");
+  await guard(c, "Too many tries. Wait an hour and try again.", { key: "join:" + who.id, captchaAfter: 3, max: 10, window: HOUR });
   const inv = await c.db.first("SELECT * FROM invites WHERE code = ? AND expires_at > ?", code, c.now);
   if (!inv) {
     await failed(c, "join:" + who.id);
@@ -771,7 +829,7 @@ async function denyLink(c: Ctx, who: Parent): Promise<Result> {
 
 async function claimLink(c: Ctx): Promise<Result> {
   const key = "link:" + c.ip;
-  if (await tooMany(c, key, 10, 10 * MIN)) throw new HttpError(429, "Too many wrong codes. Wait 10 minutes and try again.");
+  await guard(c, "Too many wrong codes. Wait 10 minutes and try again.", { key, captchaAfter: 3, max: 10, window: 10 * MIN });
   const secret = text(c.body.secret, 100);
   const code = text(c.body.code, 10).replace(/\D/g, "");
   const l = secret
@@ -1127,7 +1185,7 @@ async function unlinkSelf(c: Ctx, dev: Row): Promise<Result> {
   const code = text(c.body?.code, 20).replace(/\D/g, "");
   if (!code) throw new HttpError(403, "Ask your parent for an unlink code.");
   const key = `unlink:${dev.child_id}`;
-  if (await tooMany(c, key, 5, 10 * MIN)) throw new HttpError(429, "Too many wrong codes. Wait 10 minutes, then ask your parent for a new one.");
+  await guard(c, "Too many wrong codes. Wait 10 minutes, then ask your parent for a new one.", { key, captchaAfter: 2, max: 5, window: 10 * MIN });
   const row = await c.db.first("SELECT * FROM unlink_codes WHERE child_id = ?", dev.child_id);
   if (!row || row.code_hash !== await sha256(`${dev.child_id}:${code}`)) {
     await failed(c, key);
@@ -1255,14 +1313,14 @@ export async function handle(req: Request, env: Env): Promise<Response | null> {
     }
     const c: Ctx = {
       db: env.db, now: env.now ?? Date.now(), ip: ipKey(env.ip ?? "unknown"), origin: url.origin, req,
-      p: url.pathname.match(re)!.slice(1), q: url.searchParams, body,
+      p: url.pathname.match(re)!.slice(1), q: url.searchParams, body, captcha: env.captcha ?? turnstile(),
     };
     const who = auth === "parent" ? await parentFor(c) : auth === "device" ? await deviceFor(c)
       : auth === "either" ? (bearer(req).startsWith("s_") ? await parentFor(c) : await deviceFor(c)) : null;
     const [status, out] = await fn(c, who);
     return out instanceof Response ? out : json(status, out);
   } catch (e) {
-    if (e instanceof HttpError) return json(e.status, { error: e.message });
+    if (e instanceof HttpError) return json(e.status, { error: e.message, ...e.extra });
     console.error("internal error", e);
     return json(500, { error: "Something went wrong on the server." });
   }
@@ -1270,7 +1328,7 @@ export async function handle(req: Request, env: Env): Promise<Response | null> {
 
 /** Deletes what's past keeping: run daily. */
 export async function purge(db: Db, now = Date.now()): Promise<void> {
-  await db.run("DELETE FROM alerts WHERE received_at < ?", now - KEEP.alerts);
+  await db.run("DELETE FROM alerts WHERE received_at < ? OR occurred_at < ?", now - KEEP.alerts, now - KEEP.alerts);
   await db.run("DELETE FROM locations WHERE at < ?", now - KEEP.locations);
   await db.run("DELETE FROM usage WHERE day < ?", new Date(now - KEEP.usage).toISOString().slice(0, 10));
   await db.run("DELETE FROM sessions WHERE last_used < ?", now - KEEP.sessions);
