@@ -443,10 +443,10 @@ struct ParentSettingsTab: View {
                                 Avatar(name: me.name, size: 56, photo: me.photo)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(me.name).font(.title3.weight(.semibold)).foregroundStyle(Color.primary)
-                                    Text(me.email).foregroundStyle(.secondary)
+                                    Text(me.email).foregroundStyle(Color.secondary) // grey: plain .secondary takes the button's blue
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
                             }
                             .padding(.vertical, 4)
                             .contentShape(Rectangle())

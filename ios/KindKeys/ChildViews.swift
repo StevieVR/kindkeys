@@ -335,7 +335,6 @@ struct KeyboardSetupView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var keyboard = KeyboardStatus.shared
     var finish: (() -> Void)?
-    @State private var practice = ""
 
     var body: some View {
         let added = keyboard.on
@@ -355,8 +354,6 @@ struct KeyboardSetupView: View {
             Section {
                 Button { model.openSettings() } label: { Label("Open Settings", systemImage: "gear") }
                     .accessibilityIdentifier("setup.openSettings")
-                TextField("Type here with ReThink", text: $practice, axis: .vertical)
-                    .accessibilityIdentifier("setup.practice")
             } footer: {
                 if added { Label("ReThink Keyboard is on.", systemImage: "checkmark.circle.fill").foregroundStyle(Color.ink) }
             }
@@ -395,7 +392,6 @@ struct ChildHomeView: View {
     @ObservedObject private var keyboard = KeyboardStatus.shared
     @State private var unlinking = false
     @State private var asking: AskKind?
-    @State private var practice = ""
     @State private var confirmSOS = false
     @State private var sosSent = false
     @State private var sosError: String?
@@ -417,10 +413,10 @@ struct ChildHomeView: View {
                             Avatar(name: store.childName ?? "?", size: 56, photo: store.childPhoto)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(store.childName ?? "Linked").font(.title2.bold()).foregroundStyle(Color.primary)
-                                Text("Linked to \(store.familyName ?? "your family")").foregroundStyle(.secondary)
+                                Text("Linked to \(store.familyName ?? "your family")").foregroundStyle(Color.secondary) // grey: plain .secondary takes the button's blue
                             }
                             Spacer()
-                            if canAsk { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+                            if canAsk { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel)) }
                         }
                         .padding(.vertical, 4)
                         .contentShape(Rectangle())
@@ -432,7 +428,7 @@ struct ChildHomeView: View {
                 }
                 if policy?.phone?.sos ?? true { Section {
                     Button(role: .destructive) { confirmSOS = true } label: {
-                        Label { Text("SOS").font(.headline) } icon: { Image(systemName: "sos.circle.fill") }
+                        Label { Text("SOS").font(.headline).foregroundStyle(.red) } icon: { Image(systemName: "sos.circle.fill").foregroundStyle(.red) }
                     }
                     .accessibilityIdentifier("child.sos")
                 } footer: {
@@ -441,8 +437,6 @@ struct ChildHomeView: View {
                 Section("ReThink Keyboard") {
                     statusRow("Keyboard turned on", ok: keyboard.on)
                     NavigationLink { KeyboardSetupView() } label: { Text("Keyboard Setup") }
-                    TextField("Type here with ReThink", text: $practice, axis: .vertical)
-                        .accessibilityIdentifier("child.practice")
                 }
                 if let policy {
                     Section {

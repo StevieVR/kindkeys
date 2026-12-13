@@ -54,4 +54,10 @@
     <style name="ThemeOverlay.KindKeys.TimePicker" parent="ThemeOverlay.Material3.MaterialTimePicker">
         <item name="colorSurfaceContainerHigh">@color/dialog</item>
     </style>
+
+    <!-- The parent's lock fading in and out (its window's animations). -->
+    <style name="LockFade">
+        <item name="android:windowEnterAnimation">@anim/lock_fade_in</item>
+        <item name="android:windowExitAnimation">@anim/lock_fade_out</item>
+    </style>
 </resources>

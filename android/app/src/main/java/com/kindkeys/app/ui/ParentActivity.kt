@@ -752,6 +752,10 @@ class ParentActivity : IosActivity() {
                         if (request.url.host == "locate" && view === mapView) locateMe(ask = true, center = true)
                         return true
                     }
+                    // The map page itself stays here, also when the server sends it on to another address
+                    // (the live site drops ".html", which used to open the website in the browser instead).
+                    if (request.isForMainFrame && request.url.host == Uri.parse(prefs.serverUrl).host &&
+                        request.url.path?.removeSuffix(".html") == "/map") return false
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
                     return true
                 }

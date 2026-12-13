@@ -432,10 +432,6 @@ class MainActivity : IosActivity() {
                 action("Open App Info") { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
             }
         }
-        // A practice box: Google's outlined box, as on Pixel phones.
-        p.text("Try It", 14f, R.color.ink, weight = 500, top = 4, bottom = 10).apply { setPadding(dp(16), 0, dp(16), 0) }
-        p.outlined("Type a message…", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, bottom = 24)
-            .boxed("Type “nobody likes you” to see the warning. Nothing typed here is sent to anyone.")
         p.button(if (guard) "Done" else "Finish Later", prominent = guard) {
             prefs.setupDone = true
             childHome()

@@ -2,7 +2,7 @@ import XCTest
 
 /// Sets up a child's iPhone with ReThink the way a person would, taking screenshots along the way:
 /// link to the parent's server, turn on the keyboard and Allow Full Access in Settings, type a hurtful
-/// message with the ReThink keyboard (in the app, then in Messages) and send it.
+/// message with the ReThink keyboard in Messages and send it.
 ///
 /// Needs the server address, a link code, the parent's session and the link's id (to approve this
 /// iPhone as the parent would), passed to xcodebuild as TEST_RUNNER_RETHINK_SERVER, _CODE, _PARENT_TOKEN
@@ -94,7 +94,7 @@ final class ReThinkFlowTests: XCTestCase {
         sleep(1)
         shot("keyboard-settings", settings)
 
-        // 3. Back in ReThink: type a hurtful message in the practice box with the ReThink keyboard.
+        // 3. Back in ReThink (it has no box to try the keyboard in: that's done in Messages).
         // iOS quits ReThink once Full Access changes, and activate() can't always bring a quit app back
         // ("Failed to activate application (current state: Not Running)"): start it again in that case.
         // It can take iOS a while to quit it on a busy Mac: activating it just as it quits fails the test.
@@ -104,31 +104,11 @@ final class ReThinkFlowTests: XCTestCase {
             app.activate()
         }
         TestPasscode.unlockIfAsked(app)
-        let practice = textBox(in: app, labelled: "Type here with ReThink")
-        practice.tap()
-        useReThinkKeyboard(in: app)
         sleep(1)
-        print("ReThink frames: q \(key("rethink.key.q", in: app).frame), space \(key("rethink.key.space", in: app).frame), "
-              + "globe bar \(app.buttons["Next keyboard"].firstMatch.frame), window \(app.windows.firstMatch.frame)")
-        shot("rethink-keyboard", app)
-        tapKeyboardElement("rethink.key.numbers", in: app)
-        shot("rethink-numbers", app)
-        tapKeyboardElement("rethink.key.symbols", in: app)
-        shot("rethink-symbols", app)
-        tapKeyboardElement("rethink.key.letters", in: app)
-        sawWarning = false
-        type(message, in: app)
-        if !sawWarning { find(banner(in: app), in: app, "the warning above the keyboard", timeout: 8) }
-        shot("warning-in-app", app)
-        let delete = key("rethink.banner.delete", in: app)
-        if delete.exists && delete.isHittable {
-            sleep(1) // the warning ignores taps for its first moment
-            delete.tap()
-            sleep(1)
-        }
 
-        // 4. Messages: type the same message and send it. iOS lets keyboards see the text but not the send
-        //    button, so ReThink spots the send when Messages empties the text box.
+        // 4. Messages: the ReThink keyboard and its number and symbol keys, then the hurtful message, sent.
+        //    iOS lets keyboards see the text but not the send button, so ReThink spots the send when
+        //    Messages empties the text box.
         if #available(iOS 16.4, *) {
             XCUIDevice.shared.system.open(URL(string: "sms:5551234")!)
         } else {
@@ -145,6 +125,15 @@ final class ReThinkFlowTests: XCTestCase {
         let body = textBox(in: messages, labelled: "messageBodyField")
         body.tap()
         useReThinkKeyboard(in: messages)
+        sleep(1)
+        print("ReThink frames: q \(key("rethink.key.q", in: messages).frame), space \(key("rethink.key.space", in: messages).frame), "
+              + "globe bar \(messages.buttons["Next keyboard"].firstMatch.frame), window \(messages.windows.firstMatch.frame)")
+        shot("rethink-keyboard", messages)
+        tapKeyboardElement("rethink.key.numbers", in: messages)
+        shot("rethink-numbers", messages)
+        tapKeyboardElement("rethink.key.symbols", in: messages)
+        shot("rethink-symbols", messages)
+        tapKeyboardElement("rethink.key.letters", in: messages)
         sawWarning = false
         type(message, in: messages)
         if !sawWarning { find(banner(in: messages), in: messages, "the warning in Messages", timeout: 8) }
@@ -334,8 +323,8 @@ final class ReThinkFlowTests: XCTestCase {
     }
 
     /// A text view or text field, found in one search (looking for a text view first cost 10 seconds
-    /// wherever the box turned out to be a text field: the practice box, and Messages on iOS 27, whose
-    /// text box is a text view up to iOS 26).
+    /// wherever the box turned out to be a text field: Messages on iOS 27, whose text box is a text view
+    /// up to iOS 26).
     private func textBox(in host: XCUIApplication, labelled label: String) -> XCUIElement {
         let box = textBoxQuery(in: host, labelled: label)
         if box.waitForExistence(timeout: 10) { return box }

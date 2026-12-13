@@ -189,6 +189,7 @@ class BlockOverlay(private val service: AccessibilityService) {
      * The parent's lock, like a phone's own lock screen: the time and date in white over the phone's wallpaper,
      * blurred, with a padlock. Nothing to tap, nothing behind it shows, and Back does nothing. It covers every app
      * and the home screen, and goes the moment the parent unlocks the phone, or while a call rings or goes on.
+     * It fades in and out quickly (unless the phone's animations are off).
      */
     private fun showLocked(block: Block, pkg: String) {
         target = pkg
@@ -232,9 +233,10 @@ class BlockOverlay(private val service: AccessibilityService) {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, // takes Back
-            PixelFormat.OPAQUE,
+            PixelFormat.TRANSLUCENT, // so it can fade; what it draws is never see-through
         ).apply {
             gravity = Gravity.TOP or Gravity.START
+            windowAnimations = R.style.LockFade
             if (android.os.Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             if (android.os.Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
         })
