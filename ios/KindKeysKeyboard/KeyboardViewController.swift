@@ -501,27 +501,65 @@ final class KeyboardViewController: UIInputViewController {
 
     private func worryingSearch(_ q: String) -> Verdict? {
         if let v = classifier?.classify(q), v.notifyParent { return v }
-        let words = q.lowercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }
-        let hay = " " + words.joined(separator: " ") + " "
-        if let w = Self.searchStruggling.first(where: { hay.contains(" \($0) ") }) { return Verdict(level: .wellbeing, score: 1, reason: w) }
-        if let w = Self.searchAdult.first(where: { hay.contains(" \($0) ") }) { return Verdict(level: .alert, score: 1, reason: w) }
+        return Self.searchCheck(q)
+    }
+
+    /// Searches a parent would want to know about, beyond what the message model catches: signs a child is
+    /// struggling ("how do I end my shi", "unalive myself") and searches for sexual content ("how to goon to ...").
+    /// Phrases, not single words, so everyday searches don't set them off. The same patterns as Android's
+    /// SearchCheck: change both together.
+    static let searchStruggling = [
+        "suicid\\w*", "sucide", "suicde", "sewer ?slide", "unaliv\\w*", "self ?harm\\w*", "self ?hurt\\w*", "self ?delet\\w*", "kms",
+        "(kill|killing|off|offing|unalive|end|ending|hang|hanging|shoot|shooting|drown|drowning|poison|poisoning|stab|stabbing|cut|cutting|starve|starving|harm|harming|delete|deleting) (my ?self|meself)",
+        "(end|ending|take|taking) (my|my own) (life|lyfe|shi|shit|sht|existence)", "end it all",
+        "(want|wanna|wish|ready) (to )?(die|be dead|not exist|not be alive|disappear forever)",
+        "(how|ways?|best way|easiest way|quickest way|fastest way) to die",
+        "(painless|quick|quickest|easy|easiest|peaceful) (death|way to die|ways to die)", "(lethal|deadly|fatal) (dose|amount)",
+        "how many (pills|tablets|paracetamol|tylenol|ibuprofen|sleeping pills)", "overdos\\w*", "noose",
+        "jump(ing)? off (a |the )?(bridge|building|roof|cliff)", "slit(ting)? (my )?wrists?", "bleed(ing)? out",
+        "(dont|do not) want to (live|be alive|be here|exist|wake up)", "never wake up",
+        "no (reason|point) (to|in) (live|living|being alive)", "better off (dead|without me)",
+        "(nobody|no one|noone) (would )?(miss|misses|care|cares|love|loves|likes|wants) me", "hate (myself|my life)", "pro ?ana",
+        "pro ?mia", "thinspo\\w*", "meanspo", "how to (starve|purge)", "make myself (throw up|sick|vomit)",
+    ]
+
+    /// Sexual content, and adult sites.
+    static let searchAdult = [
+        "goon(ing|ed|in)? (to|over|session|sessions|sesh|material|cave|caves)", "gooning", "(how to|how do i|how do you) goon",
+        "(jerk|jerking|jack|jacking|beat|beating) off", "fap\\w*", "masturbat\\w*", "wank\\w*", "cum(ming)?", "horny", "sexting", "sext",
+        "bust a nut", "nut to", "edging to", "porn\\w*", "pron", "corn ?hub", "r34", "rule ?34", "nudes?", "naked",
+        "sex (video|videos|vid|vids|pics|pictures|chat|cam|tape|scene|scenes)", "dick pics?", "boobs", "tits", "titties", "pussy", "nsfw",
+        "hentai", "only ?fans", "xxx", "porn", "xxx", "xvideos", "xnxx", "xhamster", "redtube", "youporn", "brazzers", "onlyfans",
+        "hentai", "rule34", "chaturbate", "stripchat", "livejasmin", "camsoda", "nsfw", "spankbang", "eporner", "motherless",
+    ]
+
+    private static let strugglingPatterns = searchStruggling.compactMap { try? NSRegularExpression(pattern: "\\b(?:\($0))\\b") }
+    private static let adultPatterns = searchAdult.compactMap { try? NSRegularExpression(pattern: "\\b(?:\($0))\\b") }
+
+    /// The search as plain words, and again with number and symbol spellings ("su1c1de", "k!ll mys3lf") read as letters.
+    static func searchForms(_ q: String) -> [String] {
+        let lower = q.lowercased().replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "\u{2019}", with: "")
+        let leet: [Character: Character] = ["0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i"]
+        let plain = lower.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.joined(separator: " ")
+        let read = String(lower.map { leet[$0] ?? $0 }).split { !($0.isASCII && $0.isLetter) }.joined(separator: " ")
+        return read == plain ? [plain] : [plain, read]
+    }
+
+    /// The verdict for a worrying search (with what was found, for the parent), or nil for an everyday one.
+    static func searchCheck(_ q: String) -> Verdict? {
+        let forms = searchForms(q)
+        for f in forms { if let m = firstMatch(strugglingPatterns, in: f) { return Verdict(level: .wellbeing, score: 1, reason: m) } }
+        for f in forms { if let m = firstMatch(adultPatterns, in: f) { return Verdict(level: .alert, score: 1, reason: m) } }
         return nil
     }
 
-    /// Searches that suggest a child is struggling (whole words).
-    static let searchStruggling = [
-        "suicide", "suicidal", "self harm", "selfharm", "how to die", "painless death", "painless way to die", "end my life",
-        "kill myself", "cutting myself", "how to cut myself", "overdose", "how many pills", "pro ana", "thinspo", "how to starve",
-        "how to purge", "i hate myself", "nobody loves me",
-    ]
-
-    /// Searches for adult content (whole words).
-    static let searchAdult = [
-        "nudes", "nude", "naked", "sex video", "sex videos", "porno", "boobs", "tits", "pussy", "dick pic", "dick pics",
-        "send nudes", "nsfw", "hentai", "only fans", "xxx",
-        "porn", "xvideos", "xnxx", "xhamster", "redtube", "youporn", "brazzers", "onlyfans", "rule34", "chaturbate",
-        "stripchat", "livejasmin", "camsoda", "spankbang", "eporner", "motherless",
-    ]
+    private static func firstMatch(_ patterns: [NSRegularExpression], in s: String) -> String? {
+        let all = NSRange(s.startIndex..., in: s)
+        for p in patterns {
+            if let m = p.firstMatch(in: s, range: all), let r = Range(m.range, in: s) { return String(s[r]) }
+        }
+        return nil
+    }
 
     private func keyboardOpened() {
         guard hasFullAccess else { return }

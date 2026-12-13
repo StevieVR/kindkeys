@@ -400,6 +400,23 @@ test("screen time, location and protections", async () => {
   assert.equal(typed[0].reason, "other_keyboard");
 });
 
+test("today is from midnight where the child is: alerts, and apps used for under a minute", async () => {
+  const s = server(); // noon on 6 December, UTC
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  await s.call("POST", "/v1/device/checkin", { timezone: "Europe/London" }, deviceToken);
+  const yesterday = Date.UTC(2026, 11, 5, 23), now = s.clock.now;
+  await s.call("POST", "/v1/device/alerts", { level: "alert", message: "late last night", clientId: "y1", occurredAt: yesterday }, deviceToken);
+  await s.call("POST", "/v1/device/alerts", { level: "alert", message: "this morning", clientId: "t1", occurredAt: now - 60_000 }, deviceToken);
+  assert.equal((await s.call("GET", "/v1/family", undefined, token)).body.children[0].alertsToday, 1);
+  // An app used for under a minute comes in at 0, putting right its earlier figure, and isn't listed.
+  await s.call("POST", "/v1/device/usage", { day: "2026-12-06", apps: [{ package: "a.game", name: "Game", minutes: 5 }, { package: "a.chat", name: "Chat", minutes: 1 }] }, deviceToken);
+  await s.call("POST", "/v1/device/usage", { day: "2026-12-06", apps: [{ package: "a.game", name: "Game", minutes: 6 }, { package: "a.chat", name: "Chat", minutes: 0 }] }, deviceToken);
+  const day = (await s.call("GET", `/v1/children/${childId}/usage?days=1`, undefined, token)).body.days[0];
+  assert.equal(day.minutes, 6);
+  assert.deepEqual(day.apps.map((a: { name: string }) => a.name), ["Game"]);
+});
+
 test("locking a phone, ringing it, and unlinking", async () => {
   const s = server();
   const { token, childId } = await parentWithChild(s);

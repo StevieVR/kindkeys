@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
@@ -19,6 +18,9 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.toPath
+import com.google.android.material.shape.MaterialShapes
 import com.kindkeys.app.R
 import com.kindkeys.app.data.Prefs
 import com.kindkeys.app.data.Sync
@@ -201,7 +203,7 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
         head.addView(words, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = a.dp(8); marginStart = a.dp(32); marginEnd = a.dp(32) })
         dots.orientation = LinearLayout.HORIZONTAL
         repeat(Passcode.LENGTH) { i ->
-            dots.addView(View(a).apply { background = dot(false) }, LinearLayout.LayoutParams(a.dp(14), a.dp(14)).apply { if (i > 0) marginStart = a.dp(22) })
+            dots.addView(PinDot(a), LinearLayout.LayoutParams(a.dp(24), a.dp(24)).apply { if (i > 0) marginStart = a.dp(16) })
         }
         head.addView(dots, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = a.dp(20) })
         column.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -243,12 +245,6 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
         showStep()
     }
 
-    private fun dot(on: Boolean) = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setStroke(a.dp(2), a.col(R.color.ink))
-        setColor(if (on) a.col(R.color.ink) else Color.TRANSPARENT)
-    }
-
     private fun key(content: View, description: String, filled: Boolean = true, onClick: () -> Unit) = FrameLayout(a).apply {
         background = a.ripple(if (filled) a.col(R.color.card) else Color.TRANSPARENT, a.dpf(100f))
         addView(content, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
@@ -271,6 +267,9 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
         title.text = t
         setWords(error ?: w, error != null)
         entered = ""
+        // Each place gets one of Material's expressive shapes, a different one from its neighbour each time.
+        val picks = PinDot.SHAPES.shuffled().take(Passcode.LENGTH)
+        for (i in 0 until dots.childCount) (dots.getChildAt(i) as PinDot).shape = picks[i]
         fill()
         bioKey.visibility = if (bioOn) View.VISIBLE else View.INVISIBLE
         forgot.visibility = if (step == Step.ENTER || step == Step.CURRENT) View.VISIBLE else View.INVISIBLE
@@ -297,17 +296,8 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
     }
 
     private fun fill() {
-        for (i in 0 until dots.childCount) {
-            val d = dots.getChildAt(i)
-            val on = i < entered.length
-            val was = d.tag == true
-            d.tag = on
-            d.background = dot(on)
-            if (on && !was && !Motion.reduced(a)) {
-                d.scaleX = 1.35f; d.scaleY = 1.35f
-                d.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(Motion.emphasizedIn).start()
-            }
-        }
+        val animate = !Motion.reduced(a)
+        for (i in 0 until dots.childCount) (dots.getChildAt(i) as PinDot).set(i < entered.length, animate)
         dots.contentDescription = "${entered.length} of ${Passcode.LENGTH} digits entered"
     }
 
@@ -551,5 +541,71 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
             if (!on) { prefs.biometricUnlock = false; result(false); return }
             Biometrics.ask(a, "Turn On Fingerprint or Face", ok = { prefs.biometricUnlock = true; result(true) }, no = { result(false) })
         }
+    }
+}
+
+/**
+ * One digit's place in the passcode, as on Android's own lock screen in Material 3 Expressive: a small soft dot
+ * while it's empty, which springs up into one of Material's expressive shapes (a cookie, a clover, a flower...)
+ * when a digit is typed, turning a little as it morphs, and shrinks back into the dot when it's deleted.
+ */
+private class PinDot(ctx: Context) : View(ctx) {
+    companion object {
+        /** The shapes a digit can become: Material's rounder, even ones, which read well this small. */
+        val SHAPES: List<androidx.graphics.shapes.RoundedPolygon> by lazy {
+            listOf(MaterialShapes.COOKIE_4, MaterialShapes.COOKIE_6, MaterialShapes.COOKIE_9, MaterialShapes.CLOVER_4, MaterialShapes.CLOVER_8,
+                MaterialShapes.SUNNY, MaterialShapes.FLOWER, MaterialShapes.PUFFY, MaterialShapes.PUFFY_DIAMOND, MaterialShapes.GEM,
+                MaterialShapes.PENTAGON).map { MaterialShapes.normalize(it, true) }
+        }
+        private val CIRCLE by lazy { MaterialShapes.normalize(MaterialShapes.CIRCLE, true) }
+        /** How big the empty dot is, next to a typed digit's shape. */
+        private const val EMPTY = 0.4f
+    }
+
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val path = android.graphics.Path()
+    private val matrix = android.graphics.Matrix()
+    private val emptyColor = blendColors(ctx.col(R.color.muted), ctx.col(R.color.bg), 0.55f)
+    private val fullColor = ctx.col(R.color.ink)
+    private var morph: Morph? = null
+    /** 0 is the empty dot and 1 the digit's shape; on the way up the spring takes it a little past 1 and back. */
+    private var progress = 0f
+    private var anim: android.animation.ValueAnimator? = null
+    private var on = false
+
+    var shape: androidx.graphics.shapes.RoundedPolygon = SHAPES[0]
+        set(v) { field = v; morph = null; invalidate() }
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    fun set(on: Boolean, animate: Boolean) {
+        if (on == this.on) return
+        this.on = on
+        anim?.cancel()
+        val to = if (on) 1f else 0f
+        if (!animate) { progress = to; invalidate(); return }
+        anim = android.animation.ValueAnimator.ofFloat(progress, to).apply {
+            // Growing uses Material's fast spatial spring, which overshoots and settles; shrinking just eases away.
+            interpolator = if (on) Motion.spatialFast else Motion.effectsFast
+            duration = if (on) Motion.SPATIAL_FAST_MS else Motion.EFFECTS_FAST_MS + 50
+            addUpdateListener { progress = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val m = morph ?: Morph(CIRCLE, shape).also { morph = it }
+        val shapeDone = progress.coerceIn(0f, 1f)
+        val side = minOf(width, height) * (EMPTY + (1f - EMPTY) * progress)
+        path.rewind()
+        m.toPath(shapeDone, path)
+        matrix.setScale(side, side)
+        matrix.postTranslate(-side / 2f, -side / 2f)
+        // A quarter turn as it grows, as Material's shapes do when they change.
+        matrix.postRotate(-90f * (1f - shapeDone))
+        matrix.postTranslate(width / 2f, height / 2f)
+        path.transform(matrix)
+        paint.color = blendColors(emptyColor, fullColor, shapeDone)
+        canvas.drawPath(path, paint)
     }
 }

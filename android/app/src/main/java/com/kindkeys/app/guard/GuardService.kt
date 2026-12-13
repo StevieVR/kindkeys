@@ -588,10 +588,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     private fun worrying(q: String): Verdict? {
         val v = classifier.classify(q)
         if (v.notifyParent) return v
-        val hay = " " + q.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.joinToString(" ") + " "
-        SEARCH_STRUGGLING.firstOrNull { " $it " in hay }?.let { return Verdict(Level.WELLBEING, 1.0, it) }
-        (SEARCH_ADULT + Rules.ADULT).firstOrNull { " $it " in hay }?.let { return Verdict(Level.ALERT, 1.0, it) }
-        return null
+        return SearchCheck.check(q)
     }
 
     private fun reportSearch(q: String, pkg: String, v: Verdict) {
@@ -756,19 +753,6 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
 
     companion object {
         private val SEND = Regex("(?i)(^|[^a-z])send([^a-z]|$)|send_?button|btn_?send|send_?message|send_?btn")
-
-        /** Searches that suggest a child is struggling (whole words), on top of what the message check finds. */
-        val SEARCH_STRUGGLING = listOf(
-            "suicide", "suicidal", "self harm", "selfharm", "how to die", "painless death", "painless way to die", "end my life",
-            "kill myself", "cutting myself", "how to cut myself", "overdose", "how many pills", "pro ana", "thinspo", "how to starve",
-            "how to purge", "i hate myself", "nobody loves me",
-        )
-
-        /** Searches for adult content (whole words); Rules.ADULT's website words count too. */
-        val SEARCH_ADULT = listOf(
-            "nudes", "nude", "naked", "sex video", "sex videos", "porno", "boobs", "tits", "pussy", "dick pic", "dick pics",
-            "send nudes", "nsfw", "hentai", "only fans", "xxx",
-        )
 
         /** Browsers, and the id of their address bar. */
         val BROWSERS = mapOf(

@@ -59,4 +59,41 @@ class UsageTest {
         assertEquals(mapOf("com.game" to 5), day.minutes)
         assertEquals(2, day.opens["com.game"])
     }
+
+    @Test fun twoScreensOfOneAppAtOnceCountOnce() {
+        // A second screen comes up before the first is paused (split screen, or a screen over another).
+        val list = listOf(
+            shown("com.video", "Player", Shown.RESUMED, 0),
+            shown("com.video", "Comments", Shown.RESUMED, 2),
+            shown("com.video", "Player", Shown.PAUSED, 5),
+            shown("com.video", "Comments", Shown.PAUSED, 10),
+        )
+        assertEquals(mapOf("com.video" to 10), Usage.count(list, 0, 60 * min, emptySet()).minutes)
+    }
+
+    @Test fun aLateStopForAScreenNotShownTodayDoesntCountFromMidnight() {
+        // Paused before midnight, "stopped" hours later: it wasn't on screen at all today.
+        val list = listOf(shown("com.video", "Player", Shown.STOPPED, 300))
+        assertEquals(emptyMap<String, Int>(), Usage.count(list, 0, 400 * min, emptySet()).minutes)
+    }
+
+    @Test fun aPhoneThatWentOffWithoutWarningDoesntCountTheTimeItWasOff() {
+        // The video was playing; the battery went flat at about minute 20; the phone was switched on at minute 120.
+        val list = listOf(
+            shown("com.video", "Player", Shown.RESUMED, 0),
+            Shown("android", null, Shown.OTHER, 20 * min),
+            Shown("android", null, Shown.POWER, 120 * min),
+            shown("com.chat", "Chat", Shown.RESUMED, 121),
+            shown("com.chat", "Chat", Shown.PAUSED, 125),
+        )
+        assertEquals(mapOf("com.video" to 20, "com.chat" to 4), Usage.count(list, 0, 130 * min, emptySet()).minutes)
+    }
+
+    @Test fun minutesAddUpToTheWholeDay() {
+        // 8.8 + 1.4 + 0.8 + 0.6 minutes = 11.6: 11 minutes, not the 9 that rounding each app down gave.
+        val s = 1_000L
+        val m = Usage.wholeMinutes(mapOf("a" to 528 * s, "b" to 84 * s, "c" to 48 * s, "d" to 36 * s))
+        assertEquals(11, m.values.sum())
+        assertEquals(mapOf("a" to 9, "b" to 1, "c" to 1, "d" to 0), m)
+    }
 }

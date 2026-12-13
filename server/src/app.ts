@@ -137,6 +137,18 @@ export function localDay(tz: string | null | undefined, at: number): string {
   }
 }
 
+/** When the child's day that [at] falls in began, in their phone's time zone. */
+export function dayStart(tz: string | null | undefined, at: number): number {
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone: tz || "UTC", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date(at));
+    const n = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    return at - ((n("hour") * 60 + n("minute")) * 60 + n("second")) * 1000 - (at % 1000);
+  } catch {
+    return at - (at % DAY);
+  }
+}
+
 async function tooMany(c: Ctx, key: string, max: number, window: number): Promise<boolean> {
   const r = await c.db.first("SELECT COUNT(*) AS n FROM attempts WHERE key = ? AND at > ?", key, c.now - window);
   return (r?.n ?? 0) >= max;
@@ -700,8 +712,9 @@ async function family(c: Ctx, who: Parent): Promise<Result> {
   for (const ch of children) {
     const tz = devices.find((d) => d.child_id === ch.id && d.timezone)?.timezone ?? null;
     const day = localDay(tz, c.now);
-    const since = c.now - DAY;
-    const alerts = await c.db.first("SELECT COUNT(*) AS n FROM alerts WHERE child_id = ? AND received_at > ? AND level != 'info'", ch.id, since);
+    // Today's, from midnight where the child is, as the website's and apps' "today" are (not the last 24 hours).
+    const since = dayStart(tz, c.now);
+    const alerts = await c.db.first("SELECT COUNT(*) AS n FROM alerts WHERE child_id = ? AND COALESCE(occurred_at, received_at) >= ? AND level != 'info'", ch.id, since);
     kids.push({
       ...childJson(ch),
       devices: devices.filter((d) => d.child_id === ch.id).map(deviceJson),
@@ -869,7 +882,8 @@ async function usage(c: Ctx, who: Parent): Promise<Result> {
     ch.id, list[0]);
   return [200, {
     days: list.map((day) => {
-      const apps = rows.filter((r) => r.day === day).sort((a, b) => b.minutes - a.minutes)
+      // Apps used for under a minute come in at 0, so their earlier figure is put right; they aren't listed.
+      const apps = rows.filter((r) => r.day === day && r.minutes > 0).sort((a, b) => b.minutes - a.minutes)
         .map((r) => ({ package: r.package, name: r.name ?? r.package, minutes: r.minutes, opens: r.opens }));
       return { day, minutes: apps.reduce((s, a) => s + a.minutes, 0), apps };
     }),

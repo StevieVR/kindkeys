@@ -362,7 +362,8 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   .side-item.on .glyph { color: var(--label); }
   .side-item:active { transform: scale(.98); }
   .side-item small { color: var(--label3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-  .side-item .count { background: var(--label); color: var(--bg); border-radius: 999px; font-size: 12px; font-weight: 600; min-width: 20px; padding: 1px 7px; text-align: center; }
+  .side-item .count { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; height: 20px; min-width: 20px; padding: 0 6px;
+    background: var(--label); color: var(--bg); border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
   .side-label { color: var(--label3); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 22px 10px 6px; }
   .side-foot { margin-top: auto; padding: 8px 0 0; border-top: 1px solid var(--sep); font-size: 14px; }
   .side-me { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: none;

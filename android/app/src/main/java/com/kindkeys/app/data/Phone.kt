@@ -59,14 +59,18 @@ object Usage {
             ?: return Day(emptyMap(), emptyMap())
         val list = ArrayList<Shown>()
         val e = UsageEvents.Event()
+        var tick = 0L
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
             if (e.timeStamp > now) continue
             val kind = when (e.eventType) {
                 UsageEvents.Event.ACTIVITY_RESUMED -> Shown.RESUMED
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> Shown.PAUSED
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN -> Shown.SCREEN_OFF
-                else -> continue
+                UsageEvents.Event.ACTIVITY_PAUSED -> Shown.PAUSED
+                UsageEvents.Event.ACTIVITY_STOPPED -> Shown.STOPPED
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> Shown.SCREEN_OFF
+                UsageEvents.Event.DEVICE_SHUTDOWN, UsageEvents.Event.DEVICE_STARTUP -> Shown.POWER
+                // Anything else only says the phone was on then (see Shown.POWER); one every 10 seconds is plenty.
+                else -> if (e.timeStamp - tick >= 10_000) { tick = e.timeStamp; Shown.OTHER } else continue
             }
             list += Shown(e.packageName ?: continue, e.className, kind, e.timeStamp)
         }
@@ -110,48 +114,87 @@ object Usage {
 
     /** One of the phone's records of a screen being shown or hidden (for [count]). */
     class Shown(val pkg: String, val screen: String?, val kind: Int, val at: Long) {
-        companion object { const val RESUMED = 1; const val PAUSED = 2; const val SCREEN_OFF = 3 }
+        companion object {
+            const val RESUMED = 1; const val PAUSED = 2; const val SCREEN_OFF = 3; const val STOPPED = 4
+            /** The phone starting up, or shutting down (which Android may only write down when it next starts). */
+            const val POWER = 5
+            /** Something else happened: the phone was on then. */
+            const val OTHER = 6
+        }
     }
 
     /**
      * Adds up [list] (oldest first) into minutes and opens per app, from [start] to [now]. Apps in [skip] don't count,
      * and nor do times in [covered] (ReThink's block or lock screen was over them).
+     *
+     * An app counts while any of its screens is shown, once however many are. A screen hidden that wasn't seen shown
+     * today counts from midnight only if it was paused (shown until then); a late "stopped" for it doesn't. If the
+     * phone went off without warning (a crash, a flat battery), what was open counts until the last thing that
+     * happened before, not until the phone was switched on again.
      */
     fun count(list: List<Shown>, start: Long, now: Long, skip: Set<String>, covered: List<LongRange> = emptyList()): Day {
         val ms = HashMap<String, Long>()
         val opens = HashMap<String, Int>()
         val open = HashMap<String, Pair<String, Long>>() // screen -> (app, shown since)
+        val since = HashMap<String, Long>() // app -> on screen since, while any of its screens is
         val seen = HashSet<String>()
         var last: String? = null
+        var latest = start
+        var before = start // the last moment, before the latest one, that anything happened
         fun add(pkg: String, from: Long, to: Long) {
             if (to <= from) return
             val hidden = covered.sumOf { (minOf(to, it.last) - maxOf(from, it.first)).coerceAtLeast(0) }
             if (to - from > hidden) ms[pkg] = (ms[pkg] ?: 0) + (to - from - hidden)
         }
+        fun shown(key: String, pkg: String, at: Long) {
+            open[key] = pkg to at
+            since[pkg] = minOf(since[pkg] ?: at, at)
+        }
+        fun hidden(key: String, at: Long) {
+            val (pkg, from) = open.remove(key) ?: return
+            if (open.values.none { it.first == pkg }) since.remove(pkg)?.let { add(pkg, it, maxOf(at, from)) }
+        }
+        fun allHidden(at: Long) {
+            for (key in open.keys.toList()) hidden(key, at)
+            last = null
+        }
         for (e in list) {
+            if (e.at > latest) { before = latest; latest = e.at }
             val key = e.pkg + "/" + (e.screen ?: "")
             when (e.kind) {
                 Shown.RESUMED -> {
-                    if (key !in open) open[key] = e.pkg to e.at
+                    if (key !in open) shown(key, e.pkg, e.at)
                     if (e.pkg != last && e.pkg !in skip) opens[e.pkg] = (opens[e.pkg] ?: 0) + 1
                     last = e.pkg
                     seen += key
                 }
-                Shown.PAUSED -> {
-                    val from = open.remove(key)?.second ?: if (key !in seen) start else null // shown since before midnight
-                    if (from != null) add(e.pkg, from, e.at)
+                Shown.PAUSED, Shown.STOPPED -> {
+                    if (key in open) hidden(key, e.at)
+                    else if (e.kind == Shown.PAUSED && key !in seen) { shown(key, e.pkg, start); hidden(key, e.at) } // shown since before midnight
                     seen += key
                 }
-                Shown.SCREEN_OFF -> {
-                    for ((_, v) in open) add(v.first, v.second, e.at)
-                    open.clear()
-                    last = null
-                }
+                Shown.SCREEN_OFF -> allHidden(e.at)
+                Shown.POWER -> allHidden(before)
             }
         }
-        for ((_, v) in open) add(v.first, v.second, now)
-        val minutes = ms.filterKeys { it !in skip }.mapValues { (it.value / 60_000).toInt() }.filterValues { it > 0 }
-        return Day(minutes, opens)
+        for (key in open.keys.toList()) hidden(key, now)
+        return Day(wholeMinutes(ms.filterKeys { it !in skip }), opens)
+    }
+
+    /**
+     * Whole minutes per app that add up to the day's whole minutes. Rounding each app down by itself lost up to a minute
+     * an app (and every app used for under a minute), so a phone with many apps showed far less than it was used.
+     * Apps used for under a minute are kept, at 0, so the server's figure for them is put right too.
+     */
+    fun wholeMinutes(ms: Map<String, Long>): Map<String, Int> {
+        val out = ms.mapValues { (it.value / 60_000).toInt() }.toMutableMap()
+        var left = (ms.values.sum() / 60_000).toInt() - out.values.sum()
+        for (pkg in ms.keys.sortedByDescending { ms.getValue(it) % 60_000 }) {
+            if (left <= 0) break
+            out[pkg] = out.getValue(pkg) + 1
+            left--
+        }
+        return out
     }
 
     /** Packages that never count: ReThink, home screens, the system UI and keyboards. */
