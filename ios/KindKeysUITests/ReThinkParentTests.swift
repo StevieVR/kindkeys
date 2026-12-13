@@ -30,7 +30,8 @@ final class ReThinkParentTests: XCTestCase {
         shot("parent-start")
         tap("parent.signup", "Create Account")
         type("account.name", "Sam Taylor")
-        type("account.email", "sam\(Int(Date().timeIntervalSince1970))@example.com")
+        let email = "sam\(Int(Date().timeIntervalSince1970))@example.com"
+        type("account.email", email)
         let password = app.secureTextFields["account.password"]
         XCTAssertTrue(password.waitForExistence(timeout: 10))
         password.tap()
@@ -41,7 +42,13 @@ final class ReThinkParentTests: XCTestCase {
             password.typeText("correct horse battery")
         }
         shot("parent-create-account")
-        tap("account.submit", "the Create Account button")
+        tap("account.submit", "the Continue button")
+
+        // A code goes to the email, to show it's theirs. The test server keeps emails (--test-mail): type its code.
+        let code = try emailedCode(server: server, to: email)
+        type("signup.code", code)
+        shot("parent-email-code")
+        tap("signup.submit", "the Create Account button")
 
         // Straight on to a passcode for opening ReThink on this iPhone (no recovery key: a forgotten
         // password gets a code by email).
@@ -168,6 +175,24 @@ final class ReThinkParentTests: XCTestCase {
             sleep(1)
         }
         field.typeText(text)
+    }
+
+    /// The code in the newest email the test server kept for [to], once it's there.
+    private func emailedCode(server: String, to: String) throws -> String {
+        let url = URL(string: server + "/test/mail?to=" + (to.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? to))!
+        for _ in 0..<15 {
+            var subject: String?
+            let done = expectation(description: "the emailed code")
+            URLSession.shared.dataTask(with: url) { data, _, _ in
+                subject = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["subject"] as? String
+                done.fulfill()
+            }.resume()
+            wait(for: [done], timeout: 20)
+            if let code = subject?.prefix(6), code.count == 6, code.allSatisfy(\.isNumber) { return String(code) }
+            sleep(1)
+        }
+        throw NSError(domain: "ReThinkParentTests", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "No code was emailed to \(to): is the test server started with --test-mail?"])
     }
 
     private func shot(_ name: String) {

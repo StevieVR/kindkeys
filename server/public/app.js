@@ -866,24 +866,31 @@ function signedIn(token) {
 }
 
 /**
- * Signing in, creating an account, and a forgotten password: "forgot" asks for the email and sends a code to it,
+ * Signing in, creating an account, and a forgotten password: "signup" emails a code, then "verify" takes it and
+ * makes the account (`account` is what was typed on "signup"); "forgot" asks for the email and sends a code to it,
  * then "code" takes that code and a new password.
  */
-function authPage(mode = "signin", sentTo = "") {
+function authPage(mode = "signin", sentTo = "", account = null) {
   const err = errorBox();
   const newPassword = mode === "signup" || mode === "code";
-  const name = h("input", { type: "text", placeholder: "Name", autocomplete: "name" });
+  const name = h("input", { type: "text", placeholder: "Name", autocomplete: "name", value: account?.name ?? "" });
   const email = h("input", { type: "email", placeholder: "Email", autocomplete: "username", value: sentTo });
   const password = h("input", { type: "password", placeholder: mode === "code" ? "New password (8 or more characters)" : newPassword ? "Password (8 or more characters)" : "Password", autocomplete: newPassword ? "new-password" : "current-password" });
   const code = h("input", { type: "text", placeholder: "6-digit code", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7" });
-  const submit = h("button", { class: "btn", type: "submit" }, { signup: "Create Account", forgot: "Send Code", code: "Reset Password" }[mode] ?? "Sign In");
+  const submit = h("button", { class: "btn", type: "submit" }, { signup: "Continue", verify: "Create Account", forgot: "Send Code", code: "Reset Password" }[mode] ?? "Sign In");
+  if (mode === "signup" && account) password.value = account.password;
   const form = h("form", {
     onsubmit: async (e) => {
       e.preventDefault();
       submit.disabled = true;
       try {
         if (mode === "signup") {
-          const r = await api("POST", "/v1/auth/signup", { name: name.value, email: email.value, password: password.value, deviceName: "Web browser" });
+          const typed = { name: name.value, email: email.value.trim(), password: password.value };
+          await api("POST", "/v1/auth/signup/code", typed);
+          move = "push";
+          authPage("verify", typed.email, typed);
+        } else if (mode === "verify") {
+          const r = await api("POST", "/v1/auth/signup", { ...account, code: code.value, deviceName: "Web browser" });
           await leaveAuth();
           signedIn(r.token);
         } else if (mode === "forgot") {
@@ -906,25 +913,36 @@ function authPage(mode = "signin", sentTo = "") {
       }
     },
   },
-  section(null, (mode === "code" ? [row(code), row(password)] : mode === "forgot" ? [row(email)]
+  section(null, (mode === "code" ? [row(code), row(password)] : mode === "verify" ? [row(code)] : mode === "forgot" ? [row(email)]
     : [mode === "signup" ? row(name) : null, row(email), row(password)]).filter(Boolean),
     mode === "signup" ? ["By creating an account, you confirm you're 18 or over and have read the ",
       h("a", { href: "/privacy.html", target: "_blank", rel: "noopener" }, "Privacy Policy"), "."] : null),
   err, submit);
   show(h("div", { class: "center-page" },
     logo(),
-    h("h1", { class: "large", style: "text-align:center" }, mode === "signup" ? "Create Account" : mode === "forgot" || mode === "code" ? "Reset Password" : "ReThink"),
+    h("h1", { class: "large", style: "text-align:center" }, mode === "signup" ? "Create Account" : mode === "verify" ? "Check Your Email" : mode === "forgot" || mode === "code" ? "Reset Password" : "ReThink"),
     h("p", { class: "subtitle", style: "text-align:center;margin-top:-6px" },
       mode === "forgot" ? "Enter your account's email, and we'll send you a code to reset your password."
         : mode === "code" ? `Enter the code we emailed to ${sentTo} and a new password.`
-          : "Keeping parents updated and kids safer online."),
+          : mode === "verify" ? `Enter the 6-digit code we emailed to ${sentTo}. It works for 15 minutes.`
+            : "Keeping parents updated and kids safer online."),
     form,
     h("div", { style: "text-align:center;margin-top:20px;display:grid;gap:10px" },
       mode !== "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signin"); } }, "Sign in instead") : null,
-      mode !== "signup" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signup"); } }, "Create an account") : null,
+      mode !== "signup" && mode !== "verify" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signup"); } }, "Create an account") : null,
       mode === "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("forgot"); } }, "Forgot password?") : null,
-      mode === "code" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("forgot", sentTo); } }, "Send a new code") : null)));
-  (mode === "signup" ? name : mode === "code" ? code : email).focus({ preventScroll: true });
+      mode === "code" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("forgot", sentTo); } }, "Send a new code") : null,
+      mode === "verify" ? h("a", { href: "#", onclick: async (e) => {
+        e.preventDefault();
+        try {
+          await api("POST", "/v1/auth/signup/code", account);
+          $app.querySelector(".center-page .subtitle").textContent = `We emailed a new code to ${sentTo}. It works for 15 minutes.`;
+          code.value = "";
+          code.focus();
+        } catch (e2) { showError(err, e2); }
+      } }, "Send a new code") : null,
+      mode === "verify" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signup", sentTo, account); } }, "Use a different email") : null)));
+  (mode === "signup" ? name : mode === "code" || mode === "verify" ? code : email).focus({ preventScroll: true });
   if (!titleShown) {
     // Opening the website: the logo settles in, the title appears word by word, and the rest rises in after it.
     titleShown = true;

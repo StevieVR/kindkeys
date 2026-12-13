@@ -10,7 +10,7 @@ own computer for testing. The same code (`src/app.ts`) runs in both.
 
 ```sh
 cd server
-node src/node.ts --db :memory:     # a throwaway database; leave out --db to keep data in data/rethink.db
+node src/node.ts --db :memory: --test-mail   # a throwaway database; leave out --db to keep data in data/rethink.db
 node scripts/demo.ts               # in a second window: a made-up family to look around
 ```
 
@@ -46,12 +46,14 @@ Privacy Addendum allows), then give Pages its keys: `npx wrangler pages secret p
 and `npx wrangler pages secret put TURNSTILE_SECRET` in `server/pages`. On this computer, set the same two
 environment variables before `node src/node.ts`.
 
-**Emails** (the code for a forgotten password) go through [Resend](https://resend.com): its free plan sends
+**Emails** (the code that shows a new account's email is the parent's, and the code for a forgotten password) go through [Resend](https://resend.com): its free plan sends
 100 a day. Make an account, add and verify a domain you own (Resend shows the DNS records to add), make an
 API key that can only send, then `npx wrangler pages secret put RESEND_API_KEY` and
 `npx wrangler pages secret put MAIL_FROM` (like `ReThink <noreply@your-domain>`) in `server/pages`. Until
-they're set, the website and apps say passwords can't be reset yet. On this computer, without them, the
-server shows each code in its own window instead of emailing it.
+they're set, the website and apps say new accounts can't be made and passwords can't be reset yet. On this
+computer, without them, the server shows each code in its own window instead of emailing it. With `--test-mail`
+(for tests, and `scripts/demo.ts`), emails are kept instead, and this computer can read the newest one to an
+address at `/test/mail?to=...`.
 
 **Instant changes on Android phones** (rules, Lock, Make Sound, the live map) and **SOS and alerts on parents'
 Android phones within seconds** use Firebase Cloud Messaging, which is free. Without it, a child's phone still

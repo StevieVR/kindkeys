@@ -3,6 +3,8 @@
 //   node src/node.ts --host 0.0.0.0        phones on the same Wi-Fi can too
 //   node src/node.ts --port 9000 --db data/test.db   (--db :memory: keeps nothing)
 //   node src/node.ts --log                 prints each request's method, path and status (never its query or body)
+//   node src/node.ts --test-mail           for tests: emails are kept, not sent, and this computer can read the
+//                                          newest one to an address at /test/mail?to=... (to type its code)
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
@@ -24,6 +26,7 @@ const host = arg("host", "127.0.0.1");
 const port = Number(arg("port", process.env.PORT ?? "8787"));
 const dbPath = arg("db", join(root, "data", "rethink.db"));
 const logRequests = process.argv.includes("--log");
+const testMail = process.argv.includes("--test-mail");
 
 if (dbPath !== ":memory:") mkdirSync(dirname(resolve(dbPath)), { recursive: true });
 const sqlite = new DatabaseSync(dbPath);
@@ -35,7 +38,10 @@ await purge(db);
 const captcha = turnstile(process.env.TURNSTILE_SITE_KEY, process.env.TURNSTILE_SECRET);
 // Reset codes by email with Resend's keys; without them, the code is shown here instead (not who it's for).
 const shown: Mailer = { async send(_to, subject) { console.log(`Email not sent (emails aren't set up on this computer): "${subject}"`); return true; } };
-const mail = resend(process.env.RESEND_API_KEY, process.env.MAIL_FROM) ?? shown;
+// For tests (--test-mail): the newest email to each address, kept for /test/mail instead of sent.
+const kept = new Map<string, { subject: string; text: string }>();
+const keep: Mailer = { async send(to, subject, text) { kept.set(to.toLowerCase(), { subject, text }); console.log(`Email kept for the tests: "${subject}"`); return true; } };
+const mail = testMail ? keep : resend(process.env.RESEND_API_KEY, process.env.MAIL_FROM) ?? shown;
 // Waking phones with Firebase, if its service account key (the JSON) is given. Without it, each push is shown here
 // instead (what it says, never the phone's address), and phones check in by themselves as usual.
 const pretend: Pusher = { async send(_token, data) { console.log(`Push not sent (Firebase isn't set up on this computer): ${JSON.stringify(data)}`); return "ok"; } };
@@ -74,6 +80,13 @@ const server = createServer(async (req, res) => {
     const override = req.headers["x-http-method-override"];
     if (typeof override === "string") headers["x-http-method-override"] = override;
     const method = req.method ?? "GET";
+    // The newest email to an address, for tests that type its code: only with --test-mail, and only from this computer.
+    if (testMail && method === "GET" && (req.url ?? "").startsWith("/test/mail?")
+        && ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "")) {
+      const email = kept.get((new URL(req.url!, "http://local").searchParams.get("to") ?? "").trim().toLowerCase());
+      res.writeHead(email ? 200 : 404, { "Content-Type": "application/json" }).end(JSON.stringify(email ?? { error: "No email to that address" }));
+      return;
+    }
     const request = new Request(`http://${req.headers.host ?? `${host}:${port}`}${req.url ?? "/"}`, {
       method, headers, body: method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks),
     });

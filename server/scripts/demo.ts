@@ -1,5 +1,5 @@
 // Fills a local ReThink server with a made-up family, to try the parent website and app.
-//   node src/node.ts --db :memory:        (in one window)
+//   node src/node.ts --db :memory: --test-mail   (in one window: --test-mail lets this read the new account's code)
 //   node scripts/demo.ts                  (in another; or: node scripts/demo.ts http://127.0.0.1:8787)
 // Then sign in on the website as demo@example.com with the password "demo-password".
 // Only for a server on your own computer: it refuses any other address.
@@ -24,7 +24,10 @@ async function call(method: string, path: string, token: string | null, body?: u
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const day = (ago: number) => new Date(Date.now() - ago * 86400000).toLocaleDateString("en-CA", { timeZone: tz });
 
-const { token } = await call("POST", "/v1/auth/signup", null, { name: "Sam Rivera", email: "demo@example.com", password: "demo-password" });
+const demo = { name: "Sam Rivera", email: "demo@example.com", password: "demo-password" };
+await call("POST", "/v1/auth/signup/code", null, demo);
+const { subject } = await call("GET", "/test/mail?to=" + demo.email, null);
+const { token } = await call("POST", "/v1/auth/signup", null, { ...demo, code: subject.slice(0, 6) });
 const { child: alex } = await call("POST", "/v1/children", token, { name: "Alex", birthYear: new Date().getFullYear() - 12 });
 await call("POST", "/v1/children", token, { name: "Maya", birthYear: new Date().getFullYear() - 9 });
 

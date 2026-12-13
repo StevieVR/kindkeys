@@ -461,13 +461,61 @@ async function addAlert(c: Ctx, dev: Row, level: string, message: string,
 
 // ---- accounts --------------------------------------------------------------------------------------
 
-async function signUp(c: Ctx): Promise<Result> {
+/** What a new account needs, checked before a code is sent and again when the account is made. */
+function newAccount(c: Ctx): { email: string; name: string; password: string } {
   const email = cleanEmail(c.body.email);
-  const name = need(c.body.name, 60, "Your name");
-  const password = checkPassword(c.body.password, email);
-  await guard(c, "Too many new accounts from here. Try again later.", { key: "signup:" + c.ip, captchaAfter: 3, max: 20, window: HOUR });
+  return { email, name: need(c.body.name, 60, "Your name"), password: checkPassword(c.body.password, email) };
+}
+
+async function notTaken(c: Ctx, email: string): Promise<void> {
   if (await c.db.first("SELECT 1 FROM parents WHERE email = ?", email)) throw new HttpError(409, "There's already an account with this email. Sign in instead.");
-  await failed(c, "signup:" + c.ip); // counts sign-ups, not only failures
+}
+
+/**
+ * A new account, step 1: email a 6-digit code to show the email is the parent's. Nothing is kept but the code's
+ * hash: the name and password come again with the code.
+ */
+async function signUpCode(c: Ctx): Promise<Result> {
+  const { email, name } = newAccount(c);
+  const key = "signup-code:" + email, here = "signup:" + c.ip;
+  await guard(c, "Too many codes asked for. Wait an hour and try again.",
+    { key, captchaAfter: 2, max: 5, window: HOUR }, { key: here, captchaAfter: 3, max: 20, window: HOUR });
+  await notTaken(c, email);
+  await failed(c, key, here); // counts codes asked for, not only failures
+  if (!c.mail) throw new HttpError(503, "ReThink can't send emails yet, so new accounts can't be made. Try again later.");
+  const code = randomDigits(6);
+  await c.db.run(
+    `INSERT INTO signup_codes (email, code_hash, expires_at, tries) VALUES (?, ?, ?, 0)
+     ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, tries = 0`,
+    email, await sha256(`${email}:${code}`), c.now + CODE_FOR);
+  const first = name.split(/\s+/)[0];
+  const sent = await c.mail.send(email, `${code} is your ReThink code`,
+    `Hi ${first},\n\nYour code to finish creating your ReThink account is ${code}. It works for 15 minutes.\n\n` +
+    `If you didn't ask for it, ignore this email: no account will be made.\n\nReThink`,
+    codeEmail(first, code, "Here's your code to finish creating your ReThink account. It works for 15 minutes.",
+      "If you didn't ask for it, ignore this email: no account will be made."));
+  if (!sent) throw new HttpError(502, "The email couldn't be sent. Try again in a minute.");
+  return ok;
+}
+
+/** A new account, step 2: the code from the email, with the name, email and password again. */
+async function signUp(c: Ctx): Promise<Result> {
+  const { email, name, password } = newAccount(c);
+  const key = "signup-try:" + email, here = "signup-try-ip:" + c.ip;
+  await guard(c, "Too many tries. Wait an hour, then ask for a new code.",
+    { key, captchaAfter: 3, max: 10, window: HOUR }, { key: here, captchaAfter: 10, max: 50, window: HOUR });
+  await notTaken(c, email);
+  const code = text(c.body.code, 20).replace(/\D/g, "");
+  if (!code) throw new HttpError(400, "Enter the 6-digit code we emailed you.");
+  const row = await c.db.first("SELECT * FROM signup_codes WHERE email = ?", email);
+  const usable = row && row.expires_at >= c.now && row.tries < 5;
+  if (!usable || !sameText(await sha256(`${email}:${code}`), row.code_hash)) {
+    await failed(c, key, here);
+    if (usable) await c.db.run("UPDATE signup_codes SET tries = tries + 1 WHERE email = ?", email);
+    throw new HttpError(401, row && !usable ? "That code has run out. Ask for a new one." : "That code isn't right. Check the email and try again.");
+  }
+  await c.db.run("DELETE FROM signup_codes WHERE email = ?", email);
+  await forgive(c, key);
   const id = randomId(), family = randomId();
   await c.db.run("INSERT INTO parents (id, email, name, password, recovery, created_at) VALUES (?, ?, ?, ?, '', ?)",
     id, email, name, await hashPassword(password), c.now);
@@ -511,28 +559,29 @@ async function resetStart(c: Ctx): Promise<Result> {
     await c.db.run(
       `INSERT INTO reset_codes (parent_id, code_hash, expires_at, tries) VALUES (?, ?, ?, 0)
        ON CONFLICT(parent_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, tries = 0`,
-      p.id, await sha256(`${p.id}:${code}`), c.now + RESET_FOR);
+      p.id, await sha256(`${p.id}:${code}`), c.now + CODE_FOR);
     const first = String(p.name).split(/\s+/)[0];
     const sent = await c.mail.send(email, `${code} is your ReThink code`,
       `Hi ${first},\n\nYour code to reset your ReThink password is ${code}. It works for 15 minutes.\n\n` +
       `If you didn't ask for it, ignore this email: your password hasn't changed.\n\nReThink`,
-      resetEmail(first, code));
+      codeEmail(first, code, "Here's your code to reset your ReThink password. It works for 15 minutes.",
+        "If you didn't ask for it, ignore this email: your password hasn't changed."));
     if (!sent) throw new HttpError(502, "The email couldn't be sent. Try again in a minute.");
   }
   return ok;
 }
 
-const RESET_FOR = 15 * MIN;
+const CODE_FOR = 15 * MIN;
 
-/** The reset email, in plain black and white. */
-function resetEmail(first: string, code: string): string {
+/** An email with a code (a new account, a forgotten password), in plain black and white. */
+function codeEmail(first: string, code: string, says: string, otherwise: string): string {
   const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
   return `<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f4f5f7;font-family:-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#111">
 <div style="max-width:440px;margin:0 auto;background:#fff;border-radius:24px;padding:32px">
 <p style="margin:0 0 16px;font-size:16px">Hi ${esc(first)},</p>
-<p style="margin:0 0 24px;font-size:16px;line-height:1.5">Here's your code to reset your ReThink password. It works for 15 minutes.</p>
+<p style="margin:0 0 24px;font-size:16px;line-height:1.5">${esc(says)}</p>
 <p style="margin:0 0 24px;font-size:36px;font-weight:600;letter-spacing:8px;text-align:center">${code}</p>
-<p style="margin:0;font-size:14px;line-height:1.5;color:#5e6573">If you didn't ask for it, ignore this email: your password hasn't changed.</p>
+<p style="margin:0;font-size:14px;line-height:1.5;color:#5e6573">${esc(otherwise)}</p>
 </div></body></html>`;
 }
 
@@ -1421,6 +1470,7 @@ async function noticeQuietPhones(c: Ctx, familyId: string): Promise<void> {
 const ID = "([0-9a-f]{18})";
 const ROUTES: Route[] = [
   ["GET", /^\/healthz$/, "none", async () => [200, { ok: true, version: VERSION }]],
+  ["POST", /^\/v1\/auth\/signup\/code$/, "none", signUpCode],
   ["POST", /^\/v1\/auth\/signup$/, "none", signUp],
   ["POST", /^\/v1\/auth\/signin$/, "none", signIn],
   ["POST", /^\/v1\/auth\/reset$/, "none", resetStart],
@@ -1544,6 +1594,7 @@ export async function purge(db: Db, now = Date.now()): Promise<void> {
   await db.run("DELETE FROM attempts WHERE at < ?", now - DAY);
   await db.run("DELETE FROM unlink_codes WHERE expires_at < ?", now);
   await db.run("DELETE FROM reset_codes WHERE expires_at < ?", now);
+  await db.run("DELETE FROM signup_codes WHERE expires_at < ?", now);
   await db.run(`DELETE FROM photos WHERE created_at < ? AND id NOT IN (SELECT photo FROM parents WHERE photo IS NOT NULL)
     AND id NOT IN (SELECT photo FROM children WHERE photo IS NOT NULL)`, now - KEEP.requests - DAY);
 }
