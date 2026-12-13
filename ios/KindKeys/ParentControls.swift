@@ -464,7 +464,7 @@ struct ParentSettingsTab: View {
                     if let invite {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(invite).font(.title2.monospaced().weight(.semibold)).textSelection(.enabled)
-                            Text("They create a ReThink account, then enter this code in Settings › Join a Family. It works once, for 7 days.")
+                            Text("They sign up for ReThink, then enter this code in Settings › Join a Family. It works once, for 7 days.")
                                 .font(.footnote).foregroundStyle(.secondary)
                             ShareLink(item: "Join our family on ReThink with this code: \(invite)") { Label("Share Code", systemImage: "square.and.arrow.up") }
                         }

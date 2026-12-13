@@ -809,7 +809,9 @@ struct ChildDetailView: View {
         } header: {
             Text("Location")
         } footer: {
-            Text("\(d.child.name) is asked before their phone shares its location, and can see that it's on. Add places like Home or School to be told when they arrive or leave; swipe left on one to remove it.")
+            if policy.wrappedValue.location.enabled, !(policy.wrappedValue.location.places ?? []).isEmpty {
+                Text("Swipe left on a place to remove it.")
+            }
         }
     }
 
