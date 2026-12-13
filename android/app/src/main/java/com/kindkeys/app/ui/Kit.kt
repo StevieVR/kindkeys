@@ -258,9 +258,9 @@ class Silhouette : android.graphics.drawable.Drawable() {
 }
 
 /**
- * Google's Material 3 outlined text box (TextInputLayout), as on Pixel phones: a fine outline with the label in
- * it, which rises into the top edge once the box is chosen or has something in it. A password box has the eye
- * that shows or hides what's typed. The box is the text field's parent: see [boxed].
+ * Google's Material 3 text box (TextInputLayout), filled, in Material 3 Expressive's rounder shape, with the label
+ * in it, which rises once the box is chosen or has something in it. A password box has the eye that shows or
+ * hides what's typed. The box is the text field's parent: see [boxed].
  */
 fun Context.outlinedField(label: String, type: Int = InputType.TYPE_CLASS_TEXT, value: String = ""): EditText {
     // Google's filled text box, in Material 3 Expressive's rounder shape: a soft fill rounded all round, no lines.
@@ -409,8 +409,8 @@ class ToggleSwitch(context: Context) : View(context) {
         pressing?.cancel()
         if (Motion.reduced(context)) { press = target; invalidate(); return }
         pressing = ValueAnimator.ofFloat(press, target).apply {
-            duration = 120
-            interpolator = Motion.easeOut
+            duration = Motion.SPATIAL_FAST_MS
+            interpolator = Motion.spatialFast
             addUpdateListener { press = it.animatedValue as Float; invalidate() }
             start()
         }
@@ -459,8 +459,9 @@ fun Context.ripple(color: Int, radius: Float, radii: FloatArray? = null): Ripple
 private fun GradientDrawable.setRadii(r: FloatArray) { cornerRadii = floatArrayOf(r[0], r[0], r[1], r[1], r[2], r[2], r[3], r[3]) }
 
 /**
- * Material's buttons, as full pills: [prominent] is filled (black, white in dark mode), otherwise a "tonal"
- * button, black words on a soft grey; [destructive] ones are red.
+ * Material 3 Expressive's buttons, round: [prominent] is filled (black, white in dark mode), otherwise a "tonal"
+ * button, black words on a soft grey; [destructive] ones are red. Medium size (56 tall), or small (40) for [small].
+ * Under a finger it squares up a little and springs back round when let go, as Expressive buttons do.
  */
 fun Context.capsule(label: String, prominent: Boolean = true, destructive: Boolean = false, small: Boolean = false, onClick: (TextView) -> Unit) =
     TextView(this).apply {
@@ -476,12 +477,44 @@ fun Context.capsule(label: String, prominent: Boolean = true, destructive: Boole
         setPadding(dp(if (small) 16 else 24), 0, dp(if (small) 16 else 24), 0)
         minHeight = dp(if (small) 40 else 56)
         isClickable = true
+        morphWhenPressed(dpf(if (small) 8f else 12f))
         setOnClickListener {
             if (!isEnabled) return@setOnClickListener
             (context as? IosActivity)?.hint(IosActivity.Move.PUSH)
             onClick(this)
         }
     }
+
+/**
+ * Material 3 Expressive's pressed shape: while a finger is on it, a round button's corners spring in to [pressed]
+ * (8 dp for small buttons, 12 for medium), and back out to round when it lets go. The button's background is a
+ * [ripple] whose shape and mask follow.
+ */
+@android.annotation.SuppressLint("ClickableViewAccessibility")
+fun View.morphWhenPressed(pressed: Float) {
+    var anim: ValueAnimator? = null
+    var r = -1f
+    fun shapes() = (background as? RippleDrawable)?.let { listOfNotNull(it.getDrawable(0) as? GradientDrawable, it.findDrawableByLayerId(android.R.id.mask) as? GradientDrawable) } ?: emptyList()
+    fun to(target: Float) {
+        val round = height / 2f
+        val from = if (r < 0f) round else r
+        anim?.cancel()
+        if (Motion.reduced(context) || height == 0) { r = target; shapes().forEach { it.cornerRadius = r }; return }
+        anim = ValueAnimator.ofFloat(from, target).apply {
+            duration = Motion.SPATIAL_FAST_MS
+            interpolator = Motion.spatialFast
+            addUpdateListener { r = (it.animatedValue as Float).coerceIn(0f, round); shapes().forEach { s -> s.cornerRadius = r } }
+            start()
+        }
+    }
+    setOnTouchListener { _, e ->
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> if (isEnabled) to(pressed)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> to(height / 2f)
+        }
+        false
+    }
+}
 
 /** A card's surface: its colour, rounded [radius], without an edge (Material sets cards apart by colour). */
 fun Context.chip(radius: Float = 12f, color: Int = R.color.card): Drawable = GradientDrawable().apply {
@@ -541,6 +574,47 @@ object Motion {
     val toggle = Spring(0.35f, 0.85f)
     /** A pull-down menu springing out of its row. */
     val menu = Spring(0.4f, 0.8f)
+
+    /*
+     * Material 3 Expressive's springs, as the curves and lengths Google gives for them (m3.material.io, motion
+     * specs): "spatial" ones for things that move, grow or change shape, which overshoot a touch and settle, and
+     * "effects" ones for fading and colour, which don't. Whole pages moving keep the emphasized curves above, as
+     * Material's own page transitions still do.
+     */
+    val spatialFast = android.view.animation.PathInterpolator(0.42f, 1.67f, 0.21f, 0.90f)
+    const val SPATIAL_FAST_MS = 350L
+    val spatial = android.view.animation.PathInterpolator(0.38f, 1.21f, 0.22f, 1.00f)
+    const val SPATIAL_MS = 500L
+    val effectsFast = android.view.animation.PathInterpolator(0.31f, 0.94f, 0.34f, 1.00f)
+    const val EFFECTS_FAST_MS = 150L
+    val effects = android.view.animation.PathInterpolator(0.34f, 0.80f, 0.34f, 1.00f)
+    const val EFFECTS_MS = 200L
+    /** The calmer "standard" spatial spring, kept from going past its end: for a sheet, whose foot must stay on the bottom edge. */
+    val spatialCalm = android.animation.TimeInterpolator { minOf(1f, calm.getInterpolation(it)) }
+    private val calm = android.view.animation.PathInterpolator(0.27f, 1.06f, 0.18f, 1.00f)
+
+    /** Fades [v] to [to] on the effects spring, apart from anything moving it. */
+    fun fade(v: View, to: Float, ms: Long = EFFECTS_MS, then: (() -> Unit)? = null): android.animation.ObjectAnimator =
+        android.animation.ObjectAnimator.ofFloat(v, View.ALPHA, to).apply {
+            duration = ms
+            interpolator = if (ms <= EFFECTS_FAST_MS) effectsFast else effects
+            if (then != null) addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) = then()
+            })
+            start()
+        }
+
+    /** Something small arriving (a note, a card): it rises [dy] and grows from [scale] on the spatial spring as it fades in. */
+    fun arrive(v: View, dy: Float, scale: Float = 0.96f) {
+        v.alpha = 0f; v.translationY = dy; v.scaleX = scale; v.scaleY = scale
+        v.animate().translationY(0f).scaleX(1f).scaleY(1f).setDuration(SPATIAL_MS).setInterpolator(spatial).withLayer().start()
+        fade(v, 1f)
+    }
+
+    /** Something small leaving: it fades as it drops [dy], quickly, then [then]. */
+    fun leave(v: View, dy: Float, then: () -> Unit) {
+        v.animate().alpha(0f).translationY(dy).setDuration(EFFECTS_FAST_MS).setInterpolator(effectsFast).withLayer().withEndAction(then).start()
+    }
 
     /** Reduce Motion: Android's "Remove animations" (animator duration scale 0). */
     fun reduced(ctx: Context) =
@@ -609,8 +683,9 @@ class Page(
             alpha = if (large) 0f else 1f
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
         }
+        // Material 3's small app bar: the back button 4 dp in, the title 4 dp after it (16 dp in without one).
         bar.addView(smallTitle, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight, Gravity.TOP).apply {
-            marginStart = ctx.dp(if (back != null) 64 else 20); marginEnd = ctx.dp(if (action != null) 96 else 16)
+            marginStart = ctx.dp(if (back != null) 56 else 16); marginEnd = ctx.dp(if (action != null) 96 else 16)
         })
         if (back != null) {
             // Material's back arrow, in a round touch area that ripples.
@@ -620,21 +695,22 @@ class Page(
                 isClickable = true; contentDescription = "Back"
                 setOnClickListener { (activity as? IosActivity)?.hint(IosActivity.Move.POP); back() }
             }
-            bar.addView(b, FrameLayout.LayoutParams(ctx.dp(48), ctx.dp(48), Gravity.TOP or Gravity.START).apply { marginStart = ctx.dp(8); topMargin = ctx.dp(8) })
+            bar.addView(b, FrameLayout.LayoutParams(ctx.dp(48), ctx.dp(48), Gravity.TOP or Gravity.START).apply { marginStart = ctx.dp(4); topMargin = ctx.dp(8) })
         }
         if (action != null) {
             // A text button, as Material's top app bars have.
             bar.addView(TextView(ctx).apply {
                 text = action.first; textSize = 14f; typeface = Fonts.medium; setTextColor(ctx.col(R.color.ink))
-                gravity = Gravity.CENTER; setPadding(ctx.dp(16), 0, ctx.dp(16), 0); isClickable = true
+                gravity = Gravity.CENTER; setPadding(ctx.dp(12), 0, ctx.dp(12), 0); isClickable = true
                 background = ctx.ripple(Color.TRANSPARENT, ctx.dpf(100f))
                 setOnClickListener { action.second() }
-            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ctx.dp(40), Gravity.TOP or Gravity.END).apply { marginEnd = ctx.dp(12); topMargin = ctx.dp(12) })
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ctx.dp(48), Gravity.TOP or Gravity.END).apply { marginEnd = ctx.dp(4); topMargin = ctx.dp(8) })
         }
         root.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight))
 
+        // Material 3 Expressive's large flexible app bar: the title in Display Small, 16 dp in, under the bar's row.
         if (large && title != null) {
-            largeTitle = text(title, 32f, weight = 400, top = 4, bottom = 20).apply { setPadding(ctx.dp(4), 0, 0, 0) }
+            largeTitle = text(title, 36f, weight = 400, top = 4, bottom = 20)
         }
         tabs?.let { root.addView(it.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)) }
 
@@ -652,12 +728,12 @@ class Page(
             topInset = top
             bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply { height = top + barHeight }
             bar.setPadding(left, top, right, 0)
-            val tabSpace = if (tabs != null) ctx.dp(80 + 24) else ctx.dp(32)
+            val tabSpace = if (tabs != null) ctx.dp(TabBar.HEIGHT + 24) else ctx.dp(32)
             content.setPadding(left + ctx.dp(16), top + barHeight, right + ctx.dp(16), bottom + tabSpace)
             filler?.let { f ->
                 f.layoutParams = (f.layoutParams as FrameLayout.LayoutParams).apply {
                     topMargin = top + barHeight
-                    bottomMargin = if (tabs != null) ctx.dp(80) + sysBottom(insets) else bottom
+                    bottomMargin = if (tabs != null) ctx.dp(TabBar.HEIGHT) + sysBottom(insets) else bottom
                 }
             }
             // The navigation bar reaches down behind the phone's own buttons or gesture bar.
@@ -802,7 +878,8 @@ class Page(
  * that are showing, so hiding one keeps the group's shape.
  */
 class Segments(ctx: Context) : LinearLayout(ctx) {
-    private val big = ctx.dpf(20f)
+    // Material 3 Expressive's segmented list: 16 dp outer corners, 4 dp inner ones.
+    private val big = ctx.dpf(16f)
     private val small = ctx.dpf(4f)
     private val gap = ctx.dp(2)
 
@@ -859,7 +936,7 @@ class Section(private val ctx: Context, val list: LinearLayout) {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = ctx.dp(if (icon != null) 64 else 56)
         setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12))
-        icon?.let { addView(it); (it.layoutParams as LinearLayout.LayoutParams).marginEnd = ctx.dp(16) }
+        icon?.let { addView(it); (it.layoutParams as LinearLayout.LayoutParams).marginEnd = ctx.dp(12) }
     }
 
     fun icon(name: String) = ctx.iconBox(name)
@@ -944,15 +1021,18 @@ class Section(private val ctx: Context, val list: LinearLayout) {
 // ---- navigation bar -------------------------------------------------------------------------------------
 
 /**
- * Material 3's navigation bar along the bottom, full width: each tab an icon over its name, the chosen one's
- * icon filled, on a soft pill. Tapping a tab swaps the page while the new tab's pill grows out from its middle.
- * Each page builds its own bar, so the bar that replaces this one knows a tab was just tapped.
+ * Material 3 Expressive's flexible navigation bar along the bottom, full width and 64 dp tall: each tab an icon
+ * over its name, the chosen one's icon filled, on a 56 × 32 pill. Tapping a tab swaps the page while the new
+ * tab's pill springs out from its middle. Each page builds its own bar, so the bar that replaces this one knows a
+ * tab was just tapped.
  */
 class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected: String, onSelect: (String) -> Unit) {
-    private companion object {
+    companion object {
+        /** The bar's height in dp, above the phone's own buttons or gesture bar. */
+        const val HEIGHT = 64
         /** The tab bar (by its tabs) a tab was last tapped on, and when: read by the next bar. */
-        var tappedOn: String? = null
-        var tappedAt = 0L
+        private var tappedOn: String? = null
+        private var tappedAt = 0L
     }
 
     private val key = tabs.joinToString(",") { it.first }
@@ -964,7 +1044,7 @@ class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected:
     private val bar = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(ctx.col(R.color.nav))
-        addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.dp(80)))
+        addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.dp(HEIGHT)))
         isClickable = true // taps between the tabs don't reach the page behind
     }
     val view: View get() = bar
@@ -978,22 +1058,23 @@ class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected:
             val item = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(0, ctx.dp(12), 0, ctx.dp(16))
-                // The icon, on the chosen tab's 64 × 32 pill.
+                setPadding(0, ctx.dp(6), 0, ctx.dp(6))
+                // The icon, on the chosen tab's 56 × 32 pill.
                 val holder = FrameLayout(ctx).apply {
-                    if (on) addView(pill, FrameLayout.LayoutParams(ctx.dp(64), ctx.dp(32), Gravity.CENTER))
+                    if (on) addView(pill, FrameLayout.LayoutParams(ctx.dp(56), ctx.dp(32), Gravity.CENTER))
                     addView(ImageView(ctx).apply {
                         setImageDrawable(Glyph(ctx, glyph, ctx.col(if (on) R.color.ink else R.color.muted), filled = on))
                         // The ripple: a pill too, under the finger.
                         background = ctx.ripple(Color.TRANSPARENT, ctx.dpf(16f))
                         isDuplicateParentStateEnabled = true
                         scaleType = ImageView.ScaleType.CENTER_INSIDE
-                        setPadding(ctx.dp(20), ctx.dp(4), ctx.dp(20), ctx.dp(4))
-                    }, FrameLayout.LayoutParams(ctx.dp(64), ctx.dp(32), Gravity.CENTER))
+                        setPadding(ctx.dp(16), ctx.dp(4), ctx.dp(16), ctx.dp(4))
+                    }, FrameLayout.LayoutParams(ctx.dp(56), ctx.dp(32), Gravity.CENTER))
                 }
-                addView(holder, LinearLayout.LayoutParams(ctx.dp(64), ctx.dp(32)))
+                addView(holder, LinearLayout.LayoutParams(ctx.dp(56), ctx.dp(32)))
                 addView(TextView(ctx).apply {
-                    text = label; textSize = 12f; typeface = if (on) Fonts.weight(600) else Fonts.medium
+                    text = label; textSize = 12f; typeface = Fonts.medium; includeFontPadding = false
+                    if (Build.VERSION.SDK_INT >= 28) lineHeight = ctx.dp(16)
                     setTextColor(ctx.col(if (on) R.color.ink else R.color.muted)); gravity = Gravity.CENTER; maxLines = 1
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(4) })
                 isClickable = true
@@ -1009,12 +1090,13 @@ class TabBar(ctx: Context, tabs: List<Triple<String, String, String>>, selected:
             }
             row.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         }
-        // A tab was just tapped on this bar: the pill grows out sideways from the icon's middle as it fades in.
+        // A tab was just tapped on this bar: the pill springs out sideways from the icon's middle as it fades in.
         val fresh = tappedOn == key && android.os.SystemClock.uptimeMillis() - tappedAt < 1500
         tappedOn = null
         if (fresh && !Motion.reduced(ctx)) {
             pill.scaleX = 0.4f; pill.alpha = 0f
-            pill.animate().scaleX(1f).alpha(1f).setDuration(350).setInterpolator(Motion.emphasizedIn).start()
+            pill.animate().scaleX(1f).setDuration(Motion.SPATIAL_FAST_MS).setInterpolator(Motion.spatialFast).start()
+            Motion.fade(pill, 1f, Motion.EFFECTS_FAST_MS)
         }
     }
 }
@@ -1106,17 +1188,21 @@ private class IosDialog(activity: Activity, private val bottom: Boolean) : Dialo
         OpenDialogs.add(this)
         screen.requestApplyInsets()
         if (Motion.reduced(context)) { dim.alpha = DIM; return }
-        ValueAnimator.ofInt(0, DIM).apply { duration = 250; addUpdateListener { dim.alpha = it.animatedValue as Int }; start() }
+        // On Material 3 Expressive's springs: the screen dims on the effects one; a sheet rises on the calm spatial
+        // one (its foot stays on the bottom edge), and a dialog grows to its size on the spatial one, settling just
+        // past it, as it fades in.
+        ValueAnimator.ofInt(0, DIM).apply { duration = Motion.EFFECTS_MS; interpolator = Motion.effects; addUpdateListener { dim.alpha = it.animatedValue as Int }; start() }
         if (bottom) {
             // Off the bottom edge until it has a height, then up.
             content.translationY = context.resources.displayMetrics.heightPixels.toFloat()
             content.post {
                 content.translationY = (content.height + screen.paddingBottom).toFloat()
-                content.animate().translationY(0f).setDuration(400).setInterpolator(Motion.emphasizedIn).withLayer().start()
+                content.animate().translationY(0f).setDuration(Motion.SPATIAL_MS).setInterpolator(Motion.spatialCalm).withLayer().start()
             }
         } else {
-            content.alpha = 0f; content.scaleX = 0.92f; content.scaleY = 0.92f
-            content.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(Motion.emphasizedIn).withLayer().start()
+            content.alpha = 0f; content.scaleX = 0.9f; content.scaleY = 0.9f
+            content.animate().scaleX(1f).scaleY(1f).setDuration(Motion.SPATIAL_MS).setInterpolator(Motion.spatial).withLayer().start()
+            Motion.fade(content, 1f)
         }
     }
 
@@ -1124,9 +1210,9 @@ private class IosDialog(activity: Activity, private val bottom: Boolean) : Dialo
         val c = card
         if (leaving || c == null || !isShowing || Motion.reduced(context)) { leaving = true; gone(); return }
         leaving = true
-        ValueAnimator.ofInt(dim.alpha, 0).apply { duration = 200; addUpdateListener { dim.alpha = it.animatedValue as Int }; start() }
+        ValueAnimator.ofInt(dim.alpha, 0).apply { duration = Motion.EFFECTS_MS; interpolator = Motion.effects; addUpdateListener { dim.alpha = it.animatedValue as Int }; start() }
         val out = if (bottom) c.animate().translationY((c.height + screen.paddingBottom).toFloat()).setDuration(200).setInterpolator(Motion.emphasizedOut)
-        else c.animate().alpha(0f).setDuration(150).setInterpolator(Motion.standard)
+        else c.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(Motion.EFFECTS_FAST_MS).setInterpolator(Motion.effectsFast)
         out.withLayer().withEndAction { gone() }.start()
     }
 
@@ -1412,7 +1498,7 @@ fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, onP
     fun close(then: () -> Unit = {}) {
         if (closing) return
         closing = true
-        card.animate().alpha(0f).setDuration(120).setInterpolator(Motion.standard)
+        card.animate().alpha(0f).setDuration(Motion.EFFECTS_FAST_MS).setInterpolator(Motion.effectsFast)
             .withEndAction { runCatching { popup.dismiss() } }.start()
         then()
     }
@@ -1465,15 +1551,19 @@ fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, onP
             o.setRoundRect(lerp(v.width - sw, 0), top, v.width, bottom, dpf(16f) + dpf(8f) * (1 - grown))
         }
     }
+    // (On Material 3 Expressive's spatial spring, kept to the menu's own size: its outline is its shadow.)
     ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 380
-        interpolator = Motion.emphasizedIn
+        duration = Motion.SPATIAL_MS
+        interpolator = Motion.spatialCalm
         addUpdateListener { grown = it.animatedValue as Float; card.invalidateOutline() }
         start()
     }
     for (i in 0 until list.childCount) list.getChildAt(i).apply {
         alpha = 0f; translationY = dpf(if (below) -6f else 6f)
-        animate().alpha(1f).translationY(0f).setStartDelay(60L + 18L * minOf(i, 10)).setDuration(260).setInterpolator(Motion.emphasizedIn).start()
+        animate().translationY(0f).setStartDelay(60L + 18L * minOf(i, 10)).setDuration(Motion.SPATIAL_FAST_MS).setInterpolator(Motion.spatialFast).start()
+        android.animation.ObjectAnimator.ofFloat(this, View.ALPHA, 1f).apply {
+            startDelay = 60L + 18L * minOf(i, 10); duration = Motion.EFFECTS_MS; interpolator = Motion.effects; start()
+        }
     }
 }
 
@@ -1508,33 +1598,50 @@ fun Activity.iosTimePicker(title: String, minute: Int, onPick: (Int) -> Unit) {
 // ---- days of the week ------------------------------------------------------------------------------------
 
 /**
- * A day's letter for Downtime and School Time, round as in Android's Clock: black when chosen (white in dark
- * mode), soft grey when not. It ripples under a finger and its colour fades over when tapped.
+ * A day's letter for Downtime and School Time, a Material 3 Expressive toggle button: round and soft grey when
+ * not chosen; black (white in dark mode) and squared off when chosen. It ripples under a finger, and when tapped
+ * its colour fades over while its corners spring to the new shape.
  */
 class DayButton(context: Context, day: String, private var picked: Boolean, onPick: (Boolean) -> Unit) : TextView(context) {
-    private val shape = GradientDrawable().apply { cornerRadius = context.dpf(100f) }
+    private val shape = GradientDrawable()
+    private val mask = GradientDrawable().apply { setColor(Color.WHITE) }
     private var fading: ValueAnimator? = null
+    private var morphing: ValueAnimator? = null
+    /** 0 round, 1 squared off (12 dp corners, as a small Expressive toggle button's when chosen). */
+    private var square = if (picked) 1f else 0f
 
     init {
         text = day.take(1); gravity = Gravity.CENTER; textSize = 14f; typeface = Fonts.medium
         contentDescription = day
         background = shape
-        foreground = RippleDrawable(ColorStateList.valueOf(context.col(R.color.ripple)), null,
-            GradientDrawable().apply { cornerRadius = context.dpf(100f); setColor(Color.WHITE) })
+        foreground = RippleDrawable(ColorStateList.valueOf(context.col(R.color.ripple)), null, mask)
         paint(if (picked) 1f else 0f)
         stateDescription()
         setOnClickListener {
             picked = !picked
             stateDescription()
             onPick(picked)
-            fading?.cancel()
-            if (Motion.reduced(context)) { paint(if (picked) 1f else 0f); return@setOnClickListener }
+            fading?.cancel(); morphing?.cancel()
+            if (Motion.reduced(context)) { paint(if (picked) 1f else 0f); square = if (picked) 1f else 0f; corners(); return@setOnClickListener }
             fading = ValueAnimator.ofFloat(if (picked) 0f else 1f, if (picked) 1f else 0f).apply {
-                duration = 200; interpolator = Motion.standard
+                duration = Motion.EFFECTS_MS; interpolator = Motion.effects
                 addUpdateListener { paint(it.animatedValue as Float) }
                 start()
             }
+            morphing = ValueAnimator.ofFloat(square, if (picked) 1f else 0f).apply {
+                duration = Motion.SPATIAL_FAST_MS; interpolator = Motion.spatialFast
+                addUpdateListener { square = it.animatedValue as Float; corners() }
+                start()
+            }
         }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); corners() }
+
+    private fun corners() {
+        val round = minOf(width, height) / 2f
+        val r = (round + (context.dpf(12f) - round) * square).coerceIn(0f, round)
+        shape.cornerRadius = r; mask.cornerRadius = r
     }
 
     /** 0 is not chosen, 1 chosen; in between while the colour fades over. */

@@ -94,7 +94,7 @@ class LockedNotice(private val service: AccessibilityService) {
         val bar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply { cornerRadius = ctx.dpf(8f); setColor(ctx.col(R.color.ink)) }
+            background = GradientDrawable().apply { cornerRadius = ctx.dpf(4f); setColor(ctx.col(R.color.ink)) }
             elevation = ctx.dpf(6f)
             setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12))
             addView(ImageView(ctx).apply { setImageDrawable(Glyph(ctx, "lock", ctx.col(R.color.bg))) }, LinearLayout.LayoutParams(ctx.dp(20), ctx.dp(20)).apply { marginEnd = ctx.dp(12) })
@@ -115,10 +115,7 @@ class LockedNotice(private val service: AccessibilityService) {
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.BOTTOM; y = nav + ctx.dp(16) })
         view = frame
-        if (!Motion.reduced(ctx)) {
-            bar.alpha = 0f; bar.translationY = ctx.dpf(24f); bar.scaleX = 0.96f; bar.scaleY = 0.96f
-            bar.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(Motion.emphasizedIn).withLayer().start()
-        }
+        if (!Motion.reduced(ctx)) Motion.arrive(bar, ctx.dpf(24f))
         handler.postDelayed(hide, 4000)
     }
 
@@ -127,8 +124,7 @@ class LockedNotice(private val service: AccessibilityService) {
         view = null
         val bar = (v as ViewGroup).getChildAt(0)
         if (Motion.reduced(ctx)) { runCatching { wm.removeView(v) }; return }
-        bar.animate().alpha(0f).translationY(ctx.dpf(12f)).setDuration(200).setInterpolator(Motion.emphasizedOut).withLayer()
-            .withEndAction { runCatching { wm.removeView(v) } }.start()
+        Motion.leave(bar, ctx.dpf(12f)) { runCatching { wm.removeView(v) } }
     }
 
     fun gone() { handler.removeCallbacks(hide); view?.let { runCatching { wm.removeView(it) } }; view = null }

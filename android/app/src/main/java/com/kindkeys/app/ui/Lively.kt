@@ -133,7 +133,8 @@ fun Activity.toast(message: String, icon: String? = null, aboveTabs: Boolean = f
         tag = TOAST
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = GradientDrawable().apply { cornerRadius = dpf(8f); setColor(col(R.color.ink)) }
+        // Material 3's snackbar shape: 4 dp corners.
+        background = GradientDrawable().apply { cornerRadius = dpf(4f); setColor(col(R.color.ink)) }
         elevation = dpf(6f)
         minimumHeight = dp(48)
         setPadding(dp(16), dp(12), dp(16), dp(12))
@@ -145,18 +146,15 @@ fun Activity.toast(message: String, icon: String? = null, aboveTabs: Boolean = f
     }
     val nav = root.rootWindowInsets?.let { if (Build.VERSION.SDK_INT >= 30) it.getInsets(android.view.WindowInsets.Type.systemBars()).bottom else @Suppress("DEPRECATION") it.systemWindowInsetBottom } ?: 0
     root.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
-        setMargins(dp(16), 0, dp(16), nav + dp(if (aboveTabs) 96 else 16))
+        setMargins(dp(16), 0, dp(16), nav + dp(if (aboveTabs) TabBar.HEIGHT + 16 else 16))
     })
     val still = Motion.reduced(this)
-    if (!still) {
-        bar.alpha = 0f; bar.translationY = dpf(24f); bar.scaleX = 0.96f; bar.scaleY = 0.96f
-        bar.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(Motion.emphasizedIn).start()
-    }
+    if (!still) Motion.arrive(bar, dpf(24f))
     bar.postDelayed({
         if (still) root.removeView(bar)
-        else bar.animate().alpha(0f).translationY(dpf(12f)).setDuration(200).setInterpolator(Motion.emphasizedOut).withEndAction { root.removeView(bar) }.start()
+        else Motion.leave(bar, dpf(12f)) { root.removeView(bar) }
     }, 3500)
-    bar.setOnClickListener { bar.animate().alpha(0f).setDuration(150).withEndAction { root.removeView(bar) }.start() }
+    bar.setOnClickListener { Motion.leave(bar, 0f) { root.removeView(bar) } }
 }
 
 private const val TOAST = "rethink.toast"

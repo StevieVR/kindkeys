@@ -129,10 +129,7 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         wm.addView(frame, params(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0))
         card = frame
         // It rises into place and settles, rather than appearing all at once.
-        if (!com.kindkeys.app.ui.Motion.reduced(ctx)) {
-            glass.alpha = 0f; glass.translationY = ctx.dpf(14f); glass.scaleX = 0.96f; glass.scaleY = 0.96f
-            glass.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(com.kindkeys.app.ui.Motion.emphasizedIn).withLayer().start()
-        }
+        if (!com.kindkeys.app.ui.Motion.reduced(ctx)) com.kindkeys.app.ui.Motion.arrive(glass, ctx.dpf(14f))
     }
 
     /** iOS capsule buttons of equal width: a grey glass one, and a red one for Delete / Send Anyway. */
