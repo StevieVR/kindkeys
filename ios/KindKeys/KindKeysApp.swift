@@ -182,7 +182,11 @@ final class AppModel: ObservableObject {
     func refreshFamily() async {
         guard let token else { return }
         do {
-            family = try await api.get("/v1/family", token: token)
+            let got: FamilyReply = try await api.get("/v1/family", token: token)
+            family = got
+            // For the greeting when ReThink is opened with Face ID or Touch ID.
+            store.myName = got.me.name
+            store.myPhoto = got.me.photo
             loadError = nil
         } catch let e as ApiError where e.status == 401 {
             signOut()

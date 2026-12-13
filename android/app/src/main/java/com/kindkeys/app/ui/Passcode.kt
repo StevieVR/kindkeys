@@ -136,10 +136,21 @@ object Biometrics {
     }
 }
 
+/** What the unlock screen says: hello for the time of day, now and then something else, with their first name. */
+object Greeting {
+    fun line(name: String?, hour: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)): String {
+        val time = when { hour < 5 -> "Hello"; hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
+        val hello = listOf(time, time, time, "Welcome back", "Hi", "Nice to see you").random()
+        val first = name?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.takeIf { it.isNotEmpty() }
+        return if (first != null) "$hello, $first" else hello
+    }
+}
+
 /**
- * The passcode screen, over everything else in the window. Opening ReThink, it asks for a fingerprint or face
- * first, then shows the keypad, whose bottom-left key asks for the fingerprint or face again. It also creates the
- * passcode (when signing in or linking a phone, and for anyone who hasn't one yet) and changes it, from Settings.
+ * The passcode screen, over everything else in the window. Opening ReThink with a fingerprint or face on, it first
+ * shows their picture and a hello while Android asks, as banking apps do; if that doesn't work, the keypad, whose
+ * bottom-left key asks for the fingerprint or face again. It also creates the passcode (when signing in or linking
+ * a phone, and for anyone who hasn't one yet) and changes it, from Settings.
  */
 class LockScreen private constructor(private val a: IosActivity, private var mode: Mode, private val done: () -> Unit) : FrameLayout(a) {
     enum class Mode { UNLOCK, CREATE, CHANGE }
@@ -162,6 +173,9 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
     private val forgot = TextView(a)
     private var backCallback: android.window.OnBackInvokedCallback? = null
     private val ticker = Runnable { tick() }
+    /** Their picture and a hello, while a fingerprint or face is asked for: gone once that doesn't work. */
+    private var greeting: View? = null
+    private val hello = Greeting.line(if (isParent) prefs.myName else prefs.childName)
 
     init {
         setBackgroundColor(a.col(R.color.bg))
@@ -232,6 +246,29 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
             setOnClickListener { forgotten() }
         }
         column.addView(forgot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, a.dp(48)).apply { topMargin = a.dp(12); bottomMargin = a.dp(12) })
+
+        // Opening ReThink with a fingerprint or face on: their picture and a hello above Android's own prompt.
+        if (mode == Mode.UNLOCK && bioOn) greeting = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(a.col(R.color.bg))
+            isClickable = true
+            addView(View(a), LinearLayout.LayoutParams(1, 0, 0.6f))
+            addView(a.avatar(if (isParent) prefs.myName else prefs.childName, 96, if (isParent) prefs.myPhoto else prefs.childPhoto))
+            addView(TextView(a).apply {
+                text = hello; textSize = 28f; typeface = Fonts.regular; setTextColor(a.col(R.color.ink)); gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = a.dp(20); marginStart = a.dp(32); marginEnd = a.dp(32)
+            })
+            addView(View(a), LinearLayout.LayoutParams(1, 0, 1.4f))
+            addView(TextView(a).apply {
+                text = "Use Passcode"; textSize = 14f; typeface = Fonts.medium; setTextColor(a.col(R.color.ink)); gravity = Gravity.CENTER
+                background = a.ripple(Color.TRANSPARENT, a.dpf(100f))
+                setPadding(a.dp(16), 0, a.dp(16), 0)
+                isClickable = true
+                setOnClickListener { showKeypad() }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, a.dp(48)).apply { bottomMargin = a.dp(12) })
+        }.also { addView(it, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
 
         setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
@@ -408,7 +445,16 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
 
     private fun biometric() {
         if (!bioOn || closing || !isAttachedToWindow) return
-        Biometrics.ask(a, "Unlock ReThink", ok = { if (!closing) unlocked() }, no = {})
+        Biometrics.ask(a, "Unlock ReThink", ok = { if (!closing) unlocked() }, no = { showKeypad() })
+    }
+
+    /** From the greeting on to the keypad: the greeting fades away. */
+    private fun showKeypad() {
+        val g = greeting ?: return
+        greeting = null
+        if (Motion.reduced(a)) removeView(g)
+        else g.animate().alpha(0f).setDuration(220).setInterpolator(Motion.standard).withEndAction { removeView(g) }.start()
+        announceForAccessibility(title.text)
     }
 
     private fun forgotten() {
@@ -486,7 +532,7 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
             translationY = a.dpf(28f)
             animate().alpha(1f).translationY(0f).setDuration(320).setInterpolator(Motion.emphasizedIn).start()
         }
-        announceForAccessibility(title.text)
+        announceForAccessibility(if (greeting != null) hello else title.text)
         // Revolut-style: the fingerprint or face first, the keypad if that doesn't work.
         if (bioOn) postDelayed({ biometric() }, 350)
     }

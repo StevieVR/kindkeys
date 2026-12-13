@@ -99,6 +99,17 @@ final class SharedStore {
         set { defaults.set(newValue, forKey: "last_feed_at") }
     }
 
+    /// The parent's own name and profile picture (its id), for the greeting when ReThink is opened.
+    var myName: String? {
+        get { string("my_name") }
+        set { defaults.set(newValue, forKey: "my_name") }
+    }
+
+    var myPhoto: String? {
+        get { string("my_photo") }
+        set { defaults.set(newValue, forKey: "my_photo") }
+    }
+
     // MARK: Child's phone
 
     var deviceToken: String? {
