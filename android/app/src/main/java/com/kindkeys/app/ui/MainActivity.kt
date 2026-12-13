@@ -753,22 +753,9 @@ class MainActivity : IosActivity() {
     private fun askForTime() {
         sheet("Ask for More Time") { close ->
             val body = this
-            val amount = TextView(this@MainActivity).apply {
-                textSize = 45f; typeface = Fonts.regular; gravity = Gravity.CENTER; setTextColor(col(R.color.ink))
-                text = Rules.duration(15)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            addView(amount, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(8) })
-            val slider = MinuteSlider(this@MainActivity, 5, 120, 5, 15, { Rules.duration(it) }) { m ->
-                amount.text = Rules.duration(m)
-                if (!Motion.reduced(this@MainActivity)) { amount.scaleX = 1.06f; amount.scaleY = 1.06f; amount.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(Motion.snappy).start() }
-            }
-            addView(slider)
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(TextView(this@MainActivity).apply { text = Rules.duration(5); textSize = 12f; setTextColor(col(R.color.muted)) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(TextView(this@MainActivity).apply { text = Rules.duration(120); textSize = 12f; setTextColor(col(R.color.muted)) })
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(20) })
+            // How much: the website's ruler, drawn the Material 3 Expressive way; 5 minutes to 2 hours.
+            val slider = rulerWithAmount(this, minuteSteps(5, 120, 5), 15)
+            (slider.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(20)
             val note = outlinedField("Why? (optional)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
             addView(note.boxed(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
             val err = TextView(this@MainActivity).apply { textSize = 14f; setTextColor(col(R.color.danger)); visibility = View.GONE }

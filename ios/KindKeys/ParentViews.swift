@@ -504,10 +504,10 @@ struct ChildDetailView: View {
         .toolbar {
             if detail != nil { ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } } }
         }
-        .sheet(isPresented: $editing) {
+        .navigationDestination(isPresented: $editing) {
             if let child = detail?.child {
                 ProfileEditor(title: "\(child.name)'s Profile", name: child.name, photo: child.photo, maxName: 40,
-                              withBirth: true, birthDate: child.birthDate) { c in
+                              withBirth: true, birthDate: child.birthDate, pushed: true) { c in
                     try await model.saveChildProfile(child, c)
                     await load()
                 }
@@ -655,11 +655,17 @@ struct ChildDetailView: View {
             } else if counted {
                 Text(isToday ? "No screen time yet today" : "No screen time counted").foregroundStyle(.secondary)
             }
-            Menu {
-                ForEach([15, 30, 60, 120], id: \.self) { m in
-                    Button(minutesText(m)) { Task { await giveTime(m) } }
+            TimeActionRow(title: "Give Extra Time", values: minuteSteps(5, 240, by: 5), start: 30, action: "Give Time",
+                          pick: { m in Task { await giveTime(m) } }) {
+                SettingsRow(symbol: "hourglass.badge.plus", title: "Give Extra Time Today")
+            }
+            // Extra time given today can be taken back, up to all of it.
+            if let given = d.today.bonusMinutes, given > 0 {
+                TimeActionRow(title: "Take Away Extra Time", values: minuteSteps(5, max(5, given - given % 5), by: 5, keep: given).filter { $0 <= given },
+                              start: given, action: "Take Away", pick: { m in Task { await giveTime(-m) } }) {
+                    SettingsRow(symbol: "minus.circle", title: "Take Away Extra Time")
                 }
-            } label: { SettingsRow(symbol: "hourglass.badge.plus", title: "Give Extra Time Today") }
+            }
         } header: {
             Text("Screen Time")
         } footer: {

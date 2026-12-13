@@ -16,11 +16,9 @@ struct ScreenTimeEditor: View {
                 }
                 if policy.screenTime.enabled {
                     ForEach(0..<7, id: \.self) { i in
-                        Picker(days[i], selection: Binding(
-                            get: { policy.screenTime.dailyMinutes[i] ?? -1 },
-                            set: { policy.screenTime.dailyMinutes[i] = $0 < 0 ? nil : $0 })) {
-                            Text("No Limit").tag(-1)
-                            ForEach(Array(stride(from: 15, through: 600, by: 15)), id: \.self) { Text(minutesText($0)).tag($0) }
+                        TimeRulerRow(days[i], values: minuteSteps(15, 600, by: 15, keep: policy.screenTime.dailyMinutes[i]),
+                                     value: policy.screenTime.dailyMinutes[i], none: "No Limit", start: 120) { m in
+                            policy.screenTime.dailyMinutes[i] = m
                         }
                     }
                 }
@@ -174,8 +172,9 @@ struct AppRuleView: View {
             }
             if rule.wrappedValue == .limit {
                 Section("Each Day") {
-                    Picker("Time Limit", selection: Binding(get: { policy.apps.limits[app.package] ?? 30 }, set: { policy.apps.limits[app.package] = $0 })) {
-                        ForEach(Array(stride(from: 5, through: 300, by: 5)), id: \.self) { Text(minutesText($0)).tag($0) }
+                    TimeRulerRow("Time Limit", values: minuteSteps(5, 300, by: 5, keep: policy.apps.limits[app.package]),
+                                 value: policy.apps.limits[app.package] ?? 30) { m in
+                        if let m { policy.apps.limits[app.package] = m }
                     }
                 }
             }
@@ -197,19 +196,17 @@ struct CategoryLimitsEditor: View {
         Category(id: "game", title: "Games"), Category(id: "social", title: "Social"), Category(id: "video", title: "Video & TV"),
         Category(id: "audio", title: "Music & Audio"), Category(id: "image", title: "Photos"), Category(id: "news", title: "News"),
     ]
-    private static let choices = [15, 30, 45] + Array(stride(from: 60, through: 600, by: 30))
 
     var body: some View {
         List {
             Section {
                 ForEach(Self.categories) { c in
-                    Picker(selection: limit(c.id)) {
-                        Text("No Limit").tag(-1)
-                        ForEach(Self.choices, id: \.self) { Text(minutesText($0)).tag($0) }
-                    } label: {
+                    let now = policy.apps.categoryLimits?[c.id]
+                    TimeRulerRow(title: c.title, values: minuteSteps(15, 600, by: 15, keep: now), value: now, none: "No Limit", start: 60,
+                                 pick: { m in limit(c.id).wrappedValue = m ?? -1 }) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(c.title)
-                            Text(appsIn(c.id)).font(.footnote).foregroundStyle(.secondary)
+                            Text(c.title).foregroundStyle(Color.primary)
+                            Text(appsIn(c.id)).font(.footnote).foregroundStyle(Color.secondary)
                         }
                     }
                 }
@@ -507,10 +504,11 @@ struct ParentSettingsTab: View {
             }
             .sheet(isPresented: $joining) { JoinFamilyView() }
             .sheet(isPresented: $deleting) { DeleteAccountView() }
-            .sheet(isPresented: $editingMe) {
+            // A page of its own, like Apple Account in Settings.
+            .navigationDestination(isPresented: $editingMe) {
                 if let me = model.family?.me {
                     ProfileEditor(title: "Your Profile", name: me.name, photo: me.photo, email: me.email,
-                                  footer: "To change your email, enter your current password too.") { c in
+                                  footer: "To change your email, enter your current password too.", pushed: true) { c in
                         try await model.saveMyProfile(c)
                     }
                 }

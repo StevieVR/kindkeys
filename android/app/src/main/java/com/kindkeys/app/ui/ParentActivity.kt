@@ -452,8 +452,20 @@ class ParentActivity : IosActivity() {
             view(box)
             showDay(last, false)
             if (dayApps.childCount > 0) view(dayApps, pad = false)
-            picker("Extra Time Today", listOf("Choose…" to 0, "15 min" to 15, "30 min" to 30, "1 hr" to 60, "2 hr" to 120), 0, icon("plus")) { m ->
-                if (m > 0) call({ a, t -> a.post("/v1/children/$id/bonus", t, JSONObject().put("minutes", m)) }) { childPage(id, keepScroll = true) }
+            action("Give Extra Time Today", icon = icon("plus")) {
+                timeRulerSheet("Give Extra Time", minuteSteps(5, 240, 5), 30, action = "Give Time") { m ->
+                    if (m != null) call({ a, t -> a.post("/v1/children/$id/bonus", t, JSONObject().put("minutes", m)) }) { childPage(id, keepScroll = true) }
+                }
+            }
+            // Extra time given today can be taken back, up to all of it.
+            val given = today.optInt("bonusMinutes")
+            if (given > 0) action("Take Away Extra Time", icon = icon("minus")) {
+                timeRulerSheet("Take Away Extra Time", minuteSteps(5, maxOf(5, given - given % 5), 5, given).filter { it <= given }, given, action = "Take Away") { m ->
+                    if (m != null) call({ a, t -> a.post("/v1/children/$id/bonus", t, JSONObject().put("minutes", -m)) }) {
+                        toast(if (m >= given) "Extra time taken away" else "${Rules.duration(m)} taken away", "hourglass")
+                        childPage(id, keepScroll = true)
+                    }
+                }
             }
         }
 
@@ -478,9 +490,10 @@ class ParentActivity : IosActivity() {
             toggle("Daily Limits", st.optBoolean("enabled"), icon("hourglass")) { st.put("enabled", it); save(); redraw() }
             if (st.optBoolean("enabled")) {
                 val limits = st.getJSONArray("dailyMinutes")
-                val options = listOf("No Limit" to -1) + (listOf(15, 30, 45) + (2..20).map { it * 30 }).map { Rules.duration(it) to it }
                 DAYS.forEachIndexed { i, day ->
-                    picker(day, options, if (limits.isNull(i)) -1 else limits.optInt(i)) { m -> limits.put(i, if (m < 0) JSONObject.NULL else m); save() }
+                    timeRow(day, 15, 600, 15, if (limits.isNull(i)) null else limits.optInt(i), none = "No Limit", start = 120) { m ->
+                        limits.put(i, m ?: JSONObject.NULL); save()
+                    }
                 }
             }
         }
@@ -647,9 +660,9 @@ class ParentActivity : IosActivity() {
                         if (choice != 1) limits.remove(pkg)
                         when (choice) {
                             1 -> {
-                                val options = listOf(15, 30, 45, 60, 90, 120, 180, 240)
-                                iosMenu("Time Limit for ${app.optString("name")}", options.map { Rules.duration(it) + " a day" }) { k ->
-                                    limits.put(pkg, options[k]); queueSave(id, policy); renderApps(child, policy, list)
+                                val now = if (limits.has(pkg)) limits.optInt(pkg) else null
+                                timeRulerSheet("Time Limit for ${app.optString("name")}", minuteSteps(5, 300, 5, now), now ?: 30) { m ->
+                                    if (m != null) { limits.put(pkg, m); queueSave(id, policy); renderApps(child, policy, list) }
                                 }
                                 return@iosMenu
                             }
@@ -677,13 +690,12 @@ class ParentActivity : IosActivity() {
         val apps = policy.getJSONObject("apps")
         val limits = apps.optJSONObject("categoryLimits") ?: JSONObject().also { apps.put("categoryLimits", it) }
         val p = page(Page(this, "Category Limits", back = { flushSave(); backTo { childPage(id) } }))
-        val options = listOf("No Limit" to -1) + (listOf(15, 30, 45) + (2..20).map { it * 30 }).map { Rules.duration(it) to it }
         p.section {
             for ((cat, title) in CATEGORIES) {
                 val inIt = (0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("category") == cat }.map { it.optString("name") }
-                picker(title, options, if (limits.has(cat)) limits.optInt(cat) else -1,
+                timeRow(title, 15, 600, 15, if (limits.has(cat)) limits.optInt(cat) else null, none = "No Limit", start = 60,
                     sub = if (inIt.isEmpty()) "No apps yet" else inIt.take(3).joinToString(", ") + if (inIt.size > 3) " and ${inIt.size - 3} more" else "") { m ->
-                    if (m < 0) limits.remove(cat) else limits.put(cat, m)
+                    if (m == null) limits.remove(cat) else limits.put(cat, m)
                     queueSave(id, policy)
                 }
             }

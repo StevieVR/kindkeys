@@ -902,21 +902,25 @@ async function setPolicy(c: Ctx, who: Parent): Promise<Result> {
   return [200, { policy, policyVersion: ch.policy_version + 1 }];
 }
 
-async function giveBonus(c: Ctx, childId: string, minutes: number): Promise<void> {
+/** Adds [minutes] of extra time to the child's day, or takes it back when negative (never below none). */
+async function giveBonus(c: Ctx, childId: string, minutes: number): Promise<number> {
   const ch = await c.db.first("SELECT * FROM children WHERE id = ?", childId);
-  if (!ch) return;
+  if (!ch) return 0;
   const day = localDay(await childTimezone(c, childId), c.now);
-  const total = Math.min(24 * 60, (ch.bonus_day === day ? ch.bonus_minutes : 0) + minutes);
+  const given = ch.bonus_day === day ? ch.bonus_minutes : 0;
+  if (minutes < 0 && given <= 0) throw new HttpError(400, "No extra time was given today.");
+  const total = Math.max(0, Math.min(24 * 60, given + minutes));
   await c.db.run("UPDATE children SET bonus_day = ?, bonus_minutes = ?, policy_version = policy_version + 1 WHERE id = ?", day, total, childId);
   await wake(c, { child: childId }, "time");
+  return total;
 }
 
+/** Gives extra time today ({ minutes }), or takes back extra time given today ({ minutes: -15 }). */
 async function bonus(c: Ctx, who: Parent): Promise<Result> {
   const ch = await childOf(c, who, c.p[0]);
   const m = num(c.body.minutes);
-  if (!m || m < 1 || m > 600) throw new HttpError(400, "Give between 1 and 600 minutes.");
-  await giveBonus(c, ch.id, Math.round(m));
-  return ok;
+  if (!m || Math.abs(m) < 1 || Math.abs(m) > 600) throw new HttpError(400, m && m < 0 ? "Take away between 1 and 600 minutes." : "Give between 1 and 600 minutes.");
+  return [200, { ok: true, bonusMinutes: await giveBonus(c, ch.id, Math.round(m)) }];
 }
 
 async function usage(c: Ctx, who: Parent): Promise<Result> {

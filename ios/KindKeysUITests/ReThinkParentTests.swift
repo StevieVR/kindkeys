@@ -88,6 +88,16 @@ final class ReThinkParentTests: XCTestCase {
         press(row)
         sleep(2)
         shot("parent-child-top")
+        // The ruler for giving extra time (then Cancel, so nothing is given).
+        let give = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Give Extra Time'")).firstMatch
+        if give.waitForExistence(timeout: 5) {
+            press(give)
+            sleep(2)
+            shot("parent-extra-time-ruler")
+            let cancel = app.navigationBars.buttons["Cancel"].firstMatch
+            if cancel.waitForExistence(timeout: 3) { cancel.tap() }
+            sleep(1)
+        }
         app.swipeUp()
         shot("parent-child-limits")
         app.swipeUp()
@@ -117,6 +127,13 @@ final class ReThinkParentTests: XCTestCase {
         app.tabBars.buttons["Settings"].tap()
         sleep(1)
         shot("parent-settings")
+        // Your Profile: a page of its own, not a pop-up.
+        let me = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sam'")).firstMatch
+        if me.waitForExistence(timeout: 5) {
+            press(me)
+            sleep(2)
+            shot("parent-profile")
+        }
     }
 
     // MARK: - Helpers

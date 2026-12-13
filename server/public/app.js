@@ -1159,7 +1159,7 @@ function sidebar() {
       ...(f?.children || []).map((c) => item("child:" + c.id, avatar(c, 22), c.name, () => sideChild(c.id),
         c.todayMinutes ? h("small", { "aria-label": `${minutes(c.todayMinutes)} today` }, short(c.todayMinutes)) : null)),
       item("add", glyph("plus", 18, 2), "Add Child", addChildDialog)),
-    f?.me ? h("div", { class: "side-foot" }, h("button", { type: "button", class: "side-me", title: "Edit Your Profile", onclick: myProfileDialog }, avatar(f.me, 32),
+    f?.me ? h("div", { class: "side-foot" }, h("button", { type: "button", class: "side-me", title: "Edit Your Profile", onclick: myProfilePage }, avatar(f.me, 32),
       h("div", { class: "grow" }, h("div", { class: "who" }, f.me.name), h("div", { class: "sub" }, f.me.email)))) : "");
 }
 
@@ -1575,6 +1575,14 @@ async function childPage(id) {
             toast(`${c.name} has ${minutes(m)} more today`, "hourglass");
             childPage(id);
           }), { say: minutes, mark: (m) => (m % 30 ? null : short(m)), action: "Give Time", start: 30 }));
+    // Extra time given today can be taken back, up to all of it.
+    const given = d.today.bonusMinutes || 0;
+    const takeRow = given > 0 ? row(h("div", { class: "grow" }, "Take Away Extra Time"), ruler(steps(5, Math.max(5, given - (given % 5)), 5, given).filter((m) => m <= given), null,
+          attempt("Couldn't Take Away Time", async (m) => {
+            await api("POST", `/v1/children/${id}/bonus`, { minutes: -m });
+            toast(m >= given ? `${c.name}'s extra time is gone` : `${c.name} has ${minutes(m)} less today`, "hourglass");
+            childPage(id);
+          }), { say: minutes, mark: (m) => (m % 30 ? null : short(m)), action: "Take Away", start: given })) : null;
     const showDay = (i, fade) => {
       const x = week.days[i], last = week.days.length - 1, isToday = i === last;
       const said = [isToday ? "Today" : i === last - 1 ? "Yesterday" : DAYS[new Date(x.day + "T12:00:00").getDay()], minutes(isToday ? d.today.minutes : x.minutes)];
@@ -1596,10 +1604,10 @@ async function childPage(id) {
     // Once they've risen they stay up: nothing can start the rise over (the page being left is a moved copy).
     chart?.addEventListener("animationend", (e) => { if (e.target === bars[bars.length - 1]) chart.classList.remove("rise"); });
     const summary = h("div", { class: "row", style: "display:block" }, dayName, total, extra, chart);
-    const screenTime = section("Screen Time", [summary, giveRow], hasIPhone ? `For an iPhone, see Settings › Screen Time › ${c.name} on your iPhone.` : null);
+    const screenTime = section("Screen Time", [summary, giveRow, takeRow], hasIPhone ? `For an iPhone, see Settings › Screen Time › ${c.name} on your iPhone.` : null);
     showDay(picked, false);
     // Their picture or the Edit button: their name and picture.
-    const edit = () => childProfileDialog(c, () => { refresh(); childPage(id); });
+    const edit = () => childProfilePage(c);
     show(nav("", close, h("button", { class: "action", type: "button", onclick: edit }, "Edit")),
       h("div", { class: "hero wide-page" }, h("button", { class: "face-button", type: "button", title: `Edit ${c.name}'s Profile`, onclick: edit }, avatar(c, 84)),
         h("div", {}, h("h2", {}, c.name), ageOf(c) != null ? h("p", {}, `Age ${ageOf(c)}`) : null)),
@@ -1907,7 +1915,7 @@ function settingsPage() {
   const inviteBox = h("div", { class: "row", hidden: true, style: "display:block" });
   const themeIcon = icon(THEME_ICON[window.theme.get()] || "moon"); // its icon changes with the theme chosen
   return h("div", { class: "top" }, h("h1", { class: "large" }, "Settings"),
-    f ? section(null, [linkRow(myProfileDialog, avatar(f.me, 56), h("div", { class: "grow" }, h("div", { style: "font-weight:600;font-size:20px" }, f.me.name), h("div", { class: "sub" }, f.me.email))),
+    f ? section(null, [linkRow(myProfilePage, avatar(f.me, 56), h("div", { class: "grow" }, h("div", { style: "font-weight:600;font-size:20px" }, f.me.name), h("div", { class: "sub" }, f.me.email))),
       buttonRow("Change Password", changePasswordDialog)]) : null,
     section(f?.family?.name || "Family", [
       ...(f?.parents || []).map((p) => row(h("div", { class: "grow" }, p.id === f.me?.id ? `${p.name} (You)` : p.name), h("div", { class: "value" }, p.role === "organiser" ? "Organiser" : "Parent"))),
@@ -1958,7 +1966,12 @@ function promptDialog(title, text, fields, submitLabel, run, danger) {
  * their email. save({ name, email, password, photo }) gets photo undefined (as it was), null (taken away) or
  * base64 JPEG.
  */
-function profileDialog({ title, who, withEmail, withBirth, save }) {
+/**
+ * A page for a picture, name and (for a parent) email, or (for a child) date of birth: a whole page, like the app's,
+ * not a pop-up. Back leaves it unsaved ([back]); Save saves, then [done]. It's built once, so drawing the page again
+ * (the window widening, say) keeps what was typed.
+ */
+function profilePage({ title, who, withEmail, withBirth, save, back, done }) {
   const err = errorBox();
   let photo, pictured = !!who.photo;
   const face = h("div", { class: "face" }, avatar(who, 96));
@@ -2000,32 +2013,30 @@ function profileDialog({ title, who, withEmail, withBirth, save }) {
     };
   }
   const saveBtn = h("button", { class: "btn", type: "submit" }, "Save");
-  const dlg = h("dialog", { class: "profile", oncancel: (e) => { e.preventDefault(); dismiss(dlg); } }, h("form", {
-    class: "inner",
+  const form = h("form", {
+    class: "profile-page",
     onsubmit: async (e) => {
       e.preventDefault();
       saveBtn.disabled = true;
       try {
         await save({ name: name.value.trim(), email: email?.value.trim(), password: password?.value || undefined, photo, birthDate: born?.read() });
-        dismiss(dlg);
         toast("Profile saved", "check");
+        move = "pop";
+        done();
       } catch (e2) { showError(err, e2); }
       finally { saveBtn.disabled = false; }
     },
-  }, h("h1", { class: "large", style: "font-size:28px" }, title),
+  }, h("h1", { class: "large" }, title),
   h("div", { class: "edit-face" }, face, h("div", { class: "buttons" }, choose, remove), file),
-  section(null, [row(name), email ? row(email) : null, passwordRow, born ? dateRow(born) : null]), emailNote, err,
-  h("div", { class: "buttons" }, h("button", { class: "btn secondary", type: "button", onclick: () => { dismiss(dlg); } }, "Cancel"), saveBtn)));
-  document.body.append(dlg);
-  dlg.showModal();
-  name.focus();
+  section(null, [row(name), email ? row(email) : null, passwordRow, born ? dateRow(born) : null]), emailNote, err, saveBtn);
+  open(() => show(nav("", back), form));
 }
 
 /** The parent's own profile: picture, name and email. */
-function myProfileDialog() {
+function myProfilePage() {
   const me = state.family?.me;
   if (!me) return;
-  profileDialog({ title: "Your Profile", who: me, withEmail: true, save: async ({ name, email, password, photo }) => {
+  profilePage({ title: "Your Profile", who: me, withEmail: true, back: close, done: close, save: async ({ name, email, password, photo }) => {
     if (!name) throw new Error("Enter your name.");
     await api("PATCH", "/v1/me", { name, email, password });
     if (photo !== undefined) await api(photo ? "PUT" : "DELETE", "/v1/me/photo", photo ? { photo } : undefined);
@@ -2034,14 +2045,15 @@ function myProfileDialog() {
 }
 
 /** A child's profile, changed by their parent (a child's own changes, from their phone, come as requests). */
-function childProfileDialog(c, after) {
-  profileDialog({ title: `${c.name}'s Profile`, who: c, withEmail: false, withBirth: true, save: async ({ name, photo, birthDate }) => {
-    if (!name) throw new Error("Enter their name.");
-    const change = { ...(name !== c.name ? { name } : {}), ...(birthDate !== (c.birthDate ?? null) ? { birthDate } : {}) };
-    if (Object.keys(change).length) await api("PATCH", `/v1/children/${c.id}`, change);
-    if (photo !== undefined) await api(photo ? "PUT" : "DELETE", `/v1/children/${c.id}/photo`, photo ? { photo } : undefined);
-    after?.();
-  } });
+function childProfilePage(c) {
+  const toChild = () => { refresh(); open(() => childPage(c.id)); };
+  profilePage({ title: `${c.name}'s Profile`, who: c, withEmail: false, withBirth: true, back: () => open(() => childPage(c.id)), done: toChild,
+    save: async ({ name, photo, birthDate }) => {
+      if (!name) throw new Error("Enter their name.");
+      const change = { ...(name !== c.name ? { name } : {}), ...(birthDate !== (c.birthDate ?? null) ? { birthDate } : {}) };
+      if (Object.keys(change).length) await api("PATCH", `/v1/children/${c.id}`, change);
+      if (photo !== undefined) await api(photo ? "PUT" : "DELETE", `/v1/children/${c.id}/photo`, photo ? { photo } : undefined);
+    } });
 }
 
 function changePasswordDialog() {

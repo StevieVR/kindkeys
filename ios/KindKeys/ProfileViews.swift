@@ -93,6 +93,8 @@ struct ProfileEditor: View {
     /// A child's date of birth, shown to their parent to change ("YYYY-MM-DD", or nil when it wasn't given).
     var withBirth = false
     var birthDate: String?
+    /// Shown as a page of its own (pushed, with Back), rather than in a sheet with Cancel.
+    var pushed = false
     let save: (ProfileChoice) async throws -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -114,81 +116,83 @@ struct ProfileEditor: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    VStack(spacing: 14) {
-                        PhotosPicker(selection: $picked, matching: .images) {
-                            Avatar(name: newName.isEmpty ? name : newName, size: 112, photo: removed ? nil : photo, image: chosen)
-                                .scaleEffect(bump ? 1 : 0.92)
-                        }
-                        .accessibilityLabel(pictured ? "Change Picture" : "Add Picture")
-                        HStack(spacing: 10) {
-                            PhotosPicker(selection: $picked, matching: .images) { Text(pictured ? "Change Picture" : "Add Picture") }
-                                .buttonStyle(.bordered)
-                            if pictured {
-                                Button("Remove", role: .destructive) {
-                                    withAnimation(.smooth) { chosen = nil; data = nil; removed = true }
-                                }
-                                .buttonStyle(.bordered)
+        if pushed { form } else { NavigationStack { form } }
+    }
+
+    private var form: some View {
+        Form {
+            Section {
+                VStack(spacing: 14) {
+                    PhotosPicker(selection: $picked, matching: .images) {
+                        Avatar(name: newName.isEmpty ? name : newName, size: 112, photo: removed ? nil : photo, image: chosen)
+                            .scaleEffect(bump ? 1 : 0.92)
+                    }
+                    .accessibilityLabel(pictured ? "Change Picture" : "Add Picture")
+                    HStack(spacing: 10) {
+                        PhotosPicker(selection: $picked, matching: .images) { Text(pictured ? "Change Picture" : "Add Picture") }
+                            .buttonStyle(.bordered)
+                        if pictured {
+                            Button("Remove", role: .destructive) {
+                                withAnimation(.smooth) { chosen = nil; data = nil; removed = true }
                             }
+                            .buttonStyle(.bordered)
                         }
                     }
-                    .frame(maxWidth: .infinity)
-                    .listRowBackground(Color.clear)
                 }
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+            }
+            Section {
+                TextField("Name", text: $newName)
+                    .textContentType(email != nil ? UITextContentType.name : nil)
+                    .onChange(of: newName) { _, v in if v.count > maxName { newName = String(v.prefix(maxName)) } }
+                if email != nil {
+                    TextField("Email", text: $newEmail)
+                        .keyboardType(.emailAddress)
+                        .textContentType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if emailChanged {
+                        SecureField("Current Password", text: $password)
+                            .textContentType(.password)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                }
+            } footer: {
+                if let footer { Text(footer) }
+            }
+            if withBirth {
                 Section {
-                    TextField("Name", text: $newName)
-                        .textContentType(email != nil ? UITextContentType.name : nil)
-                        .onChange(of: newName) { _, v in if v.count > maxName { newName = String(v.prefix(maxName)) } }
-                    if email != nil {
-                        TextField("Email", text: $newEmail)
-                            .keyboardType(.emailAddress)
-                            .textContentType(.emailAddress)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        if emailChanged {
-                            SecureField("Current Password", text: $password)
-                                .textContentType(.password)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                        }
-                    }
+                    BirthDateRow(date: $born)
                 } footer: {
-                    if let footer { Text(footer) }
-                }
-                if withBirth {
-                    Section {
-                        BirthDateRow(date: $born)
-                    } footer: {
-                        Text("Optional")
-                    }
-                }
-                if let error {
-                    Section { Text(error).foregroundStyle(.red) }
+                    Text("Optional")
                 }
             }
-            .animation(.smooth, value: emailChanged)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    if saving { ProgressView().tint(Color(.systemGray)) } else {
-                        Button(saveLabel) { Task { await doSave() } }
-                            .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
+            if let error {
+                Section { Text(error).foregroundStyle(.red) }
+            }
+        }
+        .animation(.smooth, value: emailChanged)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !pushed { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            ToolbarItem(placement: .confirmationAction) {
+                if saving { ProgressView().tint(Color(.systemGray)) } else {
+                    Button(saveLabel) { Task { await doSave() } }
+                        .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .onAppear {
-                newName = name
-                newEmail = email ?? ""
-                born = birthDate.flatMap { Child.birthFormat.date(from: $0) }
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) { bump = true }
-            }
-            .onChange(of: picked) { _, item in
-                guard let item else { return }
-                Task { await use(item) }
-            }
+        }
+        .onAppear {
+            newName = name
+            newEmail = email ?? ""
+            born = birthDate.flatMap { Child.birthFormat.date(from: $0) }
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) { bump = true }
+        }
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            Task { await use(item) }
         }
     }
 

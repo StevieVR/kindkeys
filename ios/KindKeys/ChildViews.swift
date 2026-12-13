@@ -471,9 +471,9 @@ struct ChildHomeView: View {
             .navigationTitle("ReThink")
             .refreshable { await ChildSync.shared.run(force: true) }
             .sheet(item: $asking) { kind in AskView(kind: kind) }
-            .sheet(isPresented: $editingProfile) {
+            .navigationDestination(isPresented: $editingProfile) {
                 ProfileEditor(title: "Your Profile", name: store.childName ?? "", photo: store.childPhoto, maxName: 40,
-                              footer: "Your parent will be asked.", saveLabel: "Ask") { c in
+                              footer: "Your parent will be asked.", saveLabel: "Ask", pushed: true) { c in
                     try await askForProfile(c)
                     withAnimation(.smooth) { asked = true }
                 }
@@ -625,22 +625,17 @@ struct AskView: View {
             Form {
                 if kind == .time {
                     Section {
-                        // How much, large, changing as the slider moves; 5 minutes to 2 hours.
+                        // How much, large, changing as the ruler moves; 5 minutes to 2 hours.
                         VStack(spacing: 8) {
                             Text(minutesText(minutes))
                                 .font(.system(size: 44, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
                                 .contentTransition(.numericText())
                                 .animation(.snappy, value: minutes)
                                 .frame(maxWidth: .infinity)
-                            Slider(value: Binding(get: { Double(minutes) }, set: { minutes = Int($0.rounded()) }), in: 5...120, step: 5) {
-                                Text("Extra Time")
-                            } minimumValueLabel: {
-                                Text("5 min").font(.caption).foregroundStyle(.secondary)
-                            } maximumValueLabel: {
-                                Text("2 hr").font(.caption).foregroundStyle(.secondary)
-                            }
-                            .accessibilityValue(minutesText(minutes))
-                            .sensoryFeedback(.selection, trigger: minutes)
+                                .accessibilityHidden(true)
+                            TimeRuler(title: "Extra Time", values: minuteSteps(5, 120, by: 5),
+                                      picked: Binding(get: { minutes }, set: { if let m = $0 { minutes = m } }))
                         }
                         .padding(.vertical, 6)
                     }

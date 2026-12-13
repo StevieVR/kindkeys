@@ -417,6 +417,11 @@ test("asking for more time, a new app and a website", async () => {
   assert.equal(check.body.today.day, "2026-12-06");
   await s.call("POST", `/v1/children/${childId}/bonus`, { minutes: 15 }, token);
   assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.today.bonusMinutes, 35);
+  // Taking extra time back: never more than was given.
+  assert.equal((await s.call("POST", `/v1/children/${childId}/bonus`, { minutes: -20 }, token)).body.bonusMinutes, 15);
+  assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.today.bonusMinutes, 15);
+  assert.equal((await s.call("POST", `/v1/children/${childId}/bonus`, { minutes: -60 }, token)).body.bonusMinutes, 0);
+  assert.equal((await s.call("POST", `/v1/children/${childId}/bonus`, { minutes: -5 }, token)).status, 400);
 
   // New apps wait for approval once the parent turns that on (apps there at linking don't).
   await s.call("POST", "/v1/device/apps", { apps: [{ package: "com.apple.mobilesafari", name: "Safari" }] }, deviceToken);

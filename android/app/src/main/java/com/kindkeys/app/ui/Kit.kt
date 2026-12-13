@@ -139,6 +139,7 @@ class Glyph(ctx: Context, name: String, private var color: Int, filled: Boolean 
             "speaker.wave" to R.drawable.ms_volume_up,
             "checkmark" to R.drawable.ms_check,
             "plus" to R.drawable.ms_add,
+            "minus" to R.drawable.ms_remove,
             "bubble" to R.drawable.ms_chat_bubble,
             "qrcode" to R.drawable.ms_qr_code_2,
             "clock" to R.drawable.ms_schedule,
