@@ -19,7 +19,8 @@ export async function api({ request, env, waitUntil }: Context): Promise<Respons
   const db = d1Db(env.DB);
   const captcha = turnstile(env.TURNSTILE_SITE_KEY, env.TURNSTILE_SECRET);
   const mail = resend(env.RESEND_API_KEY, env.MAIL_FROM); // reset codes by email, once these are set
-  // Wakes children's Android phones the moment something changes for them, once Firebase's key is set.
+  // Wakes children's Android phones the moment something changes for them, and parents' when there's an SOS or a
+  // worrying alert, once Firebase's key is set.
   if (pusher.key !== env.FCM_SERVICE_ACCOUNT) pusher = { key: env.FCM_SERVICE_ACCOUNT, it: fcm(env.FCM_SERVICE_ACCOUNT) };
   const later = (p: Promise<unknown>) => waitUntil(p.catch((e) => console.error("after answering:", e)));
   const res = await handle(request, { db, captcha, mail, push: pusher.it, later, ip: request.headers.get("CF-Connecting-IP") ?? "unknown" });

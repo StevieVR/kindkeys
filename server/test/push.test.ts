@@ -44,6 +44,12 @@ test("signs in to Google with the service account, then sends a high-priority wa
   assert.equal(await push.send("phone-2", { kind: "sync", why: "ring" }), "ok");
   assert.equal(calls.length, 3);
 
+  // A parent's "check alerts now": kept for an hour if the phone is offline, a newer one replacing an older one.
+  assert.equal(await push.send("parent-1", { kind: "alerts" }, { ttl: 3600, collapse: "alerts" }), "ok");
+  assert.deepEqual(JSON.parse(String(calls[3].init.body)), {
+    message: { token: "parent-1", data: { kind: "alerts" }, android: { priority: "HIGH", ttl: "3600s", collapse_key: "alerts" } },
+  });
+
   // A phone that uninstalled the app is "gone"; other trouble is just "failed".
   answer = { status: 404, body: JSON.stringify({ error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } }) };
   assert.equal(await push.send("phone-3", { kind: "sync", why: "x" }), "gone");

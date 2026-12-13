@@ -1,9 +1,16 @@
 // Waking a child's Android phone the moment a parent changes something (a lock, Play Sound, new rules, the live
-// map), with Firebase Cloud Messaging. The message only says "check in now": nothing about the child or the
-// family is in it, and the phone then asks this server what changed, as it always does.
+// map), and a parent's Android phone the moment there's an SOS or a worrying alert, with Firebase Cloud Messaging.
+// The message only says "check in now" or "check alerts now": nothing about the child or the family is in it, and
+// the phone then asks this server what changed, as it always does.
+
+/**
+ * How long Firebase keeps trying to deliver one (seconds; a minute unless said), and a name that makes a newer one
+ * replace an older one still waiting, so a phone that was offline gets one, not a pile.
+ */
+export type PushOptions = { ttl?: number; collapse?: string };
 
 /** Sends a wake-up to one phone. "gone" means the phone's push address no longer works and should be forgotten. */
-export type Pusher = { send(token: string, data: Record<string, string>): Promise<"ok" | "gone" | "failed"> };
+export type Pusher = { send(token: string, data: Record<string, string>, options?: PushOptions): Promise<"ok" | "gone" | "failed"> };
 
 type Account = { project_id: string; client_email: string; private_key: string; token_uri?: string };
 
@@ -54,13 +61,16 @@ export function fcm(serviceAccount?: string, send: typeof fetch = fetch): Pusher
   }
 
   return {
-    async send(token, data) {
+    async send(token, data, options = {}) {
+      const ttl = Math.max(0, Math.round(options.ttl ?? 60));
       try {
         const r = await send(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}/messages:send`, {
           method: "POST",
           headers: { Authorization: "Bearer " + await accessToken(), "Content-Type": "application/json" },
-          // High priority so a phone asleep in a pocket wakes for it; a minute later it's no use.
-          body: JSON.stringify({ message: { token, data, android: { priority: "HIGH", ttl: "60s" } } }),
+          // High priority so a phone asleep in a pocket wakes for it.
+          body: JSON.stringify({ message: { token, data, android: {
+            priority: "HIGH", ttl: `${ttl}s`, ...(options.collapse ? { collapse_key: options.collapse } : {}),
+          } } }),
         });
         if (r.ok) return "ok";
         const err = await r.text();

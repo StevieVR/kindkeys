@@ -680,7 +680,7 @@ test("a parent's own picture, name and email", async () => {
   const moved = await s.call("PATCH", "/v1/me", { email: "New@Example.com", password: "correct horse" }, token);
   assert.equal(moved.body.me.email, "new@example.com");
   assert.equal((await s.call("POST", "/v1/auth/signin", { email: "new@example.com", password: "correct horse" })).status, 200);
-  // The family's name, made from the parent's, follows a new first name; one chosen by the family stays.
+  // The family's name, made from the organiser's first name, follows it; one chosen by the family stays.
   const familyName = async () => (await s.call("GET", "/v1/family", undefined, token)).body.family.name;
   assert.equal(await familyName(), "Sam's Family");
   await s.call("PATCH", "/v1/me", { name: "Jo Rivera" }, token);
@@ -815,6 +815,86 @@ test("a phone with a push address is woken when its parent changes something", a
   await s.settle();
   assert.deepEqual(s.pushed.map((x) => x.data.why), ["unlinked"]);
   assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).status, 401);
+});
+
+test("an SOS or a worrying alert tells every parent's phone in the family to check now", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId, "qr");
+  // A second parent in the family, and a parent in another family, each with a phone.
+  const two = await s.call("POST", "/v1/auth/signup", { email: "second@example.com", password: "correct horse", name: "Jo Parent" });
+  const inv = await s.call("POST", "/v1/family/invites", {}, token);
+  assert.equal((await s.call("POST", "/v1/family/join", { code: inv.body.code }, two.body.token)).status, 200);
+  const other = await parentWithChild(s, "other@example.com");
+  const told = async (act: () => Promise<unknown>) => {
+    s.pushed.length = 0;
+    await act();
+    await s.settle();
+    return s.pushed.map((p) => p.token).sort();
+  };
+  // No push addresses yet: nothing is sent.
+  assert.deepEqual(await told(() => s.call("POST", "/v1/device/sos", {}, deviceToken)), []);
+  for (const [t, address] of [[token, "fcm-parent-1"], [two.body.token, "fcm-parent-2"], [other.token, "fcm-other"]]) {
+    assert.equal((await s.call("PUT", "/v1/me/push", { token: address }, t)).status, 200);
+  }
+  // The child's own phone has one too, but it isn't told about its own alerts.
+  await s.call("POST", "/v1/device/checkin", { pushToken: "fcm-child" }, deviceToken);
+  // SOS: both parents' phones, not the other family's, and the push says only "check alerts now".
+  assert.deepEqual(await told(() => s.call("POST", "/v1/device/sos", { lat: 51.5, lon: -0.12 }, deviceToken)), ["fcm-parent-1", "fcm-parent-2"]);
+  assert.deepEqual(s.pushed.map((p) => p.data), [{ kind: "alerts" }, { kind: "alerts" }]);
+  assert.ok(!/Alex|Sam|Jo|sos|51\.5/i.test(JSON.stringify(s.pushed)));
+  // An alert that shows in Alerts Today: the same.
+  const hurtful = () => s.call("POST", "/v1/device/alerts", { level: "alert", message: "you are awful", clientId: "p1" }, deviceToken);
+  assert.deepEqual(await told(hurtful), ["fcm-parent-1", "fcm-parent-2"]);
+  assert.deepEqual(await told(() => s.call("POST", "/v1/device/alerts", { level: "wellbeing", message: "sad", clientId: "p2" }, deviceToken)), ["fcm-parent-1", "fcm-parent-2"]);
+  // Sent again by a phone that didn't hear back: not told twice.
+  assert.deepEqual(await told(hurtful), []);
+  // "info" ones (not in Alerts Today) and ones the parent turned off wait for the usual check.
+  assert.deepEqual(await told(() => s.call("POST", "/v1/device/alerts", { level: "info", reason: "other_keyboard", message: "Typed with another keyboard.", clientId: "p3" }, deviceToken)), []);
+  await s.call("PUT", `/v1/children/${childId}/policy`, { keyboard: { wellbeing: false } }, token);
+  assert.deepEqual(await told(() => s.call("POST", "/v1/device/alerts", { level: "wellbeing", message: "sad", clientId: "p4" }, deviceToken)), []);
+  // The phone checks and finds them.
+  const feed = await s.call("GET", "/v1/feed?after=0", undefined, two.body.token);
+  assert.deepEqual(feed.body.alerts.filter((a: any) => a.level !== "info").map((a: any) => a.level), ["wellbeing", "alert", "sos", "sos"]);
+});
+
+test("a parent's push address is kept with the sign-in, and forgotten on sign-out or when it stops working", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId, "qr");
+  const sos = async () => {
+    s.pushed.length = 0;
+    assert.equal((await s.call("POST", "/v1/device/sos", {}, deviceToken)).status, 201);
+    await s.settle();
+    return s.pushed.map((p) => p.token);
+  };
+  // Signed in again on the same phone (after signing out with no signal): only the newest sign-in gets them, so nothing comes twice.
+  await s.call("PUT", "/v1/me/push", { token: "fcm-phone" }, token);
+  const again = (await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "correct horse" })).body.token as string;
+  await s.call("PUT", "/v1/me/push", { token: "fcm-phone" }, again);
+  assert.deepEqual(await sos(), ["fcm-phone"]);
+  // Notifications turned off: an empty address, or DELETE, takes it away.
+  await s.call("PUT", "/v1/me/push", { token: "" }, again);
+  assert.deepEqual(await sos(), []);
+  await s.call("PUT", "/v1/me/push", { token: "fcm-phone" }, again);
+  assert.equal((await s.call("DELETE", "/v1/me/push", undefined, again)).status, 200);
+  assert.deepEqual(await sos(), []);
+  // Signing out forgets it.
+  await s.call("PUT", "/v1/me/push", { token: "fcm-phone" }, again);
+  await s.call("POST", "/v1/auth/signout", {}, again);
+  assert.deepEqual(await sos(), []);
+  // An address Firebase says no longer works (the app was uninstalled) is forgotten.
+  await s.call("PUT", "/v1/me/push", { token: "fcm-old" }, token);
+  s.gone.add("fcm-old");
+  assert.deepEqual(await sos(), ["fcm-old"]);
+  assert.deepEqual(await sos(), []);
+  // Only a signed-in parent gives one, and it has to be an address.
+  assert.equal((await s.call("PUT", "/v1/me/push", { token: "fcm-x" }, deviceToken)).status, 401);
+  assert.equal((await s.call("PUT", "/v1/me/push", { token: 42 }, token)).status, 400);
+  assert.equal((await s.call("PUT", "/v1/me/push", { token: "x".repeat(5000) }, token)).status, 400);
+  // It isn't in the family's data export.
+  await s.call("PUT", "/v1/me/push", { token: "fcm-kept" }, token);
+  assert.ok(!JSON.stringify((await s.call("GET", "/v1/me/export", undefined, token)).body).includes("fcm-kept"));
 });
 
 test("the live map: looking makes phones send where they are, and stops a minute after", async () => {

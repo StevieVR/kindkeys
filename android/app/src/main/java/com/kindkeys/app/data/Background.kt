@@ -290,6 +290,8 @@ class ParentFeedWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, par
         if (!prefs.parentNotifications) return Result.success()
         return try {
             check(applicationContext)
+            // Gives the server this phone's push address again if an earlier try didn't get through.
+            runCatching { Push.sendParent(applicationContext) }
             Result.success()
         } catch (e: ApiException) {
             if (e.code >= 500) Result.retry() else Result.success()
@@ -299,6 +301,8 @@ class ParentFeedWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, par
     }
 
     companion object {
+        /** One at a time, so a push and the regular check arriving together don't both notify. */
+        @Synchronized
         fun check(c: Context) {
             val prefs = Prefs(c)
             val token = prefs.parentToken ?: return
@@ -316,6 +320,15 @@ class ParentFeedWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, par
             } else {
                 wm.cancelUniqueWork("rt-parent-feed")
             }
+        }
+
+        /** Checks once as soon as there's a connection: after a push whose check couldn't get through right then. */
+        fun soon(context: Context) {
+            val req = OneTimeWorkRequest.Builder(ParentFeedWorker::class.java)
+                .setConstraints(ONLINE)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork("rt-parent-feed-now", ExistingWorkPolicy.REPLACE, req)
         }
     }
 }

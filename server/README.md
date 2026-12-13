@@ -53,15 +53,22 @@ API key that can only send, then `npx wrangler pages secret put RESEND_API_KEY` 
 they're set, the website and apps say passwords can't be reset yet. On this computer, without them, the
 server shows each code in its own window instead of emailing it.
 
-**Instant changes on Android phones** (rules, Lock, Make Sound, the live map) use Firebase Cloud Messaging,
-which is free. Without it, a child's phone still checks in every 30 seconds while it's in use and when its
-screen comes on, but a phone that's asleep can be slow. To set it up: make a Firebase project at
+**Instant changes on Android phones** (rules, Lock, Make Sound, the live map) and **SOS and alerts on parents'
+Android phones within seconds** use Firebase Cloud Messaging, which is free. Without it, a child's phone still
+checks in every 30 seconds while it's in use and when its screen comes on, but a phone that's asleep can be slow;
+and a parent's phone only checks for new alerts about every 15 minutes (the website shows them at once either way).
+With it, an SOS, or any alert that shows in Alerts Today, sends every parent's phone in the family a high-priority
+"check alerts now" (kept for an hour if the phone is offline), and the phone fetches `feed` and shows the
+notification. A parent's phone gives its address with `PUT /v1/me/push` while its notifications are on; it's kept
+with that sign-in, so signing out forgets it. iPhone parents don't get these yet (that needs Apple's push service,
+APNs). To set it up: make a Firebase project at
 [console.firebase.google.com](https://console.firebase.google.com) (Google Analytics off), add an Android app
 with the package name `com.kindkeys.app`, download its `google-services.json` and put it in `android/app/`
 (it isn't saved in git), then build the app again. For the server, in Project settings › Service accounts,
 make a private key, and give Pages the whole JSON file: `npx wrangler pages secret put FCM_SERVICE_ACCOUNT`
 in `server/pages` (paste it, then delete the file). On this computer, set the `FCM_SERVICE_ACCOUNT`
-environment variable to the same JSON. The messages carry no personal data, only "check in now".
+environment variable to the same JSON. The messages carry no personal data, only "check in now" or "check
+alerts now". Without the key, the server on this computer prints each push it would have sent instead.
 
 **The live map** draws [OpenFreeMap](https://openfreemap.org)'s maps (OpenStreetMap data; free, no account or
 key) with MapLibre (`public/vendor/maplibre`, BSD licence, in `public/licenses/`). On iPhone it's Apple's
@@ -104,7 +111,7 @@ All under `/v1`, JSON in and out, `Authorization: Bearer <token>`.
 
 | Who | What |
 | --- | --- |
-| Parents | `auth/signup`, `auth/signin`, `auth/reset`, `auth/reset/confirm`, `auth/signout`, `me`, `me/password` |
+| Parents | `auth/signup`, `auth/signin`, `auth/reset`, `auth/reset/confirm`, `auth/signout`, `me`, `me/password`, `me/push` (this phone's push address) |
 | | `family`, `family/invites`, `family/join`, `family/parents/:id` |
 | | `children`, `children/:id`, `children/:id/policy`, `/bonus`, `/usage`, `/apps`, `/locations`, `/links` |
 | | `links/:id`, `/approve`, `/deny`; `devices/:id`, `/lock`, `/commands` (ring, locate, refresh) |

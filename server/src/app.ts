@@ -73,7 +73,8 @@ export function resend(apiKey?: string, from?: string): Mailer | undefined {
 }
 
 /**
- * push: wakes children's Android phones when something changes for them (Firebase, once set up).
+ * push: wakes children's Android phones when something changes for them, and parents' Android phones when there's
+ * an SOS or a worrying alert (Firebase, once set up).
  * later: runs work after the answer is sent (Cloudflare's waitUntil), so a parent isn't kept waiting for it.
  */
 export type Env = { db: Db; now?: number; ip?: string; captcha?: Captcha; mail?: Mailer; push?: Pusher; later?: (p: Promise<unknown>) => void };
@@ -379,6 +380,30 @@ async function wake(c: Ctx, where: { child?: string; device?: string; rows?: Row
   })());
 }
 
+/** Alerts that show in a family's Alerts Today, and so reach parents' phones at once: all but the "info" ones. */
+const urgent = (level: string) => level !== "info";
+
+/**
+ * Tells every parent's phone in the family to check for alerts now (an SOS, or an alert that shows in Alerts Today),
+ * rather than at its next check, which can be many minutes away. The message says only that: no names, no words,
+ * nothing about the alert. Only Android phones that gave a push address; it's sent after the child's phone has its
+ * answer. Kept for an hour if a phone is offline, and a newer one replaces an older one still waiting.
+ */
+async function tellParents(c: Ctx, familyId: string): Promise<void> {
+  const push = c.push;
+  if (!push) return;
+  const rows = await c.db.all(
+    `SELECT DISTINCT s.push_token FROM sessions s JOIN members m ON m.parent_id = s.parent_id
+     WHERE m.family_id = ? AND s.push_token IS NOT NULL AND s.last_used >= ?`, familyId, c.now - KEEP.sessions);
+  const targets = rows.map((r) => r.push_token as string).filter(Boolean);
+  if (!targets.length) return;
+  c.later(Promise.all(targets.map(async (token) => {
+    if (await push.send(token, { kind: "alerts" }, { ttl: HOUR / 1000, collapse: "alerts" }) === "gone") {
+      await c.db.run("UPDATE sessions SET push_token = NULL WHERE push_token = ?", token);
+    }
+  })));
+}
+
 // ---- shapes sent to the apps -----------------------------------------------------------------------
 
 function deviceJson(d: Row) {
@@ -547,6 +572,20 @@ async function me(c: Ctx, who: Parent): Promise<Result> {
   return [200, { me: meJson(who) }];
 }
 
+/**
+ * A parent's phone giving its push address (Firebase's, for this copy of the app), so an SOS or a worrying alert
+ * reaches it in seconds. It's kept with this sign-in, so signing out forgets it. An empty one (or DELETE) takes it away.
+ */
+async function setMyPush(c: Ctx, _who: Parent): Promise<Result> {
+  const given = c.req.method === "DELETE" ? "" : c.body.token ?? "";
+  if (typeof given !== "string" || given.length > 4096) throw new HttpError(400, "That isn't a push address.");
+  const token = given.trim(), hash = await sha256(bearer(c.req));
+  // One copy of the app, one sign-in that gets them: an older sign-in on the same phone stops, so nothing comes twice.
+  if (token) await c.db.run("UPDATE sessions SET push_token = NULL WHERE push_token = ? AND token_hash != ?", token, hash);
+  await c.db.run("UPDATE sessions SET push_token = ? WHERE token_hash = ?", token || null, hash);
+  return ok;
+}
+
 /** A parent's name and email. A new email needs their password, so someone at an unlocked computer can't take the account. */
 async function updateMe(c: Ctx, who: Parent): Promise<Result> {
   const name = text(c.body.name, 60) || who.name;
@@ -562,7 +601,7 @@ async function updateMe(c: Ctx, who: Parent): Promise<Result> {
   if (who.role === "organiser") {
     const fam = await c.db.first("SELECT name FROM families WHERE id = ?", who.familyId);
     const made = `${name.split(/\s+/)[0]}'s Family`;
-    if (fam && /^.+['’]s Family$/.test(fam.name) && fam.name !== made) {
+    if (fam && /^.+['â€™]s Family$/.test(fam.name) && fam.name !== made) {
       await c.db.run("UPDATE families SET name = ? WHERE id = ?", made, who.familyId);
     }
   }
@@ -1211,6 +1250,7 @@ async function postAlert(c: Ctx, dev: Row): Promise<Result> {
     score !== null && score >= 0 && score <= 1 ? score : null, text(a.reason, 100) || null, message,
     text(a.appName ?? a.app_name, 100) || null, text(a.appPackage ?? a.app_package, 200) || null,
     text(a.recipient, 100) || null, Math.min(c.now, num(a.occurredAt) ?? c.now), c.now, kind === "sent" ? null : kind);
+  if (r.changes && urgent(a.level)) await tellParents(c, dev.family_id);
   return [201, { id: r.changes ? r.lastId : null, duplicate: !r.changes }];
 }
 
@@ -1222,6 +1262,7 @@ async function postSos(c: Ctx, dev: Row): Promise<Result> {
   const ch = await c.db.first("SELECT name FROM children WHERE id = ?", dev.child_id);
   const id = await addAlert(c, dev, "sos", `${ch?.name ?? "Your child"} pressed SOS on ${dev.name}.`,
     { kind: "sos", reason: "sos", lat: where ? lat : null, lon: where ? lon : null });
+  await tellParents(c, dev.family_id);
   return [201, { id }];
 }
 
@@ -1390,6 +1431,8 @@ const ROUTES: Route[] = [
   ["POST", /^\/v1\/me\/password$/, "parent", changePassword],
   ["DELETE", /^\/v1\/me$/, "parent", deleteMe],
   ["GET", /^\/v1\/me\/export$/, "parent", exportData],
+  ["PUT", /^\/v1\/me\/push$/, "parent", setMyPush],
+  ["DELETE", /^\/v1\/me\/push$/, "parent", setMyPush],
   ["PUT", /^\/v1\/me\/photo$/, "parent", setMyPhoto],
   ["DELETE", /^\/v1\/me\/photo$/, "parent", removeMyPhoto],
   ["GET", new RegExp(`^/v1/photos/${ID}$`), "either", getPhoto],

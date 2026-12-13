@@ -11,6 +11,7 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handle, purge, resend, turnstile } from "./app.ts";
 import { fcm } from "./push.ts";
+import type { Pusher } from "./push.ts";
 import type { Mailer } from "./app.ts";
 import { migrate, syncDb } from "./db.ts";
 
@@ -35,8 +36,10 @@ const captcha = turnstile(process.env.TURNSTILE_SITE_KEY, process.env.TURNSTILE_
 // Reset codes by email with Resend's keys; without them, the code is shown here instead (not who it's for).
 const shown: Mailer = { async send(_to, subject) { console.log(`Email not sent (emails aren't set up on this computer): "${subject}"`); return true; } };
 const mail = resend(process.env.RESEND_API_KEY, process.env.MAIL_FROM) ?? shown;
-// Waking children's phones with Firebase, if its service account key (the JSON) is given; otherwise they check in by themselves.
-const push = fcm(process.env.FCM_SERVICE_ACCOUNT);
+// Waking phones with Firebase, if its service account key (the JSON) is given. Without it, each push is shown here
+// instead (what it says, never the phone's address), and phones check in by themselves as usual.
+const pretend: Pusher = { async send(_token, data) { console.log(`Push not sent (Firebase isn't set up on this computer): ${JSON.stringify(data)}`); return "ok"; } };
+const push = fcm(process.env.FCM_SERVICE_ACCOUNT) ?? pretend;
 setInterval(() => purge(db).catch(console.error), 3600_000).unref();
 
 const TYPES: Record<string, string> = {

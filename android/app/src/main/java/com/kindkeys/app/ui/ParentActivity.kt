@@ -26,6 +26,7 @@ import com.kindkeys.app.data.Api
 import com.kindkeys.app.data.ApiException
 import com.kindkeys.app.data.Notifier
 import com.kindkeys.app.data.ParentFeedWorker
+import com.kindkeys.app.data.Push
 import com.kindkeys.app.data.Prefs
 import com.kindkeys.app.data.Rules
 import com.kindkeys.app.data.Schedule
@@ -69,6 +70,7 @@ class ParentActivity : IosActivity() {
         render()
         intent.getIntExtra("scroll", 0).takeIf { it > 0 }?.let { page?.scrollTo(it) }
         if (intent.getBooleanExtra("welcome", false)) setNotifications(true)
+        else Push.sendParentSoon(this) // so an SOS reaches this phone in seconds (only calls the server if something changed)
     }
 
     override fun onResume() {
@@ -1337,7 +1339,12 @@ class ParentActivity : IosActivity() {
         }
         prefs.parentNotifications = on
         ParentFeedWorker.setEnabled(this, on)
-        if (on) bg({ ParentFeedWorker.check(this) }) {}
+        // On: the server gets this phone's push address, so an SOS or a worrying alert shows in seconds. Off: it's taken away.
+        val app = applicationContext
+        bg({
+            if (on) runCatching { ParentFeedWorker.check(app) }
+            Push.sendParent(app)
+        }) {}
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
