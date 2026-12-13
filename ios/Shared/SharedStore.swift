@@ -14,26 +14,53 @@ final class SharedStore {
     static let shared = SharedStore()
 
     let defaults: UserDefaults
+    /// Where [defaults] saves: the App Group's settings.
+    private let domain: String
 
     init() {
-        // iOS lets "-name value" given when an app is started override the saved setting "name", in every settings
-        // store, this shared one included: started from a computer with "-role parent" or "-server_url ...", ReThink
-        // would skip its passcode or talk to another server. ReThink saves its own settings and never takes them
-        // that way, so they're dropped before anything is read (the UI tests' own switches: TestSwitches).
-        UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
-        defaults = UserDefaults(suiteName: SharedStore.appGroup) ?? .standard
+        if let group = UserDefaults(suiteName: SharedStore.appGroup) {
+            defaults = group
+            domain = SharedStore.appGroup
+        } else {
+            defaults = .standard
+            domain = Bundle.main.bundleIdentifier ?? ""
+        }
     }
+
+    // MARK: Reading what ReThink saved
+
+    /// Names given with "-" when ReThink was started. iOS lets "-name value" override the saved setting "name"
+    /// for everything that reads settings, this shared store included, and nothing takes it back out: started
+    /// from a computer with "-role parent" or "-server_url ...", ReThink would skip its passcode or talk to
+    /// another server. ReThink saves its own settings and never takes them that way, so for these names it reads
+    /// only what it saved. (The UI tests' own switches: TestSwitches.)
+    private let namedAtLaunch: Set<String> = {
+        let args = ProcessInfo.processInfo.arguments
+        return Set(args.dropFirst().filter { $0.count > 1 && $0.hasPrefix("-") }.map { String($0.dropFirst()) })
+    }()
+
+    private func value(_ key: String) -> Any? {
+        guard namedAtLaunch.contains(key) else { return defaults.object(forKey: key) }
+        return defaults.persistentDomain(forName: domain)?[key]
+    }
+
+    private func string(_ key: String) -> String? { value(key) as? String }
+    private func bool(_ key: String) -> Bool { (value(key) as? NSNumber)?.boolValue ?? false }
+    private func integer(_ key: String) -> Int { (value(key) as? NSNumber)?.intValue ?? 0 }
+    private func double(_ key: String) -> Double { (value(key) as? NSNumber)?.doubleValue ?? 0 }
+    private func data(_ key: String) -> Data? { value(key) as? Data }
+    private func date(_ key: String) -> Date? { value(key) as? Date }
 
     /// "parent", "child" or nil (not set up).
     var role: String? {
-        get { defaults.string(forKey: "role") }
+        get { string("role") }
         set { defaults.set(newValue, forKey: "role") }
     }
 
     /// The server: the one built into the app (Info.plist RTServerURL), unless a UI test chose another.
     var serverURL: String {
         get {
-            defaults.string(forKey: "server_url")
+            string("server_url")
                 ?? (Bundle.main.object(forInfoDictionaryKey: "RTServerURL") as? String) ?? ""
         }
         set { defaults.set(newValue, forKey: "server_url") }
@@ -50,7 +77,7 @@ final class SharedStore {
     var parentToken: String? {
         get {
             if let t = Keychain.get("parent_token") { return t }
-            guard let old = defaults.string(forKey: "parent_token") else { return nil }
+            guard let old = string("parent_token") else { return nil }
             Keychain.set("parent_token", old)
             defaults.removeObject(forKey: "parent_token")
             return old
@@ -62,52 +89,52 @@ final class SharedStore {
     }
 
     var parentNotifications: Bool {
-        get { defaults.bool(forKey: "parent_notifications") }
+        get { bool("parent_notifications") }
         set { defaults.set(newValue, forKey: "parent_notifications") }
     }
 
     /// The server time of the newest thing the parent was notified about.
     var lastFeedAt: Double {
-        get { defaults.double(forKey: "last_feed_at") }
+        get { double("last_feed_at") }
         set { defaults.set(newValue, forKey: "last_feed_at") }
     }
 
     // MARK: Child's phone
 
     var deviceToken: String? {
-        get { defaults.string(forKey: "device_token") }
+        get { string("device_token") }
         set { defaults.set(newValue, forKey: "device_token") }
     }
 
     var deviceName: String? {
-        get { defaults.string(forKey: "device_name") }
+        get { string("device_name") }
         set { defaults.set(newValue, forKey: "device_name") }
     }
 
     var childName: String? {
-        get { defaults.string(forKey: "child_name") }
+        get { string("child_name") }
         set { defaults.set(newValue, forKey: "child_name") }
     }
 
     /// The child's profile picture: its id on the server.
     var childPhoto: String? {
-        get { defaults.string(forKey: "child_photo") }
+        get { string("child_photo") }
         set { defaults.set(newValue, forKey: "child_photo") }
     }
 
     var familyName: String? {
-        get { defaults.string(forKey: "family_name") }
+        get { string("family_name") }
         set { defaults.set(newValue, forKey: "family_name") }
     }
 
     var policyVersion: Int {
-        get { defaults.integer(forKey: "policy_version") }
+        get { integer("policy_version") }
         set { defaults.set(newValue, forKey: "policy_version") }
     }
 
     /// The rules the parent set, as last received.
     var policy: Policy? {
-        get { defaults.data(forKey: "policy").flatMap { try? JSONDecoder().decode(Policy.self, from: $0) } }
+        get { data("policy").flatMap { try? JSONDecoder().decode(Policy.self, from: $0) } }
         set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "policy") }
     }
 
@@ -120,13 +147,13 @@ final class SharedStore {
 
     /// Written by the keyboard each time it opens with Full Access, so the app can show setup is done.
     var keyboardUsedAt: Date? {
-        get { defaults.object(forKey: "keyboard_used_at") as? Date }
+        get { date("keyboard_used_at") }
         set { defaults.set(newValue, forKey: "keyboard_used_at") }
     }
 
     /// When the parent was last told that something was typed with another keyboard (at most every 6 hours).
     var otherKeyboardToldAt: Date? {
-        get { defaults.object(forKey: "other_keyboard_told_at") as? Date }
+        get { date("other_keyboard_told_at") }
         set { defaults.set(newValue, forKey: "other_keyboard_told_at") }
     }
 
@@ -139,8 +166,8 @@ final class SharedStore {
 
     /// The box the last keyboard left, once (it's forgotten as it's read).
     func takeLeftBox() -> (document: String?, text: String)? {
-        guard let text = defaults.string(forKey: "left_text") else { return nil }
-        let document = defaults.string(forKey: "left_document")
+        guard let text = string("left_text") else { return nil }
+        let document = string("left_document")
         defaults.removeObject(forKey: "left_text")
         defaults.removeObject(forKey: "left_document")
         return (document?.isEmpty == false ? document : nil, text)
@@ -148,7 +175,7 @@ final class SharedStore {
 
     /// When the child was last reminded to switch back to ReThink Keyboard.
     var keyboardReminderAt: Date? {
-        get { defaults.object(forKey: "keyboard_reminder_at") as? Date }
+        get { date("keyboard_reminder_at") }
         set { defaults.set(newValue, forKey: "keyboard_reminder_at") }
     }
 
@@ -161,7 +188,7 @@ final class SharedStore {
     }
 
     var lastCheckin: Date? {
-        get { defaults.object(forKey: "last_checkin") as? Date }
+        get { date("last_checkin") }
         set { defaults.set(newValue, forKey: "last_checkin") }
     }
 
@@ -169,7 +196,7 @@ final class SharedStore {
 
     /// The child this iPhone belongs to: its id on the server, to check that a parent helping here is theirs.
     var childId: String? {
-        get { defaults.string(forKey: "child_id") }
+        get { string("child_id") }
         set { defaults.set(newValue, forKey: "child_id") }
     }
 
@@ -188,18 +215,18 @@ final class SharedStore {
 
     /// Wrong passcodes in a row, and when the next try is allowed after too many.
     var passcodeFails: Int {
-        get { defaults.integer(forKey: "passcode_fails") }
+        get { integer("passcode_fails") }
         set { defaults.set(newValue, forKey: "passcode_fails") }
     }
 
     var passcodeWaitUntil: Date? {
-        get { defaults.object(forKey: "passcode_wait_until") as? Date }
+        get { date("passcode_wait_until") }
         set { defaults.set(newValue, forKey: "passcode_wait_until") }
     }
 
     /// Face ID or Touch ID instead of typing the passcode.
     var biometricUnlock: Bool {
-        get { defaults.bool(forKey: "biometric_unlock") }
+        get { bool("biometric_unlock") }
         set { defaults.set(newValue, forKey: "biometric_unlock") }
     }
 
@@ -208,7 +235,7 @@ final class SharedStore {
 
     /// Forgets everything but a test server: the settings, and the sign-in and passcode in the Keychain.
     func clear() {
-        let server = defaults.string(forKey: "server_url")
+        let server = string("server_url")
         for key in defaults.dictionaryRepresentation().keys { defaults.removeObject(forKey: key) }
         Keychain.removeAll()
         defaults.set(true, forKey: "keychain_owned")
@@ -219,7 +246,7 @@ final class SharedStore {
     /// forget a sign-in or passcode left from before. (A sign-in an older version kept in the settings still
     /// moves across afterwards.)
     func forgetKeychainFromEarlierInstall() {
-        guard !defaults.bool(forKey: "keychain_owned") else { return }
+        guard !bool("keychain_owned") else { return }
         Keychain.removeAll()
         defaults.set(true, forKey: "keychain_owned")
     }
@@ -237,8 +264,8 @@ final class SharedStore {
 
     /// Alerts are kept on the server for 30 days: one that couldn't be sent in that time is dropped here too.
     func pending() -> [[String: Any]] {
-        guard let data = defaults.data(forKey: queueKey),
-              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        guard let saved = data(queueKey),
+              let arr = try? JSONSerialization.jsonObject(with: saved) as? [[String: Any]] else { return [] }
         let now = Date().timeIntervalSince1970 * 1000
         let keep = arr.filter { now - (($0["occurredAt"] as? Double) ?? now) < 30 * 86_400_000 }
         if keep.count != arr.count { save(keep) }
