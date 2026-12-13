@@ -350,7 +350,7 @@ struct KeyboardSetupView: View {
                 step(2, "Tap ReThink in that list and turn on Allow Full Access, so it can tell your parent.")
                 step(3, "In any app, hold the globe key and choose ReThink.")
             } footer: {
-                Text("Full Access lets ReThink reach the internet. It still never shares anything you type unless a message is flagged.")
+                Text("ReThink never shares what you type unless a message is flagged.")
             }
             Section {
                 Button { model.openSettings() } label: { Label("Open Settings", systemImage: "gear") }
@@ -428,7 +428,7 @@ struct ChildHomeView: View {
                     .disabled(!canAsk)
                     .accessibilityHint(canAsk ? "Ask your parent to change your name or picture" : "")
                 } footer: {
-                    if asked { Text("You asked your parent to change your name or picture. Nothing changes until they allow it.") }
+                    if asked { Text("You asked your parent to change your name or picture.") }
                 }
                 if policy?.phone?.sos ?? true { Section {
                     Button(role: .destructive) { confirmSOS = true } label: {
@@ -436,7 +436,7 @@ struct ChildHomeView: View {
                     }
                     .accessibilityIdentifier("child.sos")
                 } footer: {
-                    Text("Tells your parents right away, with where this iPhone is. In danger? Call 112 or 999, or use Emergency SOS: hold the side button and a volume button.")
+                    Text("Tells your parents where you are. In an emergency, call 112 or 999.")
                 } }
                 Section("ReThink Keyboard") {
                     statusRow("Keyboard turned on", ok: keyboard.on)
@@ -461,8 +461,6 @@ struct ChildHomeView: View {
                                     value: policy.keyboard.alerts ? "Yes" : "No")
                     } header: {
                         Text("Your Family's Rules")
-                    } footer: {
-                        Text("On iPhone, time limits and app limits are set with Apple's Screen Time.")
                     }
                 }
                 if policy?.phone?.requests ?? true {
@@ -471,11 +469,9 @@ struct ChildHomeView: View {
                         Button { asking = .site } label: { SettingsRow(symbol: "safari.fill", title: "Ask to Visit a Website") }
                     }
                 }
-                PasscodeSection(footer: "You need it to open ReThink. If you forget it, a parent can help.")
+                PasscodeSection()
                 Section {
                     Button("Unlink This iPhone", role: .destructive) { unlinking = true }
-                } footer: {
-                    Text("Unlinking needs an unlink code from your parent.")
                 }
             }
             .navigationTitle("ReThink")
@@ -483,7 +479,7 @@ struct ChildHomeView: View {
             .sheet(item: $asking) { kind in AskView(kind: kind) }
             .sheet(isPresented: $editingProfile) {
                 ProfileEditor(title: "Your Profile", name: store.childName ?? "", photo: store.childPhoto, maxName: 40,
-                              footer: "Your parent will be asked. Nothing changes until they allow it.", saveLabel: "Ask") { c in
+                              footer: "Your parent will be asked.", saveLabel: "Ask") { c in
                     try await askForProfile(c)
                     withAnimation(.smooth) { asked = true }
                 }

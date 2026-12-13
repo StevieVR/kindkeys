@@ -187,14 +187,14 @@ class ParentActivity : IosActivity() {
         }
         val sos = (0 until alerts.length()).map { alerts.getJSONObject(it) }
             .filter { it.optString("level") == "sos" && System.currentTimeMillis() - it.optLong("receivedAt") < 86_400_000L }
-        if (sos.isNotEmpty()) p.section("SOS", "If they may be in danger, call the emergency services (112 or 999).") {
+        if (sos.isNotEmpty()) p.section("SOS", "In an emergency, call 112 or 999.") {
             for (a in sos) row(a.optString("message"), sub = ago(a.optLong("receivedAt")) + if (a.isNull("lat")) " · location unknown" else " · Show on Map",
                 icon = icon("sos"), chevron = true, bold = true) { if (!a.isNull("lat")) showOnMap(pinOf(a)) else open { alertDetail(a, null) } }
         }
         if (requests.length() > 0) p.section("Requests") { for (i in 0 until requests.length()) requestRow(this, requests.getJSONObject(i)) }
         val kids = f.optJSONArray("children") ?: JSONArray()
         if (kids.length() == 0) {
-            p.hero("person.2", "Add Your First Child", "Then link their phone, choose their limits, and get alerts if a hurtful message is sent.", still = true)
+            p.hero("person.2", "Add Your First Child", "Then link their phone and choose their limits.", still = true)
         } else p.section {
             for (i in 0 until kids.length()) {
                 val c = kids.getJSONObject(i)
@@ -317,15 +317,15 @@ class ParentActivity : IosActivity() {
         val web = group("web"); val loc = group("location"); val phone = group("phone")
         fun schedule(k: String) = st.optJSONObject(k) ?: JSONObject().also { st.put(k, it) }
         val p = page(Page(this, "Choose What's On", back = { close() }))
-        p.subtitle("Everything ReThink can do on $name's phone. You can change any of it later on $name's page.")
+        p.subtitle("You can change these later on $name's page.")
         p.section("Messages") {
             toggle("Message Warnings", kb.optBoolean("warn", true), icon("hand"), sub = "Asks “Are you sure?” before a hurtful message is sent") { kb.put("warn", it) }
             toggle("Hurtful Message Alerts", kb.optBoolean("alerts", true), icon("exclamationmark.triangle"), sub = "Tells you when one is sent anyway") { kb.put("alerts", it) }
             toggle("Wellbeing Alerts", kb.optBoolean("wellbeing", true), icon("heart"), sub = "Tells you if $name seems to be struggling") { kb.put("wellbeing", it) }
             toggle("Incoming Messages", kb.optBoolean("incoming"), icon("tray"), sub = "Android: checks messages $name receives for bullying") { kb.put("incoming", it) }
         }
-        p.section("Screen Time", "Daily limits start at 2 hours on school days and 3 at weekends. Set the hours and times on $name's page.") {
-            toggle("Daily Limits", st.optBoolean("enabled"), icon("hourglass")) { on -> st.put("enabled", on); if (on) startingLimits(st) }
+        p.section("Screen Time") {
+            toggle("Daily Limits", st.optBoolean("enabled"), icon("hourglass"), sub = "2 hours on school days, 3 at weekends") { on -> st.put("enabled", on); if (on) startingLimits(st) }
             toggle("Downtime", schedule("downtime").optBoolean("enabled"), icon("moon"), sub = "Bedtime, 9 pm to 7 am") { schedule("downtime").put("enabled", it) }
             toggle("School Time", schedule("schoolTime").optBoolean("enabled"), icon("book"), sub = "Lessons, 8:30 am to 3 pm on weekdays") { schedule("schoolTime").put("enabled", it) }
             toggle("Ask to Use New Apps", apps.optBoolean("approveNew"), icon("checkmark.seal")) { apps.put("approveNew", it) }
@@ -401,7 +401,7 @@ class ParentActivity : IosActivity() {
         val today = d.optJSONObject("today") ?: JSONObject()
         val days = week.optJSONArray("days") ?: JSONArray()
         p.section("Screen Time", if (hasIPhone && devices.length() == (0 until devices.length()).count { devices.getJSONObject(it).optString("platform") == "ios" })
-            "Screen time is counted on Android phones. For an iPhone, see Screen Time in your iPhone's Settings." else null) {
+            "For an iPhone, see Settings › Screen Time on it." else null) {
             // The week's last day is today. Tapping another day's bar shows that day's total and top apps here.
             val box = LinearLayout(this@ParentActivity).apply { orientation = LinearLayout.VERTICAL }
             val dayName = TextView(this@ParentActivity).apply { textSize = 15f; setTextColor(col(R.color.muted)) }
@@ -467,7 +467,7 @@ class ParentActivity : IosActivity() {
 
         // Limits
         val st = policy.getJSONObject("screenTime")
-        p.section("Daily Limits", "How long the phones can be used each day. Always-allowed apps don't count.") {
+        p.section("Limits") {
             toggle("Daily Limits", st.optBoolean("enabled"), icon("hourglass")) { st.put("enabled", it); save(); redraw() }
             if (st.optBoolean("enabled")) {
                 val limits = st.getJSONArray("dailyMinutes")
@@ -477,11 +477,11 @@ class ParentActivity : IosActivity() {
                 }
             }
         }
-        schedule(p, "Downtime", "moon", st.getJSONObject("downtime"), "At bedtime, only calls and always-allowed apps work.", save, redraw)
-        schedule(p, "School Time", "book", st.getJSONObject("schoolTime"), "During lessons, only calls and always-allowed apps work.", save, redraw)
+        schedule(p, "Downtime", "moon", st.getJSONObject("downtime"), save, redraw)
+        schedule(p, "School Time", "book", st.getJSONObject("schoolTime"), save, redraw)
 
         val apps = policy.getJSONObject("apps")
-        p.section("Apps", if (hasIPhone) "Enforced on Android phones. On an iPhone, Apple only lets its own Screen Time limit apps." else "With approval on, new apps stay closed until you say yes.") {
+        p.section("Apps") {
             toggle("Ask to Use New Apps", apps.optBoolean("approveNew"), icon("checkmark.seal")) { apps.put("approveNew", it); save() }
             row("App Limits & Blocking", value = listOfNotNull(
                 apps.optJSONObject("limits")?.length()?.takeIf { it > 0 }?.let { "$it limited" },
@@ -492,7 +492,7 @@ class ParentActivity : IosActivity() {
         }
 
         val web = policy.getJSONObject("web")
-        p.section("Websites", "On Android, adult websites are blocked in every app and SafeSearch keeps Google, YouTube and Bing family-friendly. You're told about worrying searches (never everything searched), on Android and when typed with ReThink Keyboard on iPhone.") {
+        p.section("Websites") {
             toggle("Block Adult Websites", web.optBoolean("blockAdult"), icon("shield")) { web.put("blockAdult", it); save() }
             toggle("SafeSearch", web.optBoolean("safeSearch"), icon("globe")) { web.put("safeSearch", it); save() }
             toggle("Only Allowed Websites", web.optBoolean("allowListOnly"), icon("checkmark")) { web.put("allowListOnly", it); save(); redraw() }
@@ -504,16 +504,16 @@ class ParentActivity : IosActivity() {
         }
 
         val kb = policy.getJSONObject("keyboard")
-        p.section("Messages", "Message Warnings ask $name “Are you sure?” before a hurtful message is sent. You're told when one is sent anyway, or a message suggests $name is struggling. With Incoming Messages on, $name's Android phone also checks messages they receive, and tells you only about hurtful or worrying ones.") {
+        p.section("Messages") {
             toggle("Message Warnings", kb.optBoolean("warn", true), icon("hand")) { kb.put("warn", it); save() }
             toggle("Hurtful Message Alerts", kb.optBoolean("alerts"), icon("exclamationmark.triangle")) { kb.put("alerts", it); save() }
-            toggle("Include the Message", kb.optBoolean("shareText"), icon("bubble")) { kb.put("shareText", it); save() }
-            toggle("Wellbeing Alerts", kb.optBoolean("wellbeing"), icon("heart")) { kb.put("wellbeing", it); save() }
-            toggle("Incoming Messages", kb.optBoolean("incoming"), icon("tray"), sub = "Android") { kb.put("incoming", it); save() }
+            toggle("Include the Message", kb.optBoolean("shareText"), icon("bubble"), sub = "Show it in the alert") { kb.put("shareText", it); save() }
+            toggle("Wellbeing Alerts", kb.optBoolean("wellbeing"), icon("heart"), sub = "If $name seems to be struggling") { kb.put("wellbeing", it); save() }
+            toggle("Incoming Messages", kb.optBoolean("incoming"), icon("tray"), sub = "Checks messages $name gets · Android") { kb.put("incoming", it); save() }
         }
 
         val loc = policy.getJSONObject("location")
-        p.section("Location", "$name is asked before their phone shares its location, and can see that it's on. Add places like Home or School to be told when they arrive or leave.") {
+        p.section("Location") {
             toggle("Share Location", loc.optBoolean("enabled"), icon("location")) { loc.put("enabled", it); save(); redraw() }
             if (loc.optBoolean("enabled")) {
                 val l = d.optJSONObject("location")
@@ -540,7 +540,7 @@ class ParentActivity : IosActivity() {
         }
 
         val phone = policy.optJSONObject("phone") ?: JSONObject().also { policy.put("phone", it) }
-        p.section("On $name's Phone", "SOS tells you right away, with where the phone is. Requests let $name ask for more time, an app or a website. With uninstall protection, you're told if ReThink is removed from an Android phone.") {
+        p.section("On $name's Phone") {
             toggle("SOS Button", phone.optBoolean("sos", true), icon("sos")) { phone.put("sos", it); save() }
             toggle("Requests", phone.optBoolean("requests", true), icon("bubble")) { phone.put("requests", it); save() }
             toggle("Uninstall Protection", phone.optBoolean("uninstallProtection", true), icon("lock"), sub = "Android") { phone.put("uninstallProtection", it); save() }
@@ -559,8 +559,9 @@ class ParentActivity : IosActivity() {
         }
     }
 
-    private fun schedule(p: Page, title: String, symbol: String, s: JSONObject, footer: String, save: () -> Unit, redraw: () -> Unit) {
-        p.section(title, footer) {
+    private fun schedule(p: Page, title: String, symbol: String, s: JSONObject, save: () -> Unit, redraw: () -> Unit) {
+        // Under the "Limits" heading the daily limits group has, without one of its own.
+        p.section {
             toggle(title, s.optBoolean("enabled"), icon(symbol)) { s.put("enabled", it); save(); redraw() }
             if (s.optBoolean("enabled")) {
                 for ((label, key) in listOf("From" to "start", "To" to "end")) {
@@ -621,10 +622,10 @@ class ParentActivity : IosActivity() {
         fun rule(pkg: String) = when { has("blocked", pkg) -> "Blocked"; has("alwaysAllowed", pkg) -> "Always Allowed"; limits.has(pkg) -> Rules.duration(limits.optInt(pkg)) + " a day"; else -> "Allowed" }
         val p = page(Page(this, "Apps", back = { flushSave(); backTo { childPage(id) } }))
         if (list.length() == 0) {
-            p.subtitle("Apps appear here once an Android phone is linked. For an iPhone, use Screen Time in your iPhone's Settings.")
+            p.subtitle("Apps show here once an Android phone is linked.")
             return
         }
-        p.section(footer = "Always-allowed apps keep working during downtime and after the daily limit.") {
+        p.section {
             for (i in 0 until list.length()) {
                 val app = list.getJSONObject(i)
                 val pkg = app.optString("package")
@@ -670,7 +671,7 @@ class ParentActivity : IosActivity() {
         val limits = apps.optJSONObject("categoryLimits") ?: JSONObject().also { apps.put("categoryLimits", it) }
         val p = page(Page(this, "Category Limits", back = { flushSave(); backTo { childPage(id) } }))
         val options = listOf("No Limit" to -1) + (listOf(15, 30, 45) + (2..20).map { it * 30 }).map { Rules.duration(it) to it }
-        p.section(footer = "How long all the apps in a category can be used together each day, on Android phones. Apps say which category they're in; always-allowed apps don't count.") {
+        p.section {
             for ((cat, title) in CATEGORIES) {
                 val inIt = (0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("category") == cat }.map { it.optString("name") }
                 picker(title, options, if (limits.has(cat)) limits.optInt(cat) else -1,
@@ -902,9 +903,7 @@ class ParentActivity : IosActivity() {
                 }
             }
         }
-        // Google's outlined box, as on Pixel phones, with what the list does under it.
         val field = p.outlined("Add a website, like example.com", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        field.boxed(if (key == "allowed") "These websites are always allowed, and include their subdomains." else "These websites are blocked, with their subdomains.")
         p.button("Add") {
             val host = field.text.toString().trim().lowercase().removePrefix("https://").removePrefix("http://").removePrefix("www.").substringBefore('/')
             if (host.contains('.')) {
@@ -917,8 +916,8 @@ class ParentActivity : IosActivity() {
 
     private fun iphoneGuide(child: JSONObject) {
         val p = page(Page(this, "Limits on iPhone", back = { backTo { childPage(child.getString("id")) } }))
-        p.subtitle("Apple only lets its own Screen Time limit apps on an iPhone. ReThink still checks messages and tells you about alerts. Set these up on your iPhone, with ${child.optString("name")} in your Family Sharing group:")
-        p.section(footer = "An iPhone can't lock a keyboard in place. You're told if ${child.optString("name")} types with another keyboard, or ReThink Keyboard isn't used for a day.") {
+        p.subtitle("On an iPhone, limits are set with Apple's Screen Time. Set these up on your iPhone, with ${child.optString("name")} in your Family Sharing group:")
+        p.section(footer = "You're told if ${child.optString("name")} stops using ReThink Keyboard.") {
             row("Downtime", sub = "Settings › Screen Time › ${child.optString("name")} › Downtime", icon = icon("moon"))
             row("App Limits", sub = "Choose limits for apps and categories.", icon = icon("hourglass"))
             row("Always Allowed", sub = "Phone, Messages and anything else they always need.", icon = icon("checkmark"))
@@ -945,14 +944,14 @@ class ParentActivity : IosActivity() {
             if (status.has("battery")) row("Battery", value = "${(status.optDouble("battery") * 100).toInt()}%" + if (status.optBoolean("charging")) " · Charging" else "")
         }
         val pr = status.optJSONObject("protections")
-        if (pr != null && pr.length() > 0) p.section("Protections", "You get an alert if one of these is turned off.") {
+        if (pr != null && pr.length() > 0) p.section("Protections", "You're told if one of these is turned off.") {
             for (k in pr.keys()) {
                 val on = pr.optBoolean(k)
                 val r = row(PROTECTION_NAMES[k] ?: k, sub = if (on) null else if (k == "keyboardInUse") "Not used for a day" else "Turned off")
                 r.addView(glyphView(if (on) "checkmark" else "xmark", col(if (on) R.color.ink else R.color.danger), 20))
             }
         }
-        p.section(footer = if (android) "Locking covers the whole phone with a lock screen until you unlock it. Notifications stay silent; calls still ring." else null) {
+        p.section(footer = if (android) "Calls still ring while it's locked." else null) {
             if (android) toggle("Lock Phone", dev.optBoolean("locked"), icon("lock")) { on ->
                 call({ a, t -> a.post("/v1/devices/$id/lock", t, JSONObject().put("locked", on)) }) { dev.put("locked", on) }
             }
@@ -1078,7 +1077,7 @@ class ParentActivity : IosActivity() {
         val list = (0 until alerts.length()).map { alerts.getJSONObject(it) }.filter { childId == null || it.optString("childId") == childId }
             .sortedByDescending { whenOf(it) }
         if (list.isEmpty()) {
-            p.hero("bell", "No Alerts", "You'll see a message here if a hurtful one is sent after a warning, or one suggests your child is struggling.", tint = R.color.muted, still = true)
+            p.hero("bell", "No Alerts", "Alerts about hurtful or worrying messages show up here.", tint = R.color.muted, still = true)
             return
         }
         val zone = ZoneId.systemDefault()
@@ -1164,7 +1163,7 @@ class ParentActivity : IosActivity() {
             row(me.optString("name"), sub = me.optString("email"), icon = avatar(me.optString("name"), 56, me.photo()), chevron = true, bold = true) { open { editMe() } }
             action("Change Password") { changePassword() }
         }
-        p.section("Passcode", "You need it to open ReThink on this phone.") {
+        p.section("Passcode") {
             action("Change Passcode") { LockScreen.change(this@ParentActivity) }
             if (Biometrics.available(this@ParentActivity)) {
                 lateinit var sw: ToggleSwitch
@@ -1175,7 +1174,7 @@ class ParentActivity : IosActivity() {
         }
         val parents = f?.optJSONArray("parents") ?: JSONArray()
         val organiser = me?.optString("role") == "organiser"
-        p.section(f?.optJSONObject("family")?.optString("name") ?: "Family", "Parents in your family see the same children, alerts and requests.") {
+        p.section(f?.optJSONObject("family")?.optString("name") ?: "Family") {
             for (i in 0 until parents.length()) {
                 val pa = parents.getJSONObject(i)
                 val mine = pa.optString("id") == me?.optString("id")
@@ -1189,10 +1188,10 @@ class ParentActivity : IosActivity() {
             action("Invite a Parent", icon = icon("plus")) { invite() }
             action("Join a Family", icon = icon("person.2")) { join() }
         }
-        p.section("Notifications", "Your phone checks for alerts, requests and phones waiting for approval about every 15 minutes.") {
+        p.section("Notifications") {
             toggle("Alerts and Requests", prefs.parentNotifications, icon("bell")) { setNotifications(it) }
         }
-        p.section("Appearance", "Automatic follows your phone's light or dark setting.") {
+        p.section("Appearance") {
             picker("Theme", listOf("Light" to "light", "Dark" to "dark", "Automatic" to "system"), prefs.theme, icon("moon")) { t ->
                 if (t != prefs.theme) {
                     prefs.theme = t
@@ -1201,7 +1200,7 @@ class ParentActivity : IosActivity() {
                 }
             }
         }
-        p.section("Privacy", "Everything ReThink keeps about your family, as a file. Alerts are deleted after 30 days, locations after 7 and screen time after 35.") {
+        p.section("Privacy") {
             row("Privacy Policy", icon = icon("doc.text"), chevron = true) {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(prefs.serverUrl.trimEnd('/') + "/privacy.html"))) }
             }
@@ -1215,7 +1214,7 @@ class ParentActivity : IosActivity() {
                 }
             }
         }
-        p.section("Parent Website", "Everything here is on the parent website too, for a computer.") {
+        p.section("Parent Website") {
             action("Open Parent Website") { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(prefs.serverUrl))) } }
         }
         p.section {
@@ -1303,7 +1302,7 @@ class ParentActivity : IosActivity() {
     private fun invite() {
         call({ a, t -> a.post("/v1/family/invites", t) }) { j ->
             val code = j.optString("code")
-            iosAlert("Invite Code: $code", "The other parent creates a ReThink account, then goes to Settings › Join a Family and enters this code. It works once, for 7 days.", listOf(
+            iosAlert("Invite Code: $code", "They sign up for ReThink, then enter this code in Settings › Join a Family. It works once, for 7 days.", listOf(
                 AlertButton("Done", AlertButton.CANCEL),
                 AlertButton("Share") {
                     startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")

@@ -24,13 +24,9 @@ struct ScreenTimeEditor: View {
                         }
                     }
                 }
-            } footer: {
-                Text("How long the phone can be used each day. Always-allowed apps don't count. Your child can ask for more time.")
             }
-            ScheduleSection(title: "Downtime", symbol: "moon.fill", schedule: $policy.screenTime.downtime,
-                            footer: "At bedtime, only always-allowed apps and calls work.")
-            ScheduleSection(title: "School Time", symbol: "graduationcap.fill", schedule: $policy.screenTime.schoolTime,
-                            footer: "During lessons, only always-allowed apps work.")
+            ScheduleSection(title: "Downtime", symbol: "moon.fill", schedule: $policy.screenTime.downtime)
+            ScheduleSection(title: "School Time", symbol: "graduationcap.fill", schedule: $policy.screenTime.schoolTime)
         }
         .navigationTitle("Daily Limits & Downtime")
         .navigationBarTitleDisplayMode(.inline)
@@ -41,7 +37,6 @@ struct ScheduleSection: View {
     let title: String
     let symbol: String
     @Binding var schedule: Schedule
-    let footer: String
 
     var body: some View {
         Section {
@@ -51,8 +46,6 @@ struct ScheduleSection: View {
                 DatePicker("To", selection: time(\.end), displayedComponents: .hourAndMinute)
                 DayPicker(days: $schedule.days)
             }
-        } footer: {
-            Text(footer)
         }
     }
 
@@ -107,7 +100,7 @@ struct AppsEditor: View {
         List {
             if loaded && apps.isEmpty {
                 ContentUnavailableView("No Apps Yet", systemImage: "square.grid.2x2",
-                                       description: Text("Apps appear here once an Android phone is linked. On iPhone, use Apple's Screen Time for app limits."))
+                                       description: Text("Apps show here once an Android phone is linked."))
                     .listRowBackground(Color.clear)
             }
             let shown = apps.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
@@ -178,8 +171,6 @@ struct AppRuleView: View {
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-            } footer: {
-                Text("Always-allowed apps keep working during downtime and after the daily limit.")
             }
             if rule.wrappedValue == .limit {
                 Section("Each Day") {
@@ -222,8 +213,6 @@ struct CategoryLimitsEditor: View {
                         }
                     }
                 }
-            } footer: {
-                Text("How long all the apps in a category can be used together each day, on Android phones. Apps say which category they're in; always-allowed apps don't count.")
             }
         }
         .navigationTitle("Category Limits")
@@ -337,15 +326,13 @@ struct WebEditor: View {
                 Toggle("Block Adult Websites", isOn: $policy.web.blockAdult)
                 Toggle("SafeSearch", isOn: $policy.web.safeSearch)
                 Toggle("Only Allowed Websites", isOn: $policy.web.allowListOnly)
-            } footer: {
-                Text("On Android phones, adult websites are blocked in every app and SafeSearch keeps Google, YouTube and Bing family-friendly. On iPhone, use Content & Privacy Restrictions in Apple's Screen Time.")
             }
             Section {
                 Toggle(isOn: Binding(get: { policy.web.searchAlerts ?? true }, set: { policy.web.searchAlerts = $0 })) {
                     SettingsRow(symbol: "magnifyingglass", title: "Worrying Searches")
                 }
             } footer: {
-                Text("You're told about searches for self-harm or adult content, never everything searched. On iPhone, searches typed with ReThink Keyboard are checked.")
+                Text("You're told about worrying searches, never everything searched.")
             }
             HostList(title: policy.web.allowListOnly ? "Allowed Websites" : "Always Allow", hosts: $policy.web.allowed, adding: $newAllowed)
             if !policy.web.allowListOnly {
@@ -409,7 +396,7 @@ struct AppleScreenTimeGuide: View {
                 step(5, "Set a Screen Time passcode only you know.")
             }
             Section("Keep ReThink On") {
-                Text("An iPhone can't lock a keyboard in place. You're told if \(childName) types with another keyboard, or ReThink Keyboard isn't used for a day.")
+                Text("You're told if \(childName) stops using ReThink Keyboard.")
             }
             Section {
                 Link(destination: URL(string: "https://support.apple.com/108806")!) {
@@ -468,7 +455,7 @@ struct ParentSettingsTab: View {
                         NavigationLink("Change Password") { ChangePasswordView() }
                     }
                 }
-                PasscodeSection(footer: "You need it to open ReThink on this iPhone.")
+                PasscodeSection()
                 Section {
                     ForEach(model.family?.parents ?? []) { p in
                         LabeledContent(p.id == model.family?.me.id ? "\(p.name) (You)" : p.name, value: p.role == "organiser" ? "Organiser" : "Parent")
@@ -494,8 +481,6 @@ struct ParentSettingsTab: View {
                         if on { Task { await model.askForNotifications(); notifications = SharedStore.shared.parentNotifications } }
                         else { SharedStore.shared.parentNotifications = false }
                     }
-                } footer: {
-                    Text("iOS decides how often ReThink can check in the background, so a notification can take a while. Open the app to see everything straight away.")
                 }
                 Section {
                     if let policyURL = URL(string: model.api.base + "/privacy.html"), policyURL.scheme?.hasPrefix("http") == true {
@@ -507,10 +492,7 @@ struct ParentSettingsTab: View {
                 } header: {
                     Text("Privacy")
                 } footer: {
-                    VStack(alignment: .leading) {
-                        Text("Everything ReThink keeps about your family, as a file. Alerts are deleted after 30 days, locations after 7 and screen time after 35.")
-                        ErrorText(message: exportError)
-                    }
+                    ErrorText(message: exportError)
                 }
                 Section {
                     Button("Sign Out") { confirmSignOut = true }

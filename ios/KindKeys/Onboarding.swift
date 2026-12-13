@@ -50,7 +50,7 @@ struct ParentStartView: View {
             VStack(spacing: 28) {
                 PageHeader(symbol: "figure.2.and.child.holdinghands",
                            title: "Your Family",
-                           text: "Create a ReThink account to set up your family, link your children's phones and choose their limits. A second parent can join with an invite.")
+                           text: "Create an account to link your children's phones, choose their limits and get alerts.")
                     .padding(.top, 30)
             }
             .padding(.horizontal, 24)
@@ -137,7 +137,7 @@ struct AccountFormView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ErrorText(message: error)
                     if mode == .signUp {
-                        Text("Use 8 or more characters for your password. Your email is only used to sign in, and your children see your name when they link their phones.")
+                        Text("Use 8 or more characters for your password.")
                         Text(agreement)
                     }
                 }
@@ -290,7 +290,7 @@ struct ResetCodeView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     ErrorText(message: error)
-                    Text("We emailed a 6-digit code to \(email). It can take a minute to arrive, and works for 15 minutes. Use 8 or more characters for your new password.")
+                    Text("We emailed a 6-digit code to \(email). It works for 15 minutes. Use 8 or more characters for your new password.")
                 }
             }
             Section {

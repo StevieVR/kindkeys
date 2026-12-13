@@ -916,7 +916,7 @@ function authPage(mode = "signin", sentTo = "") {
     h("h1", { class: "large", style: "text-align:center" }, mode === "signup" ? "Create Account" : mode === "forgot" || mode === "code" ? "Reset Password" : "ReThink"),
     h("p", { class: "subtitle", style: "text-align:center;margin-top:-6px" },
       mode === "forgot" ? "Enter your account's email, and we'll send you a code to reset your password."
-        : mode === "code" ? `Enter the code we emailed to ${sentTo} and a new password. It can take a minute to arrive.`
+        : mode === "code" ? `Enter the code we emailed to ${sentTo} and a new password.`
           : "Keeping parents updated and kids safer online."),
     form,
     h("div", { style: "text-align:center;margin-top:20px;display:grid;gap:10px" },
@@ -1106,7 +1106,7 @@ function familyPage() {
       h("div", { class: "grow" }, h("div", { style: "font-weight:600" }, c.name), h("div", { class: "sub" }, childSummary(c))))))
       : f ? section(null, [h("div", { class: "row center", style: "flex-direction:column;padding:24px" },
         h("div", { style: "font-weight:600" }, "Add Your First Child"),
-        h("div", { class: "notice" }, "Then link their phone, choose their limits and get alerts."))]) : null,
+        h("div", { class: "notice" }, "Then link their phone and choose their limits."))]) : null,
     f ? section(null, [buttonRow("Add Child", addChildDialog, false, "plus")]) : null);
 }
 
@@ -1246,7 +1246,7 @@ function familyDashboard() {
             h("div", { class: "grow" },
               h("div", { style: "display:flex;gap:8px" }, h("strong", { class: "grow" + (a.level === "sos" ? " sos-title" : "") }, a.childName || "ReThink"), h("span", { class: "notice" }, ago(when(a)))),
               h("div", { class: "clamp" }, a.message))))
-            : [row(h("div", { class: "notice" }, "No alerts. You'll see one here if a hurtful message is sent, or one suggests your child is struggling."))]),
+            : [row(h("div", { class: "notice" }, "No alerts"))]),
           recent.length ? linkRow(() => sideGo("alerts"), h("div", { class: "grow" }, "See All Alerts")) : null,
         ].filter(Boolean)))));
 }
@@ -1281,7 +1281,7 @@ function mapPage() {
   state.mapStart = null;
   const box = h("div", { class: "livemap" });
   const page = h("div", { class: "top wide-page map-page" }, h("h1", { class: "large" }, "Map"),
-    h("p", { class: "subtitle" }, "Where your children's phones are. While this is open, they send where they are every 15 seconds."), box);
+    h("p", { class: "subtitle" }, "Where your children's phones are."), box);
   const view = mapView = { page, dark, live: null, timer: 0, start };
   loadMap().then((m) => {
     if (mapView !== view) return;
@@ -1335,7 +1335,7 @@ function sosSection() {
     h("div", { class: "grow" }, h("div", { class: "sos-title" }, a.message),
       h("div", { class: "sub" }, `${ago(a.receivedAt)}${a.lat != null ? "" : " · location unknown"}`)),
     a.lat != null ? mapLink(a.lat, a.lon, a.message, a.occurredAt || a.receivedAt, true) : null)),
-  "If they may be in danger, call the emergency services (112 or 999).");
+  "In an emergency, call 112 or 999.");
 }
 
 function childSummary(c) {
@@ -1393,7 +1393,7 @@ function addChildDialog() {
       } catch (e2) { showError(err, e2); }
     },
   }, h("h1", { class: "large", style: "font-size:28px" }, "Add Child"),
-  section(null, [row(name), dateRow(born)], "Optional. It's used to show their age."), err,
+  section(null, [row(name), dateRow(born)], "Optional"), err,
   h("div", { class: "buttons" }, h("button", { class: "btn secondary", type: "button", onclick: () => { dismiss(dlg); } }, "Cancel"),
     h("button", { class: "btn", type: "submit" }, "Add"))));
   document.body.append(dlg);
@@ -1414,7 +1414,7 @@ function choosePage(child) {
     catch (e) { showError(err, e); next.disabled = false; }
   } }, "Next");
   show(nav("", close), h("h1", { class: "large" }, "Choose What's On"),
-    h("p", { class: "subtitle" }, `Everything ReThink can do on ${n}'s phone. You can change any of it later on ${n}'s page.`),
+    h("p", { class: "subtitle" }, `You can change these later on ${n}'s page.`),
     section("Messages", [
       sw("hand", "Message Warnings", "Asks “Are you sure?” before a hurtful message is sent", p.keyboard.warn !== false, (v) => { p.keyboard.warn = v; }),
       sw("triangle-alert", "Hurtful Message Alerts", "Tells you when one is sent anyway", p.keyboard.alerts, (v) => { p.keyboard.alerts = v; }),
@@ -1429,7 +1429,7 @@ function choosePage(child) {
       sw("moon", "Downtime", "Bedtime, 9 pm to 7 am", p.screenTime.downtime.enabled, (v) => { p.screenTime.downtime.enabled = v; }),
       sw("book-open", "School Time", "Lessons, 8:30 am to 3 pm on weekdays", p.screenTime.schoolTime.enabled, (v) => { p.screenTime.schoolTime.enabled = v; }),
       sw("badge-check", "Approve New Apps", null, p.apps.approveNew, (v) => { p.apps.approveNew = v; }),
-    ], `Daily limits start at 2 hours on school days and 3 at weekends. Set the hours and times on ${n}'s page. Enforced on Android phones.`),
+    ], "Daily limits start at 2 hours on school days and 3 at weekends."),
     section("Websites", [
       sw("shield", "Block Adult Websites", null, p.web.blockAdult, (v) => { p.web.blockAdult = v; }),
       sw("globe", "SafeSearch", null, p.web.safeSearch, (v) => { p.web.safeSearch = v; }),
@@ -1578,7 +1578,7 @@ async function childPage(id) {
     // Once they've risen they stay up: nothing can start the rise over (the page being left is a moved copy).
     chart?.addEventListener("animationend", (e) => { if (e.target === bars[bars.length - 1]) chart.classList.remove("rise"); });
     const summary = h("div", { class: "row", style: "display:block" }, dayName, total, extra, chart);
-    const screenTime = section("Screen Time", [summary, giveRow], hasIPhone ? `Screen time is counted on Android phones. For iPhones, see Apple's Screen Time on your own iPhone (Settings › Screen Time › ${c.name}).` : null);
+    const screenTime = section("Screen Time", [summary, giveRow], hasIPhone ? `For an iPhone, see Settings › Screen Time › ${c.name} on your iPhone.` : null);
     showDay(picked, false);
     // Their picture or the Edit button: their name and picture.
     const edit = () => childProfileDialog(c, () => { refresh(); childPage(id); });
@@ -1602,7 +1602,7 @@ async function childPage(id) {
             setTimeout(() => swapText(b, "Play Sound"), 2500);
           }) }, "Play Sound"),
           h("button", { class: "btn small secondary destructive", onclick: attempt("Couldn't Unlink the Phone", async () => {
-            if (await confirmDestructive(`Unlink ${dev.name}?`, `ReThink stops looking after this phone for ${c.name}. You can link it again later with a new code.`, "Unlink")) {
+            if (await confirmDestructive(`Unlink ${dev.name}?`, `You can link it again later with a new code.`, "Unlink")) {
               await api("DELETE", `/v1/devices/${dev.id}`);
               toast(`${dev.name} was unlinked`);
               childPage(id);
@@ -1610,16 +1610,16 @@ async function childPage(id) {
           }) }, "Unlink")))),
         buttonRow("Add Phone", () => open(() => linkPage(c)), false, "plus"),
         c.devices?.length ? buttonRow("Unlink Code", attempt("Couldn't Make an Unlink Code", () => unlinkCodeDialog(c)), false, "key-round") : null,
-      ].filter(Boolean), c.devices?.length ? `${c.name}'s phone can't be unlinked or signed out of ReThink without an unlink code from you. Make one only if you're happy for ReThink to stop looking after it.` : null),
+      ].filter(Boolean), c.devices?.length ? `${c.name} needs an unlink code from you to unlink their phone.` : null),
       d.requests.length ? section("Requests", requestRows(d.requests.map((r) => ({ ...r, childName: c.name })))) : null,
-      section("Daily Limits", [
+      section("Limits", [
         row(icon("hourglass"), h("div", { class: "grow" }, "Daily Limits"), toggle(st.enabled, set((v) => { st.enabled = v; draw(); }))),
         ...(st.enabled ? DAYS.map((day, i) => row(h("div", { class: "grow" }, day),
           ruler(steps(15, 600, 15, st.dailyMinutes[i]), st.dailyMinutes[i] ?? null, (m) => { st.dailyMinutes[i] = m; save(); },
             { say: minutes, mark: (m) => (m % 60 ? null : short(m)), none: "No limit", start: 120, gap: 12 }))) : []),
-      ], "How long the phones can be used each day. Always-allowed apps don't count."),
-      scheduleSection("Downtime", "moon", st.downtime, save, draw, "At bedtime, only always-allowed apps and calls work."),
-      scheduleSection("School Time", "book-open", st.schoolTime, save, draw, "During lessons, only always-allowed apps work.")),
+      ]),
+      scheduleSection("Downtime", "moon", st.downtime, save, draw),
+      scheduleSection("School Time", "book-open", st.schoolTime, save, draw)),
       h("div", { class: "col" },
       section("Apps", [
         row(icon("badge-check"), h("div", { class: "grow" }, "Approve New Apps"), toggle(p.apps.approveNew, set((v) => { p.apps.approveNew = v; }))),
@@ -1629,7 +1629,7 @@ async function childPage(id) {
         linkRow(async () => { apps = apps || (await api("GET", `/v1/children/${id}/apps`)).apps; open(() => categoryPage(c, p, apps, save)); },
           icon("shapes"), h("div", { class: "grow" }, "Category Limits"),
           h("div", { class: "value" }, Object.keys(p.apps.categoryLimits).length ? count(Object.keys(p.apps.categoryLimits).length, "limit") : "None")),
-      ], hasIPhone ? "Enforced on Android phones. On iPhone, Apple only lets its own Screen Time limit apps." : null),
+      ]),
       section("Websites", [
         row(icon("shield"), h("div", { class: "grow" }, "Block Adult Websites"), toggle(p.web.blockAdult, set((v) => { p.web.blockAdult = v; }))),
         row(icon("globe"), h("div", { class: "grow" }, "SafeSearch"), toggle(p.web.safeSearch, set((v) => { p.web.safeSearch = v; }))),
@@ -1637,14 +1637,14 @@ async function childPage(id) {
         hostRow(p.web.allowListOnly ? "Allowed" : "Always Allow", p.web.allowed, save, draw, p.web.blocked, "Never Allow"),
         p.web.allowListOnly ? null : hostRow("Never Allow", p.web.blocked, save, draw, p.web.allowed, "Always Allow"),
         row(icon("search"), h("div", { class: "grow" }, "Worrying Searches"), toggle(p.web.searchAlerts, set((v) => { p.web.searchAlerts = v; }))),
-      ].filter(Boolean), "On Android, adult websites are blocked in every app. You're told about searches for things like self-harm or adult content (only those, never everything searched), on Android and when typed with ReThink Keyboard on iPhone."),
+      ].filter(Boolean)),
       section("Messages", [
         row(icon("hand"), h("div", { class: "grow" }, "Message Warnings"), toggle(p.keyboard.warn !== false, set((v) => { p.keyboard.warn = v; }))),
         row(icon("triangle-alert"), h("div", { class: "grow" }, "Hurtful Message Alerts"), toggle(p.keyboard.alerts, set((v) => { p.keyboard.alerts = v; }))),
-        row(icon("message-square"), h("div", { class: "grow" }, "Include the Message"), toggle(p.keyboard.shareText, set((v) => { p.keyboard.shareText = v; }))),
-        row(icon("heart"), h("div", { class: "grow" }, "Wellbeing Alerts"), toggle(p.keyboard.wellbeing, set((v) => { p.keyboard.wellbeing = v; }))),
-        row(icon("inbox"), h("div", { class: "grow" }, h("div", {}, "Incoming Messages"), h("div", { class: "sub" }, "Android")), toggle(p.keyboard.incoming, set((v) => { p.keyboard.incoming = v; }))),
-      ], `Message Warnings ask ${c.name} “Are you sure?” before a hurtful message is sent. You're told when one is sent anyway, or a message suggests ${c.name} is struggling. With Incoming Messages on, ${c.name}'s Android phone also checks messages they receive, and tells you only about hurtful or worrying ones.`),
+        row(icon("message-square"), h("div", { class: "grow" }, h("div", {}, "Include the Message"), h("div", { class: "sub" }, "Show it in the alert")), toggle(p.keyboard.shareText, set((v) => { p.keyboard.shareText = v; }))),
+        row(icon("heart"), h("div", { class: "grow" }, h("div", {}, "Wellbeing Alerts"), h("div", { class: "sub" }, `If ${c.name} seems to be struggling`)), toggle(p.keyboard.wellbeing, set((v) => { p.keyboard.wellbeing = v; }))),
+        row(icon("inbox"), h("div", { class: "grow" }, h("div", {}, "Incoming Messages"), h("div", { class: "sub" }, `Checks messages ${c.name} gets · Android`)), toggle(p.keyboard.incoming, set((v) => { p.keyboard.incoming = v; }))),
+      ]),
       section("Location", [
         row(icon("navigation"), h("div", { class: "grow" }, "Share Location"), toggle(p.location.enabled, set((v) => { p.location.enabled = v; draw(); }))),
         p.location.enabled ? (d.location
@@ -1659,17 +1659,17 @@ async function childPage(id) {
             h("button", { class: "btn small secondary", onclick: () => { p.location.places = p.location.places.filter((x) => x !== pl); save(); draw(); } }, "Remove"))),
           p.location.places.length < 20 ? buttonRow("Add Place", () => placeDialog(c, d.location, (pl) => { p.location.places.push(pl); save(); draw(); toast(`${pl.name} added`, "map-pin"); }), false, "plus") : null,
         ] : []),
-      ].filter(Boolean), `${c.name} is asked before their phone shares its location, and can see that it's on. Add places like Home or School to be told when they arrive or leave.`),
+      ].filter(Boolean)),
       section(`On ${c.name}'s Phone`, [
         row(icon("siren"), h("div", { class: "grow" }, "SOS Button"), toggle(p.phone?.sos !== false, set((v) => { p.phone = { ...p.phone, sos: v }; }))),
         row(icon("message-square"), h("div", { class: "grow" }, "Requests"), toggle(p.phone?.requests !== false, set((v) => { p.phone = { ...p.phone, requests: v }; }))),
         row(icon("lock"), h("div", { class: "grow" }, h("div", {}, "Uninstall Protection"), h("div", { class: "sub" }, "Android")),
           toggle(p.phone?.uninstallProtection !== false, set((v) => { p.phone = { ...p.phone, uninstallProtection: v }; }))),
-      ], `SOS tells you right away, with where the phone is. Requests let ${c.name} ask for more time, an app or a website. With uninstall protection, you're told if ReThink is removed from an Android phone.`),
+      ]),
       section(null, [linkRow(() => open(() => alertsPage(id)), icon("bell"), h("div", { class: "grow" }, "Alerts"),
         h("div", { class: "value" }, String(state.alerts.filter((a) => a.childId === id && a.level !== "info").length)))]),
       hasIPhone ? section("Limits on iPhone", [row(h("div", { class: "notice" },
-        "On your iPhone: Settings › Screen Time › ", c.name, ". Set Downtime, App Limits and Always Allowed, and in Content & Privacy Restrictions limit adult websites. An iPhone can't lock a keyboard in place, so you're told if ", c.name, " types with another keyboard or ReThink Keyboard isn't used for a day. ",
+        "On your iPhone: Settings › Screen Time › ", c.name, ". Set Downtime, App Limits and Always Allowed, and in Content & Privacy Restrictions limit adult websites. You're told if ", c.name, " stops using ReThink Keyboard. ",
         h("a", { href: "https://support.apple.com/108806", target: "_blank", rel: "noopener noreferrer" }, "Apple's guide")))]) : null,
       section(null, [buttonRow(`Remove ${c.name}`, attempt(`Couldn't Remove ${c.name}`, async () => {
         if (await confirmDestructive(`Remove ${c.name}?`, "This unlinks their phones and deletes their alerts, screen time and locations.", "Remove")) { await api("DELETE", `/v1/children/${id}`); close(); toast(`${c.name} was removed`, "trash-2"); }
@@ -1720,9 +1720,10 @@ async function unlinkCodeDialog(child) {
   dlg.querySelector(".btn").focus();
 }
 
-function scheduleSection(title, symbol, s, save, draw, footer) {
+function scheduleSection(title, symbol, s, save, draw) {
   const time = (key) => ruler(times(s[key]), s[key], (t) => { s[key] = t; save(); }, { say: clock, mark: hour, gap: 12 });
-  return section(title, [
+  // Under the "Limits" heading the daily limits section has, without one of its own.
+  return section(null, [
     row(icon(symbol), h("div", { class: "grow" }, title), toggle(s.enabled, (v) => { s.enabled = v; save(); draw(); })),
     ...(s.enabled ? [
       row(h("div", { class: "grow" }, "From"), time("start")),
@@ -1740,7 +1741,7 @@ function scheduleSection(title, symbol, s, save, draw, footer) {
         },
       }, d.slice(0, 1))))),
     ] : []),
-  ], footer);
+  ]);
 }
 
 /**
@@ -1800,8 +1801,8 @@ function appsPage(child, p, apps, save) {
         (m) => setRule(a.package, "limit", m), { say: minutes, mark: (m) => (m % 30 ? null : short(m)) }) : null,
       picker([["normal", "Allowed"], ["limit", "Time limit"], ["blocked", "Blocked"], ["always", "Always allowed"]], ruleOf(a.package),
         (v) => setRule(a.package, v)))),
-    "Always-allowed apps keep working during downtime and after the daily limit.")
-      : section(null, [row(h("div", { class: "notice" }, "Apps appear here once an Android phone is linked. On iPhone, use Apple's Screen Time for app limits."))]));
+    )
+      : section(null, [row(h("div", { class: "notice" }, "Apps show here once an Android phone is linked."))]));
   draw();
 }
 
@@ -1815,7 +1816,7 @@ function categoryPage(child, p, apps, save) {
         h("div", { class: "sub" }, inIt.length ? inIt.slice(0, 3).join(", ") + (inIt.length > 3 ? ` and ${inIt.length - 3} more` : "") : "No apps yet")),
       ruler(steps(15, 600, 15, lim[cat]), lim[cat] ?? null, (m) => { if (m == null) delete lim[cat]; else lim[cat] = m; save(); },
         { say: minutes, mark: (m) => (m % 60 ? null : short(m)), none: "No limit", start: 60, gap: 12 }));
-    }), `How long all the apps in a category can be used together each day, on Android phones. Apps say which category they're in; always-allowed apps don't count.`));
+    })));
   draw();
 }
 
@@ -1875,7 +1876,7 @@ function alertsPage(childId) {
         h("div", { class: "sub" }, [alertKind(a)[1], a.deviceName].filter(Boolean).join(" · "))),
       a.lat != null ? mapLink(a.lat, a.lon, a.childName ? `${a.childName}: ${a.message}` : a.message, a.occurredAt || a.receivedAt, a.level === "sos") : null,
       h("button", { class: "btn small secondary", onclick: (e) => deleteAlert(a, e.currentTarget.closest(".row"), childId) }, "Delete")))))
-      : section(null, [row(h("div", { class: "notice" }, "No alerts. You'll see a message here if a hurtful one is sent, or one suggests your child is struggling."))]));
+      : section(null, [row(h("div", { class: "notice" }, "Alerts about hurtful messages and SOS show up here."))]));
   if (childId) { show(page); return; }
   return page;
 }
@@ -1896,7 +1897,7 @@ function settingsPage() {
         const r = await api("POST", "/v1/family/invites");
         inviteBox.hidden = false;
         inviteBox.replaceChildren(h("div", { class: "key" }, r.code),
-          h("p", { class: "notice", style: "text-align:center;margin:0 16px 12px" }, "They create a ReThink account, then enter this code under Settings › Join a Family. It works once, for 7 days."));
+          h("p", { class: "notice", style: "text-align:center;margin:0 16px 12px" }, "They sign up for ReThink, then enter this code in Settings › Join a Family. It works once, for 7 days."));
       }, false, "plus"),
       inviteBox,
       buttonRow("Join a Family", joinDialog, false, "users"),
@@ -1905,7 +1906,7 @@ function settingsPage() {
       picker([["light", "Light"], ["dark", "Dark"], ["system", "Automatic"]], window.theme.get(), (t) => {
         setTimeout(async () => { await window.theme.set(t); swapIcon(themeIcon, THEME_ICON[t]); }, CLOSE + 20);
       }))],
-    "Automatic follows this device's light or dark setting."),
+    ),
     section("Privacy", [
       linkRow(() => { location.href = "/privacy.html"; }, icon("file-text"), h("div", { class: "grow" }, "Privacy Policy")),
       buttonRow("Download My Family's Data", attempt("Couldn't Download Your Data", async () => {
@@ -1913,7 +1914,7 @@ function settingsPage() {
         const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })), download: `rethink-data-${new Date().toISOString().slice(0, 10)}.json` });
         document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
       }), false, "download"),
-    ], "Everything ReThink keeps about your family, as a file. Alerts are deleted after 30 days, locations after 7 and screen time after 35."),
+    ]),
     section(null, [buttonRow("Sign Out", signOut), buttonRow("Delete Account", deleteDialog, true)]), err);
 }
 

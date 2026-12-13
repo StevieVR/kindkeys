@@ -391,7 +391,7 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
         if (mode != Mode.CREATE || !Biometrics.available(a) || prefs.biometricUnlock) { busy = true; postDelayed({ finish() }, 160); return }
         // Offered once, right after creating it, as banking apps do.
         var chose = false
-        a.iosAlert("Unlock with Fingerprint or Face?", "Open ReThink with your fingerprint or face instead of typing your passcode. You can change this in Settings.", listOf(
+        a.iosAlert("Unlock with Fingerprint or Face?", "Open ReThink with your fingerprint or face instead of typing your passcode.", listOf(
             AlertButton("Not Now", AlertButton.CANCEL) { chose = true; finish() },
             AlertButton("Turn On") {
                 chose = true

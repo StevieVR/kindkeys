@@ -160,7 +160,7 @@ struct ProfileEditor: View {
                     Section {
                         BirthDateRow(date: $born)
                     } footer: {
-                        Text("Optional. It's used to show their age.")
+                        Text("Optional")
                     }
                 }
                 if let error {

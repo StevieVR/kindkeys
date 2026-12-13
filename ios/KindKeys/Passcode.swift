@@ -311,7 +311,7 @@ struct PasscodeView: View {
                 }
             }
         } message: {
-            Text("Open ReThink with \(bio?.name ?? "Face ID") instead of typing your passcode. You can change this in Settings.")
+            Text("Open ReThink with \(bio?.name ?? "Face ID") instead of typing your passcode.")
         }
     }
 
@@ -569,7 +569,6 @@ private struct Shake: GeometryEffect {
 /// Settings' Passcode section: change it, and Face ID or Touch ID instead of typing it.
 struct PasscodeSection: View {
     @EnvironmentObject private var model: AppModel
-    let footer: String
     @State private var biometricOn = SharedStore.shared.biometricUnlock
     private let bio = Biometrics.kind
 
@@ -589,8 +588,6 @@ struct PasscodeSection: View {
             }
         } header: {
             Text("Passcode")
-        } footer: {
-            Text(footer)
         }
     }
 }

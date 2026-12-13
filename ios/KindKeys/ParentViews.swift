@@ -59,7 +59,7 @@ struct FamilyTab: View {
                     } header: {
                         Text("SOS")
                     } footer: {
-                        Text("If they may be in danger, call the emergency services (112 or 999).")
+                        Text("In an emergency, call 112 or 999.")
                     }
                 }
                 if !model.requests.isEmpty {
@@ -79,7 +79,7 @@ struct FamilyTab: View {
                         VStack(spacing: 10) {
                             Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 44)).foregroundStyle(Color.ink)
                             Text("Add Your First Child").font(.headline)
-                            Text("Then link their phone, choose their limits and get alerts.")
+                            Text("Then link their phone and choose their limits.")
                                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         }
                         .frame(maxWidth: .infinity)
@@ -193,7 +193,7 @@ struct AddChildView: View {
                 Section {
                     BirthDateRow(date: $born)
                 } footer: {
-                    Text("Optional. It's used to show their age.")
+                    Text("Optional")
                 }
                 Section { ErrorText(message: error) }
             }
@@ -252,7 +252,7 @@ struct ChooseFeaturesView: View {
     var body: some View {
         Form {
             Section {
-                Text("Everything ReThink can do on \(child.name)'s phone. You can change any of it later on \(child.name)'s page.")
+                Text("You can change these later on \(child.name)'s page.")
                     .font(.subheadline).foregroundStyle(.secondary)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
@@ -266,7 +266,7 @@ struct ChooseFeaturesView: View {
                 } header: {
                     Text("Messages")
                 } footer: {
-                    Text("Warnings ask “Are you sure?” before a hurtful message is sent. Alerts tell you when one is sent anyway, or if \(child.name) seems to be struggling.")
+                    Text("Wellbeing Alerts tell you if \(child.name) seems to be struggling.")
                 }
                 Section {
                     Toggle(isOn: p.dailyLimitsOn) { SettingsRow(symbol: "hourglass", title: "Daily Limits") }
@@ -276,7 +276,7 @@ struct ChooseFeaturesView: View {
                 } header: {
                     Text("Screen Time")
                 } footer: {
-                    Text("Daily limits start at 2 hours on school days and 3 at weekends, downtime is 9 pm to 7 am, and school time 8:30 am to 3 pm on weekdays. Change them on \(child.name)'s page. Enforced on Android phones.")
+                    Text("Daily limits start at 2 hours on school days and 3 at weekends.")
                 }
                 Section {
                     Toggle(isOn: p.web.blockAdult) { SettingsRow(symbol: "hand.raised.slash.fill", title: "Block Adult Websites") }
@@ -664,7 +664,7 @@ struct ChildDetailView: View {
             Text("Screen Time")
         } footer: {
             if d.child.devices?.contains(where: \.isIPhone) == true {
-                Text("Screen time is counted on Android phones. For iPhones, see Apple's Screen Time on your own iPhone (Settings › Screen Time › \(d.child.name)).")
+                Text("For an iPhone, see Settings › Screen Time › \(d.child.name) on your iPhone.")
             }
         }
     }
@@ -684,7 +684,7 @@ struct ChildDetailView: View {
             Text("Phones")
         } footer: {
             if linked {
-                Text("\(d.child.name)'s phone can't be unlinked or signed out of ReThink without an unlink code from you. Make one only if you're happy for ReThink to stop looking after it.")
+                Text("\(d.child.name) needs an unlink code from you to unlink their phone.")
             }
         }
     }
@@ -725,8 +725,6 @@ struct ChildDetailView: View {
             }
         } header: {
             Text("Limits")
-        } footer: {
-            Text(hasIPhone ? "These limits are enforced on Android phones. On iPhone, Apple only lets its own Screen Time limit apps: “Limits on iPhone” shows how." : "Changes reach \(d.child.name)'s phone within a few minutes.")
         }
     }
 
@@ -751,7 +749,7 @@ struct ChildDetailView: View {
         } header: {
             Text("Messages")
         } footer: {
-            Text("Message Warnings ask “Are you sure?” before a hurtful message is sent. You're told when one is sent anyway, or a message suggests your child is struggling. Turn off “Include the Message” to be told only that one was sent. “Incoming Messages” checks messages your child gets on Android phones, to catch bullying.")
+            Text("Wellbeing Alerts tell you if your child seems to be struggling. Incoming Messages checks messages they get, for bullying.")
         }
     }
 
@@ -763,7 +761,7 @@ struct ChildDetailView: View {
         } header: {
             Text("On \(name)'s Phone")
         } footer: {
-            Text("SOS tells you right away, with where the phone is. Requests let \(name) ask for more time, an app or a website. With uninstall protection, you're told if ReThink is removed from an Android phone.")
+            Text("Requests let \(name) ask for more time, an app or a website.")
         }
     }
 
@@ -1066,7 +1064,7 @@ struct AlertsList: View {
         .overlay {
             if items.isEmpty {
                 ContentUnavailableView("No Alerts", systemImage: "bell.slash",
-                                       description: Text("You'll see a message here if a hurtful one is sent, one suggests your child is struggling, or they press SOS."))
+                                       description: Text("Alerts about hurtful messages and SOS show up here."))
             }
         }
         .navigationTitle(title)

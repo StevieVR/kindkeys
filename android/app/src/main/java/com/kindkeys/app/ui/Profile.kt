@@ -275,7 +275,7 @@ fun IosActivity.profileEditor(
     }
     // A child's date of birth, for their parent to add, change or take away.
     if (withBirth) {
-        val date = birthField("Date of birth", born, helper = "Optional. It's used to show their age.") { born = it }
+        val date = birthField("Date of birth", born, helper = "Optional") { born = it }
         p.add(date.boxed(), bottom = 16)
     }
     // The error, under the boxes.

@@ -133,7 +133,7 @@ class MainActivity : IosActivity() {
     private fun parentStart() {
         screen = "parent"
         val p = Page(this, null, back = { welcome() }, large = false)
-        p.hero("person.2", "Set Up as a Parent", "Create an account to link your children's phones, choose their limits and get alerts. Already have one? Sign in.")
+        p.hero("person.2", "Set Up as a Parent", "Create an account to link your children's phones, choose their limits and get alerts.")
         p.button("Create Account") { accountForm(signUp = true) }
         p.button("Sign In", prominent = false) { accountForm(signUp = false) }
     }
@@ -148,7 +148,7 @@ class MainActivity : IosActivity() {
         email = p.outlined("Email", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         password = p.outlined("Password", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, bottom = 8)
         if (signUp) {
-            p.text("Use 8 or more characters for your password. Your email is only used to sign in.", 14f, R.color.muted, bottom = 8)
+            p.text("Use 8 or more characters for your password.", 14f, R.color.muted, bottom = 8)
                 .apply { setPadding(dp(16), 0, dp(16), 0) }
             // Parents only, and the policy a tap away.
             val policy = "Privacy Policy"
@@ -206,7 +206,7 @@ class MainActivity : IosActivity() {
     private fun resetCode(email: String) {
         screen = "reset code"
         val p = Page(this, "Enter the Code", back = { forgotPassword(email) })
-        p.subtitle("We emailed a 6-digit code to $email. It can take a minute to arrive, and works for 15 minutes.")
+        p.subtitle("We emailed a 6-digit code to $email. It works for 15 minutes.")
         val code = p.outlined("6-digit code", type = InputType.TYPE_CLASS_NUMBER).apply {
             filters = arrayOf(android.text.InputFilter.LengthFilter(6))
             setAutofillHints("emailOTPCode")
@@ -244,7 +244,7 @@ class MainActivity : IosActivity() {
         p.hero("shield", "Set Up Your Child's Phone", "Do this on your child's phone, together with them.")
         p.section("What ReThink does on this phone") {
             row("Warns before hurtful messages are sent", sub = "Messages are checked on this phone, with its normal keyboard.", icon = icon("exclamationmark.triangle"))
-            row("Tells your parent about those messages", sub = "Only if one ReThink warned about is sent anyway, or a message suggests you're struggling.", icon = icon("person"))
+            row("Tells your parent about those messages", sub = "Only ones sent after a warning, or that suggest you're struggling.", icon = icon("person"))
             row("Checks searches and websites", sub = "Your parent is told about worrying searches, never everything. Adult websites are blocked.", icon = icon("magnifyingglass"))
             row("Applies your family's screen time rules", sub = "Like downtime and app limits, if your parent sets them.", icon = icon("hourglass"))
             row("Shares location if your parent turns it on", sub = "You'll be asked first, and can always see that it's on.", icon = icon("location"))
@@ -393,7 +393,7 @@ class MainActivity : IosActivity() {
         val location = Protections.location(this)
         val p = Page(this, "Set Up ReThink", back = if (prefs.setupDone) ({ childHome() }) else null)
         page = p
-        p.subtitle("Turn these on so ReThink can protect this phone and apply your family's rules. Your parent can see which are on.")
+        p.subtitle("Turn these on so ReThink can protect this phone. Your parent can see which are on.")
         p.section("Needed") {
             step(this, guard, "ReThink Protection", "Checks messages and applies your family's rules. Android calls this an accessibility service.", "shield") { disclosure() }
             step(this, usage, "Screen Time", "Counts how long apps are used, for limits and your parent's screen time view.", "hourglass") {
@@ -576,11 +576,11 @@ class MainActivity : IosActivity() {
             }
         }
 
-        if (rules.sosOn) p.section(footer = "Tells your parents right away, with where this phone is. In danger? Call 112 or 999.") {
+        if (rules.sosOn) p.section(footer = "Tells your parents where you are. In an emergency, call 112 or 999.") {
             action("SOS", destructive = true, icon = icon("sos")) { sos() }
         }
 
-        p.section("Your Family's Rules", "Your parent chooses these. Ask them if something doesn't seem right.") {
+        p.section("Your Family's Rules", "Your parent chooses these.") {
             row("Daily Limit", value = limit?.let { Rules.duration(it) } ?: "None", icon = icon("clock"))
             if (rules.appLimits.isNotEmpty() || rules.blockedApps.isNotEmpty()) {
                 row("Apps", value = listOfNotNull(
@@ -591,7 +591,7 @@ class MainActivity : IosActivity() {
             if (rules.approveNew) row("New Apps", value = "Need a parent's OK", icon = icon("checkmark.seal"))
             row("Websites", value = when { rules.allowListOnly -> "Only chosen sites"; rules.blockAdult -> "Adult sites blocked"; else -> "No filter" }, icon = icon("globe"))
             if (rules.searchAlerts) row("Searches", sub = "Your parent is told about worrying ones", icon = icon("magnifyingglass"))
-            if (rules.incomingOn) row("Messages You Get", sub = "Checked for bullying; your parent is told about hurtful ones", icon = icon("tray"))
+            if (rules.incomingOn) row("Messages You Get", sub = "Checked for bullying", icon = icon("tray"))
             row("Location", value = if (rules.locationOn) "Shared with your parent" else "Not shared", icon = icon("location"))
             row("Messages", value = when {
                 rules.warnings && rules.keyboardAlerts -> "Parent told after a warning"
@@ -614,7 +614,7 @@ class MainActivity : IosActivity() {
                 ), listOf(host))
             }
         }
-        p.section("Passcode", "You need it to open ReThink. If you forget it, a parent can help.") {
+        p.section("Passcode") {
             action("Change Passcode") { LockScreen.change(this@MainActivity) }
             if (Biometrics.available(this@MainActivity)) {
                 lateinit var sw: ToggleSwitch
@@ -654,7 +654,7 @@ class MainActivity : IosActivity() {
         screen = "profile"
         val p = Page(this, "Your Profile", back = { childHome() })
         page = p
-        profileEditor(p, prefs.childName.orEmpty(), prefs.childPhoto, null, 40, "Your parent will be asked. Nothing changes until they allow it.", "Ask Your Parent") { ch, done ->
+        profileEditor(p, prefs.childName.orEmpty(), prefs.childPhoto, null, 40, "Your parent will be asked.", "Ask Your Parent") { ch, done ->
             val token = prefs.deviceToken ?: return@profileEditor done("This phone isn't linked.")
             val body = JSONObject()
             if (ch.name != prefs.childName) body.put("name", ch.name)
