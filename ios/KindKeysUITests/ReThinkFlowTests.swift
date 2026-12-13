@@ -35,11 +35,15 @@ final class ReThinkFlowTests: XCTestCase {
         let linkID = try XCTUnwrap(env["RETHINK_LINK_ID"], "Set TEST_RUNNER_RETHINK_LINK_ID")
 
         // 1. Link this iPhone: the child enters the parent's code, and the parent approves it.
-        app.launchArguments = ["-server", server, "-resetForTests"]
+        // "-role parent" is a saved setting given at launch, which ReThink ignores (from a computer, a child could
+        // otherwise skip its passcode or change its server): the welcome screen still comes up.
+        app.launchArguments = ["-server", server, "-resetForTests", "-role", "parent"]
         app.launch()
         // iOS quits ReThink when Full Access is turned on, and activate() then starts it again with these
-        // arguments: without -resetForTests, so it comes back linked.
-        app.launchArguments = ["-server", server]
+        // arguments: without -resetForTests, so it comes back linked (still a child's iPhone: -role is ignored).
+        app.launchArguments = ["-server", server, "-role", "parent"]
+        XCTAssertTrue(app.buttons["welcome.child"].waitForExistence(timeout: 20),
+                      "ReThink took a setting given at launch (-role parent) instead of ignoring it")
         shot("welcome", app)
         find(app.buttons["welcome.child"], in: app, "the Set Up My Child's iPhone button").tap()
         turnOn(find(app.switches["child.agree"], in: app, "the 'I know about ReThink' switch"))

@@ -108,6 +108,14 @@ class Prefs(context: Context) {
         get() = sp.getLong("last_feed_at", 0)
         set(v) = sp.edit().putLong("last_feed_at", v).apply()
 
+    /** The parent's own name and profile picture (its id), for the greeting when ReThink is opened. */
+    var myName: String?
+        get() = str("my_name")
+        set(v) = put("my_name", v)
+    var myPhoto: String?
+        get() = str("my_photo")
+        set(v) = put("my_photo", v)
+
     // ---- child's phone ---------------------------------------------------------------------------
     var deviceToken: String?
         get() = secret("device_token")

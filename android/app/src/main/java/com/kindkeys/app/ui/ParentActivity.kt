@@ -109,6 +109,11 @@ class ParentActivity : IosActivity() {
             r.onSuccess { (f, a, q) ->
                 family = f; alerts = a.optJSONArray("alerts") ?: JSONArray(); requests = q.optJSONArray("requests") ?: JSONArray()
                 shown = Triple(f, alerts, requests)
+                // For the greeting when ReThink is opened with a fingerprint or face.
+                f.optJSONObject("me")?.let { me ->
+                    prefs.myName = me.optString("name").ifEmpty { null }
+                    prefs.myPhoto = if (me.isNull("photo")) null else me.optString("photo").ifEmpty { null }
+                }
                 loadError = null
                 if (pushed == null && tab != "map") render(keepScroll = true)
                 then()

@@ -166,12 +166,21 @@ class MainActivity : IosActivity() {
             }
         }
         val err = p.error()
-        p.button(if (signUp) "Create Account" else "Sign In") { b ->
+        p.button(if (signUp) "Continue" else "Sign In") { b ->
             b.enabled(false)
-            val body = JSONObject().put("email", email.text.toString().trim()).put("password", password.text.toString())
-                .put("deviceName", Build.MODEL)
+            val address = email.text.toString().trim()
+            val body = JSONObject().put("email", address).put("password", password.text.toString())
             name?.let { body.put("name", it.text.toString().trim()) }
-            bg({ prefs.api.post(if (signUp) "/v1/auth/signup" else "/v1/auth/signin", null, body) }) { r ->
+            if (signUp) {
+                // A code goes to the email first, to show it's theirs: the account is made on the next page.
+                bg({ prefs.api.post("/v1/auth/signup/code", null, body) }) { r ->
+                    b.enabled(true)
+                    r.onSuccess { hint(IosActivity.Move.PUSH); signUpCode(body) }.onFailure { err.showError(friendly(it)) }
+                }
+                return@button
+            }
+            body.put("deviceName", Build.MODEL)
+            bg({ prefs.api.post("/v1/auth/signin", null, body) }) { r ->
                 b.enabled(true)
                 r.onSuccess { j -> becomeParent(j.getString("token")) }
                     .onFailure { err.showError(friendly(it)) }
@@ -182,6 +191,40 @@ class MainActivity : IosActivity() {
             setPadding(0, dp(8), 0, dp(8)); setOnClickListener { hint(IosActivity.Move.PUSH); forgotPassword(email.text.toString().trim()) }
         })
         (name ?: email).requestFocus()
+    }
+
+    /** A new account, step 2: the code emailed to show the email is theirs. Then the account is made, signed in. */
+    private fun signUpCode(account: JSONObject) {
+        screen = "signup code"
+        val email = account.getString("email")
+        val p = Page(this, "Check Your Email", back = { accountForm(signUp = true) })
+        val words = p.subtitle("We emailed a 6-digit code to $email. It works for 15 minutes.")
+        val code = p.outlined("6-digit code", type = InputType.TYPE_CLASS_NUMBER, bottom = 8).apply {
+            filters = arrayOf(android.text.InputFilter.LengthFilter(6))
+            setAutofillHints("emailOTPCode")
+        }
+        val err = p.error()
+        p.button("Create Account") { b ->
+            b.enabled(false)
+            val body = JSONObject(account.toString()).put("code", code.text.toString().trim()).put("deviceName", Build.MODEL)
+            bg({ prefs.api.post("/v1/auth/signup", null, body) }) { r ->
+                b.enabled(true)
+                r.onSuccess { j -> becomeParent(j.getString("token")) }.onFailure { err.showError(friendly(it)) }
+            }
+        }
+        p.add(TextView(this).apply {
+            text = "Send a New Code"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(8))
+            setOnClickListener {
+                isEnabled = false
+                bg({ prefs.api.post("/v1/auth/signup/code", null, account) }) { r ->
+                    isEnabled = true
+                    r.onSuccess { words.text = "We emailed a new 6-digit code to $email. It works for 15 minutes."; code.setText("") }
+                        .onFailure { err.showError(friendly(it)) }
+                }
+            }
+        })
+        code.requestFocus()
     }
 
     /** A forgotten password, step 1: the account's email, and ReThink emails a code to it. */

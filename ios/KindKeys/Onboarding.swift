@@ -81,12 +81,13 @@ struct AccountFormView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var showForgot = false
+    @State private var codeSent = false
     @FocusState private var focus: Field?
     enum Field { case name, email, password }
 
     /// UI tests turn off password AutoFill: its "Strong Password" offer swallows what the test types.
     /// In UI tests, neither box is marked as an account's, so iOS doesn't offer to save the test password.
-    private var testing: Bool { ProcessInfo.processInfo.arguments.contains("-resetForTests") }
+    private var testing: Bool { TestSwitches.has("-resetForTests") }
 
     private var passwordType: UITextContentType? {
         if testing { return .oneTimeCode }
@@ -146,7 +147,7 @@ struct AccountFormView: View {
                 Button {
                     Task { await submit() }
                 } label: {
-                    WideLabel(mode == .signUp ? "Create Account" : "Sign In")
+                    WideLabel(mode == .signUp ? "Continue" : "Sign In")
                         .opacity(busy ? 0 : 1)
                         .overlay { if busy { ProgressView().tint(.white) } }
                 }
@@ -166,6 +167,9 @@ struct AccountFormView: View {
         .navigationBarTitleDisplayMode(.large)
         .animation(.smooth, value: error)
         .navigationDestination(isPresented: $showForgot) { ForgotPasswordView(email: email.trimmingCharacters(in: .whitespaces)) }
+        .navigationDestination(isPresented: $codeSent) {
+            SignUpCodeView(name: name, email: email.trimmingCharacters(in: .whitespaces), password: password)
+        }
         .onAppear { focus = mode == .signUp ? .name : .email }
     }
 
@@ -176,14 +180,105 @@ struct AccountFormView: View {
         do {
             let api = SharedStore.shared.api
             if mode == .signUp {
-                let r: AuthReply = try await api.post("/v1/auth/signup", token: nil,
-                    json: ["name": name, "email": email, "password": password, "deviceName": UIDevice.current.name])
-                model.signedIn(token: r.token)
+                // A code goes to the email first, to show it's theirs: the account is made on the next page.
+                let _: Empty = try await api.post("/v1/auth/signup/code", token: nil,
+                    json: ["name": name, "email": email.trimmingCharacters(in: .whitespaces), "password": password])
+                codeSent = true
             } else {
                 let r: AuthReply = try await api.post("/v1/auth/signin", token: nil,
                     json: ["email": email, "password": password, "deviceName": UIDevice.current.name])
                 model.signedIn(token: r.token)
             }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// A new account, step 2: the code emailed to show the email is theirs. Then the account is made, signed in.
+struct SignUpCodeView: View {
+    let name: String
+    let email: String
+    let password: String
+    @EnvironmentObject private var model: AppModel
+    @State private var code = ""
+    @State private var busy = false
+    @State private var resending = false
+    @State private var resent = false
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    private var ready: Bool { code.count == 6 }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("6-digit code", text: $code)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode) // iOS offers the code from Mail above the keyboard
+                    .focused($focused)
+                    .onChange(of: code) { _, typed in
+                        let digits = String(typed.filter(\.isNumber).prefix(6))
+                        if digits != typed { code = digits }
+                    }
+                    .accessibilityIdentifier("signup.code")
+            } footer: {
+                VStack(alignment: .leading, spacing: 8) {
+                    ErrorText(message: error)
+                    Text("We emailed \(resent ? "a new" : "a") 6-digit code to \(email). It works for 15 minutes.")
+                }
+            }
+            Section {
+                Button {
+                    Task { await create() }
+                } label: {
+                    WideLabel("Create Account")
+                        .opacity(busy ? 0 : 1)
+                        .overlay { if busy { ProgressView().tint(.white) } }
+                }
+                .prominentButton()
+                .disabled(!ready || busy)
+                .accessibilityIdentifier("signup.submit")
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                Button("Send a New Code") { Task { await resend() } }
+                    .disabled(resending)
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .navigationTitle("Check Your Email")
+        .navigationBarTitleDisplayMode(.large)
+        .animation(.smooth, value: error)
+        .onAppear { focused = true }
+    }
+
+    private var account: [String: String] { ["name": name, "email": email, "password": password] }
+
+    private func create() async {
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            var body = account
+            body["code"] = code
+            body["deviceName"] = UIDevice.current.name
+            let r: AuthReply = try await SharedStore.shared.api.post("/v1/auth/signup", token: nil, json: body)
+            model.signedIn(token: r.token)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func resend() async {
+        resending = true
+        error = nil
+        defer { resending = false }
+        do {
+            let _: Empty = try await SharedStore.shared.api.post("/v1/auth/signup/code", token: nil, json: account)
+            code = ""
+            resent = true
+            focused = true
         } catch {
             self.error = error.localizedDescription
         }

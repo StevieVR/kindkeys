@@ -77,11 +77,15 @@ finish() {
 if ! node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a==22&&b>=18)?0:1)' 2>/dev/null; then
   note "!! Node 22.18 or later is needed for the ReThink server (found $(node --version 2>/dev/null || echo none))"
 fi
-nohup node server/src/node.ts --host 127.0.0.1 --port 8787 --db "$RESULTS/test.db" --log > "$OUT/server.log" 2>&1 &
+# --test-mail: emails are kept for the tests (the parent test types the code a new account gets), never sent.
+nohup node server/src/node.ts --host 127.0.0.1 --port 8787 --db "$RESULTS/test.db" --log --test-mail > "$OUT/server.log" 2>&1 &
 for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/healthz > /dev/null && break; sleep 1; done
 api() { curl -sf -X "$1" -H "Content-Type: application/json" ${PARENT_TOKEN:+-H "Authorization: Bearer $PARENT_TOKEN"}   ${3:+-d "$3"} "http://127.0.0.1:8787$2"; }
 field() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval('d$1'))"; }
-export PARENT_TOKEN=$(api POST /v1/auth/signup '{"name":"Test Parent","email":"parent@example.com","password":"test password 1"}' | field '["token"]')
+PARENT='"name":"Test Parent","email":"parent@example.com","password":"test password 1"'
+api POST /v1/auth/signup/code "{$PARENT}" > /dev/null
+SIGNUP_CODE=$(curl -sf "http://127.0.0.1:8787/test/mail?to=parent@example.com" | field '["subject"][:6]')
+export PARENT_TOKEN=$(api POST /v1/auth/signup "{$PARENT,\"code\":\"$SIGNUP_CODE\"}" | field '["token"]')
 CHILD_ID=$(api POST /v1/children '{"name":"Alex","birthYear":2014}' | field '["child"]["id"]')
 # A link code lasts 10 minutes, so it's made just before the test that types it (new_link).
 new_link() {

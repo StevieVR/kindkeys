@@ -88,6 +88,17 @@ enum Biometrics {
     }
 }
 
+/// What the unlock screen says: hello for the time of day, now and then something else, with their first name.
+enum Greeting {
+    static func line(name: String?, at date: Date = Date()) -> String {
+        let hour = Calendar.current.component(.hour, from: date)
+        let time = hour < 5 ? "Hello" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"
+        let hello = [time, time, time, "Welcome back", "Hi", "Nice to see you"].randomElement()!
+        guard let first = name?.split(separator: " ").first else { return hello }
+        return "\(hello), \(first)"
+    }
+}
+
 /// The passcode screen gets a window of its own, above ReThink's: it covers sheets and pop-ups that were open
 /// too, and they're still there afterwards.
 @MainActor
@@ -157,8 +168,9 @@ struct LockCover: View {
     }
 }
 
-/// Like the iPhone's own passcode screen: four dots and a round keypad. Opening ReThink, it tries Face ID or
-/// Touch ID first; the keypad's bottom-left key tries it again. Also creates the passcode (after signing in or
+/// Like the iPhone's own passcode screen: four dots and a round keypad. Opening ReThink with Face ID or Touch ID
+/// on, it first shows their picture and a hello while iOS asks, as banking apps do; if that doesn't work, the
+/// keypad, whose bottom-left key tries Face ID or Touch ID again. Also creates the passcode (after signing in or
 /// linking, and for anyone who hasn't one yet) and changes it, from Settings.
 @MainActor
 struct PasscodeView: View {
@@ -182,6 +194,9 @@ struct PasscodeView: View {
     @State private var problem: (title: String, message: String)?
     @State private var offerBiometrics = false
     @State private var tooMany = false
+    /// Their picture and a hello, while Face ID or Touch ID is asked for: the keypad comes once it doesn't work.
+    @State private var greeting: Bool
+    @State private var hello: String
     private let store = SharedStore.shared
     private let bio = Biometrics.kind
     private let small = UIScreen.main.bounds.height < 700
@@ -193,9 +208,16 @@ struct PasscodeView: View {
         let start: Step = mode == .unlock ? .enter : mode == .create ? .new : .current
         _step = State(initialValue: start)
         _words = State(initialValue: Self.words(for: start, mode: mode, parent: SharedStore.shared.role == "parent"))
+        _greeting = State(initialValue: mode == .unlock && SharedStore.shared.biometricUnlock && Biometrics.kind != nil)
+        let store = SharedStore.shared
+        _hello = State(initialValue: Greeting.line(name: store.role == "parent" ? store.myName : store.childName))
     }
 
     private var isParent: Bool { store.role == "parent" }
+    /// Whose ReThink this is: the parent, or the child on their own iPhone.
+    private var who: (name: String, photo: String?) {
+        isParent ? (store.myName ?? "", store.myPhoto) : (store.childName ?? "", store.childPhoto)
+    }
     private var bioOn: Bool { step == .enter && store.biometricUnlock && bio != nil }
     private var keySize: CGFloat { small ? 72 : 78 }
 
@@ -229,40 +251,12 @@ struct PasscodeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                if mode == .change { Button("Cancel") { model.closePasscode() } }
-                Spacer()
+        ZStack {
+            if greeting {
+                greetingScreen.transition(.opacity)
+            } else {
+                passcodeScreen.transition(.opacity.combined(with: .offset(y: 24)))
             }
-            .padding(.horizontal, 20)
-            .frame(height: 44)
-            Spacer(minLength: 8)
-            if !small {
-                LogoMark().fill(Color.ink).frame(width: 35, height: 36).accessibilityHidden(true).padding(.bottom, 24)
-            }
-            VStack(spacing: 10) {
-                Text(title)
-                    .font(.title3.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-                Text(shownWords)
-                    .font(.subheadline)
-                    .foregroundStyle(isError || waitLeft > 0 ? Color.red : Color.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(minHeight: 38, alignment: .top)
-                    .padding(.horizontal, 36)
-                dots.padding(.top, 6)
-            }
-            .id(step)
-            .transition(.asymmetric(insertion: .offset(x: 40).combined(with: .opacity), removal: .offset(x: -40).combined(with: .opacity)))
-            Spacer(minLength: 8)
-            keypad
-            Button("Forgot Passcode?") { forgot() }
-                .opacity(step == .enter || step == .current ? 1 : 0)
-                .disabled(!(step == .enter || step == .current))
-                .frame(height: 44)
-                .padding(.top, small ? 6 : 14)
-                .padding(.bottom, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
@@ -312,6 +306,69 @@ struct PasscodeView: View {
             }
         } message: {
             Text("Open ReThink with \(bio?.name ?? "Face ID") instead of typing your passcode.")
+        }
+    }
+
+    /// Opening ReThink with Face ID or Touch ID on: their picture and a hello, high enough to stay clear of iOS's
+    /// Face ID box in the middle of the screen.
+    private var greetingScreen: some View {
+        VStack(spacing: 0) {
+            Spacer().frame(height: small ? 64 : 120)
+            Avatar(name: who.name, size: 96, photo: who.photo)
+            Text(hello)
+                .font(.title2.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .padding(.top, 20)
+                .padding(.horizontal, 32)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button("Use Passcode") { showKeypad() }
+                .frame(height: 44)
+                .padding(.bottom, 8)
+                .accessibilityIdentifier("passcode.usePasscode")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var passcodeScreen: some View {
+        VStack(spacing: 0) {
+            HStack {
+                if mode == .change { Button("Cancel") { model.closePasscode() } }
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .frame(height: 44)
+            Spacer(minLength: 8)
+            if !small {
+                if mode == .unlock {
+                    Avatar(name: who.name, size: 64, photo: who.photo).padding(.bottom, 20)
+                } else {
+                    LogoMark().fill(Color.ink).frame(width: 35, height: 36).accessibilityHidden(true).padding(.bottom, 24)
+                }
+            }
+            VStack(spacing: 10) {
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                Text(shownWords)
+                    .font(.subheadline)
+                    .foregroundStyle(isError || waitLeft > 0 ? Color.red : Color.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(minHeight: 38, alignment: .top)
+                    .padding(.horizontal, 36)
+                dots.padding(.top, 6)
+            }
+            .id(step)
+            .transition(.asymmetric(insertion: .offset(x: 40).combined(with: .opacity), removal: .offset(x: -40).combined(with: .opacity)))
+            Spacer(minLength: 8)
+            keypad
+            Button("Forgot Passcode?") { forgot() }
+                .opacity(step == .enter || step == .current ? 1 : 0)
+                .disabled(!(step == .enter || step == .current))
+                .frame(height: 44)
+                .padding(.top, small ? 6 : 14)
+                .padding(.bottom, 8)
         }
     }
 
@@ -501,7 +558,14 @@ struct PasscodeView: View {
 
     private func biometric() async {
         guard bioOn else { return }
-        if await Biometrics.ask(reason: "Unlock ReThink") { unlocked() }
+        if await Biometrics.ask(reason: "Unlock ReThink") { unlocked() } else { showKeypad() }
+    }
+
+    /// From the greeting on to the keypad.
+    private func showKeypad() {
+        guard greeting else { return }
+        withAnimation(.smooth(duration: 0.4)) { greeting = false }
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
 
     private func forgot() {

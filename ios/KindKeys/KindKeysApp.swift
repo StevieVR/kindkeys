@@ -11,11 +11,10 @@ struct KindKeysApp: App {
     init() {
         // UI tests can point the app at a test server: -server http://127.0.0.1:8787. Otherwise it always uses
         // the server built into the app (a server saved by an older version is forgotten).
-        let args = ProcessInfo.processInfo.arguments
-        if let i = args.firstIndex(of: "-server"), i + 1 < args.count { SharedStore.shared.serverURL = args[i + 1] }
+        if let server = TestSwitches.value("-server") { SharedStore.shared.serverURL = server }
         else { SharedStore.shared.useBuiltInServer() }
         SharedStore.shared.forgetKeychainFromEarlierInstall()
-        if args.contains("-resetForTests") { SharedStore.shared.clear() }
+        if TestSwitches.has("-resetForTests") { SharedStore.shared.clear() }
         BackgroundRefresh.register()
         RobotCheckSheet.register()
     }
@@ -98,7 +97,7 @@ final class AppModel: ObservableObject {
     /// Shows the passcode screen when ReThink is locked, or asks for a new passcode when there's none yet
     /// (every parent's and child's iPhone needs one); hides it otherwise.
     func updateLock(animated: Bool = false) {
-        if ProcessInfo.processInfo.arguments.contains("-keyboardGallery") { return }
+        if TestSwitches.has("-keyboardGallery") { return }
         guard store.needsPasscode else { LockWindow.shared.hide(animated: false); return }
         if store.role == "parent" && store.passcodeFails >= Passcode.parentLimit { signOutForPasscode(); return }
         if !Passcode.isSet {
@@ -183,7 +182,11 @@ final class AppModel: ObservableObject {
     func refreshFamily() async {
         guard let token else { return }
         do {
-            family = try await api.get("/v1/family", token: token)
+            let got: FamilyReply = try await api.get("/v1/family", token: token)
+            family = got
+            // For the greeting when ReThink is opened with Face ID or Touch ID.
+            store.myName = got.me.name
+            store.myPhoto = got.me.photo
             loadError = nil
         } catch let e as ApiError where e.status == 401 {
             signOut()
@@ -251,7 +254,7 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        if ProcessInfo.processInfo.arguments.contains("-keyboardGallery") {
+        if TestSwitches.has("-keyboardGallery") {
             KeyboardGalleryView()
         } else {
             switch model.role {
@@ -275,7 +278,7 @@ private struct LockedCover: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if model.locked && model.store.needsPasscode && !ProcessInfo.processInfo.arguments.contains("-keyboardGallery") {
+                if model.locked && model.store.needsPasscode && !TestSwitches.has("-keyboardGallery") {
                     LockCover()
                 }
             }

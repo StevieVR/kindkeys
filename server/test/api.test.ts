@@ -37,8 +37,16 @@ function server() {
   return { call, db, clock, sent, pushed, gone, settle };
 }
 
+/** Makes an account as the apps do: a code by email, then the account with it. The email isn't kept in s.sent. */
+async function signUp(s: ReturnType<typeof server>, body: Record<string, unknown>) {
+  const asked = await s.call("POST", "/v1/auth/signup/code", body);
+  if (asked.status !== 200) return asked;
+  const code = s.sent.pop()!.subject.slice(0, 6);
+  return s.call("POST", "/v1/auth/signup", { ...body, code });
+}
+
 async function parentWithChild(s: ReturnType<typeof server>, email = "parent@example.com") {
-  const up = await s.call("POST", "/v1/auth/signup", { email, password: "correct horse", name: "Sam Parent" });
+  const up = await signUp(s, { email, password: "correct horse", name: "Sam Parent" });
   assert.equal(up.status, 201, JSON.stringify(up.body));
   const token = up.body.token as string;
   const child = await s.call("POST", "/v1/children", { name: "Alex", birthYear: 2014 }, token);
@@ -81,12 +89,12 @@ test("sign up, sign in, sign out", async () => {
   const me = await s.call("GET", "/v1/me", undefined, token);
   assert.equal(me.body.me.name, "Sam Parent");
   assert.equal((await s.call("GET", "/v1/family", undefined, token)).body.family.name, "Sam's Family");
-  assert.equal((await s.call("POST", "/v1/auth/signup", { email: "PARENT@example.com", password: "another one", name: "X" })).status, 409);
-  assert.equal((await s.call("POST", "/v1/auth/signup", { email: "nope", password: "another one", name: "X" })).status, 400);
-  assert.equal((await s.call("POST", "/v1/auth/signup", { email: "a@b.co", password: "short", name: "X" })).status, 400);
+  assert.equal((await signUp(s, { email: "PARENT@example.com", password: "another one", name: "X" })).status, 409);
+  assert.equal((await signUp(s, { email: "nope", password: "another one", name: "X" })).status, 400);
+  assert.equal((await signUp(s, { email: "a@b.co", password: "short", name: "X" })).status, 400);
   // Easily guessed passwords aren't allowed.
   for (const easy of ["password123", "12345678", "Qwertyuiop", "aaaaaaaaaa", "someone@example.com", "someone1"]) {
-    const r = await s.call("POST", "/v1/auth/signup", { email: easy.includes("@") ? easy : `${easy === "someone1" ? "someone1" : "x" + easy.length}@example.com`, password: easy, name: "X" });
+    const r = await signUp(s, { email: easy.includes("@") ? easy : `${easy === "someone1" ? "someone1" : "x" + easy.length}@example.com`, password: easy, name: "X" });
     assert.equal(r.status, 400, easy);
     assert.match(r.body.error, /too easy/);
   }
@@ -210,6 +218,86 @@ test("reset codes: no account gets the same answer, codes run out, and guesses a
   for (let i = 0; i < 2; i++) { s.clock.now += 15_000; assert.equal((await s.call("POST", "/v1/auth/reset", { email })).status, 200); }
   s.clock.now += 15_000;
   assert.equal((await s.call("POST", "/v1/auth/reset", { email })).status, 428);
+});
+
+test("a new account: an emailed code shows the email is theirs", async () => {
+  const s = server();
+  const body = { email: "New.Parent@Example.com", password: "correct horse", name: "Sam Parent" };
+  const email = "new.parent@example.com";
+  // What's wrong is said before any email is sent.
+  assert.equal((await s.call("POST", "/v1/auth/signup/code", { ...body, email: "nope" })).status, 400);
+  assert.match((await s.call("POST", "/v1/auth/signup/code", { ...body, password: "password123" })).body.error, /too easy/);
+  assert.equal(s.sent.length, 0);
+  // Without a code, no account.
+  assert.equal((await s.call("POST", "/v1/auth/signup", body)).status, 400);
+  assert.equal((await s.call("POST", "/v1/auth/signup/code", body)).status, 200);
+  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent[0].to, email);
+  const code = s.sent[0].subject.match(/^(\d{6}) is your ReThink code$/)?.[1];
+  assert.ok(code, s.sent[0].subject);
+  assert.match(s.sent[0].text, /Hi Sam,/);
+  assert.match(s.sent[0].text, /creating your ReThink account/);
+  const wrong = code === "000000" ? "111111" : "000000";
+  const bad = await s.call("POST", "/v1/auth/signup", { ...body, code: wrong });
+  assert.equal(bad.status, 401);
+  assert.match(bad.body.error, /isn't right/);
+  assert.equal((await s.call("POST", "/v1/auth/signin", { email, password: "correct horse" })).status, 401);
+  const up = await s.call("POST", "/v1/auth/signup", { ...body, code: code.slice(0, 3) + " " + code.slice(3) });
+  assert.equal(up.status, 201, JSON.stringify(up.body));
+  assert.equal(up.body.me.email, email);
+  assert.equal((await s.call("GET", "/v1/me", undefined, up.body.token)).status, 200);
+  assert.equal((await s.call("POST", "/v1/auth/signin", { email, password: "correct horse" })).status, 200);
+  // A code works once, and a taken email gets no code.
+  assert.equal((await s.call("POST", "/v1/auth/signup", { ...body, code })).status, 409);
+  assert.equal((await s.call("POST", "/v1/auth/signup/code", body)).status, 409);
+  assert.equal(s.sent.length, 1);
+  // Only the email the code went to: the code for one email doesn't make an account for another.
+  const other = { ...body, email: "other@example.com" };
+  await s.call("POST", "/v1/auth/signup/code", other);
+  const otherCode = s.sent.at(-1)!.subject.slice(0, 6);
+  assert.equal((await s.call("POST", "/v1/auth/signup", { ...body, email: "third@example.com", code: otherCode })).status, 401);
+});
+
+test("sign-up codes run out, and guesses are limited", async () => {
+  const s = server();
+  const body = { email: "parent@example.com", password: "correct horse", name: "Sam Parent" };
+  // A code runs out after 15 minutes.
+  await s.call("POST", "/v1/auth/signup/code", body);
+  const old = s.sent.at(-1)!.subject.slice(0, 6);
+  s.clock.now += 16 * MIN;
+  const late = await s.call("POST", "/v1/auth/signup", { ...body, code: old });
+  assert.equal(late.status, 401);
+  assert.match(late.body.error, /run out/);
+  // Five wrong tries use a code up, even the right one after them.
+  await s.call("POST", "/v1/auth/signup/code", { ...body, captcha: HUMAN });
+  const code = s.sent.at(-1)!.subject.slice(0, 6);
+  const wrong = code === "000000" ? "111111" : "000000";
+  for (let i = 0; i < 5; i++) {
+    s.clock.now += 15_000;
+    await s.call("POST", "/v1/auth/signup", { ...body, code: wrong, captcha: HUMAN });
+  }
+  s.clock.now += 15_000;
+  const used = await s.call("POST", "/v1/auth/signup", { ...body, code, captcha: HUMAN });
+  assert.equal(used.status, 401);
+  assert.match(used.body.error, /run out/);
+  // Asking for codes again and again needs the robot check, then stops.
+  s.clock.now += 2 * 60 * MIN;
+  for (let i = 0; i < 2; i++) { s.clock.now += 15_000; assert.equal((await s.call("POST", "/v1/auth/signup/code", body)).status, 200); }
+  s.clock.now += 15_000;
+  assert.equal((await s.call("POST", "/v1/auth/signup/code", body)).status, 428);
+  // A code still waiting is gone once it's run out.
+  await purge(s.db, s.clock.now + 16 * MIN);
+  assert.equal(await s.db.first("SELECT 1 FROM signup_codes"), null);
+});
+
+test("without email set up, new accounts can't be made", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  migrate(sqlite, (name) => readFileSync(new URL("../migrations/" + name, import.meta.url), "utf8"));
+  const r = await handle(new Request("https://rethink.test/v1/auth/signup/code", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "parent@example.com", password: "correct horse", name: "Sam" }),
+  }), { db: syncDb(sqlite), ip: "10.0.0.1", captcha: { siteKey: "k", verify: async () => true } });
+  assert.equal(r!.status, 503);
 });
 
 test("without email set up, a reset says so", async () => {
@@ -488,7 +576,7 @@ test("families can't see each other", async () => {
 test("a second parent joins with an invite code", async () => {
   const s = server();
   const one = await parentWithChild(s, "one@example.com");
-  const two = await s.call("POST", "/v1/auth/signup", { email: "two@example.com", password: "password two", name: "Jo" });
+  const two = await signUp(s, { email: "two@example.com", password: "password two", name: "Jo" });
   const inv = await s.call("POST", "/v1/family/invites", {}, one.token);
   assert.match(inv.body.code, /^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
   assert.equal((await s.call("POST", "/v1/family/join", { code: inv.body.code }, two.body.token)).status, 200);
@@ -689,7 +777,7 @@ test("a parent's own picture, name and email", async () => {
   // Android sends PATCH as POST, saying so.
   const viaPost = await handle(new Request("https://rethink.test/v1/me", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-HTTP-Method-Override": "PATCH" }, body: JSON.stringify({ name: "Sam R" }) }), { db: s.db, now: s.clock.now, ip: "10.0.0.1" });
   assert.equal((await viaPost!.json()).me.name, "Sam R");
-  await s.call("POST", "/v1/auth/signup", { email: "taken@example.com", password: "correct horse", name: "Other" });
+  await signUp(s, { email: "taken@example.com", password: "correct horse", name: "Other" });
   // Three wrong passwords so far: the robot check comes next.
   assert.equal((await s.call("PATCH", "/v1/me", { email: "taken@example.com", password: "correct horse" }, token)).status, 428);
   assert.equal((await s.call("PATCH", "/v1/me", { email: "taken@example.com", password: "correct horse", captcha: HUMAN }, token)).status, 409);
@@ -707,7 +795,7 @@ test("a parent's own picture, name and email", async () => {
   await s.call("PATCH", "/v1/me", { name: "Jo Rivera" }, token);
   assert.equal(await familyName(), "Jo's Family");
   // Another parent's name doesn't change it.
-  const other = await s.call("POST", "/v1/auth/signup", { email: "other.parent@example.com", password: "password two", name: "Pat" });
+  const other = await signUp(s, { email: "other.parent@example.com", password: "password two", name: "Pat" });
   const inv = await s.call("POST", "/v1/family/invites", {}, token);
   assert.equal((await s.call("POST", "/v1/family/join", { code: inv.body.code }, other.body.token)).status, 200);
   await s.call("PATCH", "/v1/me", { name: "Pat Lee" }, other.body.token);
@@ -839,7 +927,7 @@ test("an SOS or a worrying alert tells every parent's phone in the family to che
   const { token, childId } = await parentWithChild(s);
   const { deviceToken } = await linkedPhone(s, token, childId, "qr");
   // A second parent in the family, and a parent in another family, each with a phone.
-  const two = await s.call("POST", "/v1/auth/signup", { email: "second@example.com", password: "correct horse", name: "Jo Parent" });
+  const two = await signUp(s, { email: "second@example.com", password: "correct horse", name: "Jo Parent" });
   const inv = await s.call("POST", "/v1/family/invites", {}, token);
   assert.equal((await s.call("POST", "/v1/family/join", { code: inv.body.code }, two.body.token)).status, 200);
   const other = await parentWithChild(s, "other@example.com");
