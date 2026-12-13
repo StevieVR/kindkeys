@@ -16,6 +16,11 @@ final class SharedStore {
     let defaults: UserDefaults
 
     init() {
+        // iOS lets "-name value" given when an app is started override the saved setting "name", in every settings
+        // store, this shared one included: started from a computer with "-role parent" or "-server_url ...", ReThink
+        // would skip its passcode or talk to another server. ReThink saves its own settings and never takes them
+        // that way, so they're dropped before anything is read (the UI tests' own switches: TestSwitches).
+        UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
         defaults = UserDefaults(suiteName: SharedStore.appGroup) ?? .standard
     }
 

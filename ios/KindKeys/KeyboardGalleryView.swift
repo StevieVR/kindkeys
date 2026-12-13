@@ -6,7 +6,7 @@ import UIKit
 /// same boxes and compare them.
 struct KeyboardGalleryView: View {
     /// "-stripes": bright colours behind everything, to show whether the keyboard lets them through.
-    private let stripes = ProcessInfo.processInfo.arguments.contains("-stripes")
+    private let stripes = TestSwitches.has("-stripes")
     private static let stripeColors: [Color] = [.red, .orange, .yellow, .green, .blue, .purple]
 
     static let boxes: [(name: String, keyboard: UIKeyboardType, returnKey: UIReturnKeyType)] = [
@@ -57,7 +57,7 @@ struct KeyboardGalleryView: View {
     /// UI tests start this screen with "-heightMethod N" to try one of the keyboard's ways of asking iOS
     /// for its height (debug builds of the keyboard read it from the App Group).
     static func passHeightMethod() {
-        let args = ProcessInfo.processInfo.arguments
+        let args = TestSwitches.arguments
         let defaults = SharedStore.shared.defaults
         if let i = args.firstIndex(of: "-heightMethod"), i + 1 < args.count, let n = Int(args[i + 1]) {
             defaults.set(n, forKey: "debug.height_method")

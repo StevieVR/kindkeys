@@ -86,7 +86,7 @@ struct AccountFormView: View {
 
     /// UI tests turn off password AutoFill: its "Strong Password" offer swallows what the test types.
     /// In UI tests, neither box is marked as an account's, so iOS doesn't offer to save the test password.
-    private var testing: Bool { ProcessInfo.processInfo.arguments.contains("-resetForTests") }
+    private var testing: Bool { TestSwitches.has("-resetForTests") }
 
     private var passwordType: UITextContentType? {
         if testing { return .oneTimeCode }
