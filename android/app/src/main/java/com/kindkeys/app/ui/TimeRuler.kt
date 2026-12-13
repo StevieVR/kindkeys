@@ -39,7 +39,8 @@ private fun shortMinutes(m: Int) = when {
  * The website's time ruler, as Material 3 Expressive draws things: rounded ticks you drag or flick along under
  * Expressive's slim slider handle, a number over every half hour (or hour), the ticks up to the handle in black
  * and the rest soft grey, fading out at either end. It settles on a tick with a little spring, gives a soft
- * tick in the hand at each step, and the handle narrows while it's held, as Expressive's slider does. Works
+ * tick in the hand at each step, and the handle eases thinner while it's held and back after, as Expressive's
+ * slider does. Works
  * with TalkBack and the arrow keys too.
  */
 class TimeRuler(ctx: Context, private val values: List<Int>, start: Int, private val onChange: (Int) -> Unit) : View(ctx) {
@@ -58,7 +59,9 @@ class TimeRuler(ctx: Context, private val values: List<Int>, start: Int, private
         typeface = Fonts.medium; textAlign = Paint.Align.CENTER
     }
     private val r = RectF()
-    private var held = false
+    /** How far the handle has thinned for a finger: 0 its full 4 dp, 1 a slim 2 dp. It eases between the two. */
+    private var thin = 0f
+    private var thinning: ValueAnimator? = null
     private var dragging = false
     private var downX = 0f
     private var downPos = 0f
@@ -80,7 +83,7 @@ class TimeRuler(ctx: Context, private val values: List<Int>, start: Int, private
         val cx = width / 2f
         val textY = context.dpf(14f)
         val tickTop = context.dpf(28f)
-        val handleW = context.dpf(if (held) 2f else 4f)
+        val handleW = context.dpf(4f - 2f * thin)
         val chosen = pos.roundToInt().coerceIn(0, last)
         val fade = width * 0.18f
         val first = (pos - cx / gap - 1).toInt().coerceAtLeast(0)
@@ -106,6 +109,19 @@ class TimeRuler(ctx: Context, private val values: List<Int>, start: Int, private
         }
         r.set(cx - handleW / 2, tickTop - context.dpf(8f), cx + handleW / 2, tickTop + context.dpf(36f))
         c.drawRoundRect(r, handleW / 2, handleW / 2, handle)
+    }
+
+    /** Eases the handle thinner while a finger is on the ruler, and back when it lets go, on the effects curve. */
+    private fun hold(on: Boolean) {
+        val to = if (on) 1f else 0f
+        thinning?.cancel()
+        if (Motion.reduced(context)) { thin = to; invalidate(); return }
+        thinning = ValueAnimator.ofFloat(thin, to).apply {
+            duration = Motion.EFFECTS_MS
+            interpolator = Motion.effects
+            addUpdateListener { thin = it.animatedValue as Float; invalidate() }
+            start()
+        }
     }
 
     /** The ruler moved to [p]: the tick under the handle is the value, with a soft tick in the hand when it changes. */
@@ -140,7 +156,7 @@ class TimeRuler(ctx: Context, private val values: List<Int>, start: Int, private
             MotionEvent.ACTION_DOWN -> {
                 glide?.cancel()
                 parent?.requestDisallowInterceptTouchEvent(true)
-                held = true; dragging = false
+                hold(true); dragging = false
                 downX = e.x; downPos = pos
                 tracker?.recycle()
                 tracker = VelocityTracker.obtain().also { it.addMovement(e) }
@@ -157,7 +173,7 @@ class TimeRuler(ctx: Context, private val values: List<Int>, start: Int, private
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                held = false
+                hold(false)
                 val t = tracker
                 tracker = null
                 if (e.actionMasked == MotionEvent.ACTION_UP && !dragging) {
@@ -207,6 +223,7 @@ class TimeRuler(ctx: Context, private val values: List<Int>, start: Int, private
 
     override fun onDetachedFromWindow() {
         glide?.cancel()
+        thinning?.cancel()
         super.onDetachedFromWindow()
     }
 }
