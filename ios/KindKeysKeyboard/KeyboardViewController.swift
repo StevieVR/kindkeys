@@ -30,6 +30,12 @@ final class KeyboardViewController: UIInputViewController {
     private var lastText = ""
     /// The text box lastText came from. Moving to another, empty box is not sending the message.
     private var lastDocument: UUID?
+    /// The box the last keyboard left, until this one has seen what is in the box now. iOS can bring a keyboard up
+    /// before telling it, and as the globe key moves on to another keyboard it shows a new ReThink keyboard for a
+    /// moment that it never tells.
+    private var leftBox: (document: UUID?, text: String)?
+    /// Between viewWillAppear and viewWillDisappear.
+    private var onScreen = false
     private var laidOutWithSuggestions: Bool?
     private var verdict = Verdict.ok
     private var dismissedLevel: Level? { didSet { if dismissedLevel == nil { Self.hidden = nil } } }
@@ -91,15 +97,15 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         // iOS makes a new keyboard each time it comes back: what the last one saw is in the shared store.
-        if let left = store.takeLeftBox() {
-            noticeTypedElsewhere((left.document.flatMap(UUID.init(uuidString:)), left.text), now: currentText, document: documentID)
-        }
+        leftBox = store.takeLeftBox().map { ($0.document.flatMap(UUID.init(uuidString:)), $0.text) }
+        onScreen = true
         mode = initialMode
         showingEmoji = false
         lastText = currentText
         lastDocument = documentID
         reportedText = nil
         confirmingSend = false
+        checkTypedElsewhere()
         if let h = Self.hidden, !currentText.isEmpty, Self.opening(currentText) == h.start {
             dismissedLevel = h.level
         } else {
@@ -151,6 +157,11 @@ final class KeyboardViewController: UIInputViewController {
             break
         }
         debugLog("appeared")
+        checkTypedElsewhere()
+        if leftBox != nil {
+            // Usually textDidChange brings the box's text once iOS sends it; look once more in case it doesn't.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.checkTypedElsewhere() }
+        }
         #if DEBUG
         // UI tests: the gallery started with "-holdKeys f,q,delete" shows those keys held down.
         let held = SharedStore.shared.defaults.string(forKey: "debug.hold_keys") ?? ""
@@ -238,7 +249,16 @@ final class KeyboardViewController: UIInputViewController {
         // ReThink. (On the way out iOS may already have cut the keyboard off from the box: put away, the
         // keyboard sees no text at all; switched to another keyboard or the app gone to the background,
         // it still does. So what the keyboard last saw is kept, not what it can see now.)
-        store.leaveBox(document: lastDocument?.uuidString, text: lastText)
+        // (iOS sometimes calls this twice: leftBox is kept, so the second time passes on the same box.)
+        onScreen = false
+        if let left = leftBox {
+            // This keyboard never saw the box (the one iOS shows for a moment while the globe key moves on to the
+            // next keyboard, say): pass on what the last one left, not an empty box this one wasn't shown.
+            debugLog("never saw the box: passing on the left box (\(left.text.count) characters)")
+            store.leaveBox(document: left.document?.uuidString, text: left.text)
+        } else {
+            store.leaveBox(document: lastDocument?.uuidString, text: lastText)
+        }
         keyboardView.cancelAllTouches()
         emojiPanel?.stopTimers()
         debugLog("disappearing")
@@ -246,14 +266,42 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: - Another keyboard
 
+    /// Compares the box the last keyboard left with the box now, once iOS has told this keyboard what's in it.
+    /// Until then the box looks empty and without an id; a box that really is empty has nothing new in it anyway.
+    private func checkTypedElsewhere() {
+        guard onScreen, let left = leftBox else { return }
+        let now = currentText, document = documentID
+        guard !now.isEmpty || document != nil else {
+            debugLog("box not seen yet (left box: \(left.text.count) characters)")
+            return
+        }
+        leftBox = nil
+        debugLog("back in a box: left \(left.text.count) characters, id \(left.document == nil ? "none" : "kept"); "
+                 + "now \(now.count) characters, id \(document == nil ? "none" : document == left.document ? "same" : "other")")
+        noticeTypedElsewhere(left, now: now, document: document)
+        // Shown only now (after the keyboard came up, without a textDidChange): this is what the keyboard last saw.
+        lastDocument = document
+        if now != lastText {
+            lastText = now
+            confirmingSend = false
+            scheduleClassify()
+            updateShift()
+            refresh()
+        }
+    }
+
     /// Back in the same text box, with words in it that ReThink didn't type: the child picked another
     /// keyboard from iOS's globe key and typed with it (or, perhaps, dictated). iOS doesn't let a keyboard
     /// stop that or switch itself back, so the parent is told (at most every 6 hours). The words themselves
     /// are checked as usual now that ReThink is back, and the parent is told if they are sent.
     private func noticeTypedElsewhere(_ left: (document: UUID?, text: String), now: String, document: UUID?) {
-        // Apps that give no box id (Messages, often) can't be told apart from another box: there, only
-        // if all the old words are still there.
-        guard document == left.document, document != nil || (!left.text.isEmpty && now.contains(left.text)) else { return }
+        // Apps that give no box id (Messages, often), or give it to one keyboard and not the next, can't be told
+        // apart from another box: there, only if all the old words are still there.
+        if let document, let before = left.document {
+            guard document == before else { return }
+        } else {
+            guard !left.text.isEmpty, now.contains(left.text) else { return }
+        }
         let added = Self.inserted(from: left.text, to: now)
         guard added.filter(\.isLetter).count >= 2 else { return }
         debugLog("typed with another keyboard (\(added.count) characters)")
@@ -333,10 +381,14 @@ final class KeyboardViewController: UIInputViewController {
         }
         updateShift()
         refresh()
+        // Often how iOS first shows a keyboard that came up before it was told what's in the box.
+        checkTypedElsewhere()
     }
 
     /// Call after every change we make to the text.
     private func afterEdit() {
+        // Typing with ReThink before iOS showed the box: what's there now is partly ReThink's own.
+        leftBox = nil
         let text = currentText
         if text != lastText {
             lastText = text

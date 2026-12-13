@@ -252,7 +252,7 @@ run_tests() {
     echo "---- last steps of $name:"
     grep -E "^ *t = |error:|XCTAssert|Couldn't find|stopped after|KeyTapper|^On screen:" "$OUT/$name.log" | tail -60 | cut -c1-300
     echo "---- what the keyboard noticed (its own log):"
-    grep -E "typed with another keyboard|appearing|disappearing" "$OUT/keyboard.log" 2>/dev/null | tail -12 | cut -c1-200
+    grep -E "typed with another keyboard|appearing|disappearing| box" "$OUT/keyboard.log" 2>/dev/null | tail -12 | cut -c1-200
     echo "---- last requests the test server got:"
     tail -15 "$OUT/server.log" | cut -c1-200
     echo "----"
