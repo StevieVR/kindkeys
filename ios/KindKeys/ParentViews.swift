@@ -365,11 +365,21 @@ struct LinkPhoneView: View {
         ScrollView {
             VStack(spacing: 24) {
                 if approved {
-                    PageHeader(symbol: "checkmark.circle.fill", title: "Phone Linked",
-                               text: "\(link?.device?.name ?? "The phone") now belongs to \(child.name). Next, \(child.name) turns on \(link?.device?.platform == "android" ? "ReThink Protection" : "ReThink Keyboard"): the app shows them how.")
+                    if link?.device?.platform == "computer" {
+                        PageHeader(symbol: "checkmark.circle.fill", title: "Computer Linked",
+                                   text: "\(link?.device?.name ?? "The computer") will check \(child.name)'s iPhone. Next, connect the iPhone to it with a cable: the app shows you how.")
+                    } else {
+                        PageHeader(symbol: "checkmark.circle.fill", title: "Phone Linked",
+                                   text: "\(link?.device?.name ?? "The phone") now belongs to \(child.name). Next, \(child.name) turns on \(link?.device?.platform == "android" ? "ReThink Protection" : "ReThink Keyboard"): the app shows them how.")
+                    }
                 } else if let link, link.status == "claimed", let phone = link.device {
-                    PageHeader(symbol: phone.platform == "ios" ? "iphone" : "smartphone", title: "Approve This Phone?",
-                               text: "“\(phone.name)” wants to link to \(child.name).\(phone.model.map { " (\($0))" } ?? "")")
+                    if phone.platform == "computer" {
+                        PageHeader(symbol: "laptopcomputer", title: "Approve This Computer?",
+                                   text: "“\(phone.name)” wants to check \(child.name)'s iPhone.\(phone.model.map { " (\($0))" } ?? "") Only approve it if it's your computer.")
+                    } else {
+                        PageHeader(symbol: phone.platform == "ios" ? "iphone" : "smartphone", title: "Approve This Phone?",
+                                   text: "“\(phone.name)” wants to link to \(child.name).\(phone.model.map { " (\($0))" } ?? "")")
+                    }
                     HStack(spacing: 12) {
                         Button(role: .destructive) { Task { await decide(false) } } label: { WideLabel("Don't Allow") }.glassButton()
                         Button { Task { await decide(true) } } label: { WideLabel("Approve") }.prominentButton()
@@ -919,7 +929,7 @@ struct DeviceRow: View {
     let device: Device
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: device.isIPhone ? "iphone" : "smartphone")
+            Image(systemName: device.isComputer ? "laptopcomputer" : device.isIPhone ? "iphone" : "smartphone")
                 .font(.title2).foregroundStyle(.secondary).frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.name)
@@ -934,7 +944,7 @@ struct DeviceRow: View {
     private var problems: Int { device.status?.protections?.values.filter { !$0 }.count ?? 0 }
 
     private var subtitle: String {
-        var parts = ["Seen \(agoText(ms: device.lastSeen).lowercased())"]
+        var parts = [device.isComputer ? "Checked \(agoText(ms: device.lastSeen).lowercased())" : "Seen \(agoText(ms: device.lastSeen).lowercased())"]
         if let b = device.status?.battery { parts.append("\(Int(b * 100))% battery") }
         return parts.joined(separator: " · ")
     }
@@ -999,12 +1009,12 @@ struct DeviceDetailView: View {
         List {
             Section {
                 TextField("Name", text: $device.name).onSubmit { Task { await rename() } }
-                LabeledContent("Model", value: device.model ?? (device.isIPhone ? "iPhone" : "Android phone"))
+                LabeledContent("Model", value: device.model ?? (device.isComputer ? "Computer" : device.isIPhone ? "iPhone" : "Android phone"))
                 if let os = device.osVersion { LabeledContent("System", value: os) }
                 if let b = device.status?.battery {
                     LabeledContent("Battery", value: "\(Int(b * 100))%\(device.status?.charging == true ? ", charging" : "")")
                 }
-                LabeledContent("Last Seen", value: agoText(ms: device.lastSeen))
+                LabeledContent(device.isComputer ? "Last Checked" : "Last Seen", value: agoText(ms: device.lastSeen))
                 if let used = device.status?.keyboardUsedAt {
                     LabeledContent("Keyboard Last Used", value: agoText(ms: used))
                 }
@@ -1022,7 +1032,7 @@ struct DeviceDetailView: View {
                     }
                 }
             }
-            Section {
+            if !device.isComputer { Section {
                 if !device.isIPhone {
                     Toggle(isOn: Binding(get: { device.locked }, set: { v in device.locked = v; Task { await lock(v) } })) {
                         HStack(spacing: 14) {
@@ -1040,9 +1050,9 @@ struct DeviceDetailView: View {
                 if let sent { Text(sent).transition(.opacity) }
                 else if device.isIPhone { Text("To lock an iPhone, use Downtime in Apple's Screen Time.") }
             }
-            .animation(.smooth, value: sent)
+            .animation(.smooth, value: sent) }
             Section {
-                Button("Unlink This Phone", role: .destructive) { confirmUnlink = true }
+                Button(device.isComputer ? "Unlink This Computer" : "Unlink This Phone", role: .destructive) { confirmUnlink = true }
             }
         }
         .navigationTitle(device.name)

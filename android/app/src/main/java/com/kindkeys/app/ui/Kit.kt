@@ -136,6 +136,7 @@ class Glyph(ctx: Context, name: String, private var color: Int, filled: Boolean 
             "keyboard" to R.drawable.ms_keyboard,
             "location" to R.drawable.ms_near_me,
             "iphone" to R.drawable.ms_smartphone,
+            "laptopcomputer" to R.drawable.ms_computer,
             "lock" to R.drawable.ms_lock,
             "speaker.wave" to R.drawable.ms_volume_up,
             "checkmark" to R.drawable.ms_check,

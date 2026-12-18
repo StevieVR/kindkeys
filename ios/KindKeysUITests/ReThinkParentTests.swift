@@ -49,6 +49,14 @@ final class ReThinkParentTests: XCTestCase {
         type("signup.code", code)
         shot("parent-email-code")
         tap("signup.submit", "the Create Account button")
+        // iOS can raise its Save Password sheet just as the button is tapped, and the tap is lost with it (the
+        // server never heard from the app): once the sheet is gone, tap again if the page is still here.
+        declineSavePassword(wait: 3)
+        let submit = app.descendants(matching: .any)["signup.submit"].firstMatch
+        if !app.staticTexts["Create a Passcode"].waitForExistence(timeout: 3) && submit.exists {
+            print("The Create Account tap was lost: tapping it again")
+            press(submit)
+        }
 
         // Straight on to a passcode for opening ReThink on this iPhone (no recovery key: a forgotten
         // password gets a code by email).

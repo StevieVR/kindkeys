@@ -632,6 +632,30 @@ test("a phone that stops checking in is noticed", async () => {
   assert.equal((await s.call("GET", "/v1/feed", undefined, token)).body.alerts.length, 1); // told once
 });
 
+test("a computer can check a child's iPhone, and is noticed when it stops", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const link = await s.call("POST", `/v1/children/${childId}/links`, {}, token);
+  const claim = await s.call("POST", "/v1/link/claim", { code: link.body.code, deviceName: "Sam's PC", platform: "computer", model: "Windows" });
+  assert.equal(claim.status, 201);
+  await s.call("POST", `/v1/links/${link.body.id}/approve`, {}, token);
+  const { deviceToken } = (await s.call("GET", `/v1/link/claim/${claim.body.claimId}`, undefined, claim.body.claimToken)).body;
+  assert.ok(deviceToken);
+  const kid = (await s.call("GET", `/v1/children/${childId}`, undefined, token)).body.child;
+  assert.equal(kid.devices[0].platform, "computer");
+  // What it finds in the iPhone's messages: who with, and in which app.
+  await s.call("POST", "/v1/device/alerts", { kind: "sent", level: "alert", message: "nobody likes you", recipient: "Jordan", appName: "Messages", clientId: "imsg-1" }, deviceToken);
+  const a = (await s.call("GET", "/v1/alerts", undefined, token)).body.alerts;
+  assert.deepEqual([a[0].recipient, a[0].appName, a[0].platform], ["Jordan", "Messages", "computer"]);
+  // Three quiet days is fine for a computer; four isn't.
+  s.clock.now += 3 * 24 * 60 * 60_000 + 60_000;
+  assert.equal((await s.call("GET", "/v1/feed", undefined, token)).body.alerts.filter((x: any) => x.reason === "quiet").length, 0);
+  s.clock.now += 24 * 60 * 60_000;
+  const quiet = (await s.call("GET", "/v1/feed", undefined, token)).body.alerts.filter((x: any) => x.reason === "quiet");
+  assert.equal(quiet.length, 1);
+  assert.match(quiet[0].message, /hasn't checked the iPhone for 4 days/);
+});
+
 test("families can't see each other", async () => {
   const s = server();
   const one = await parentWithChild(s, "one@example.com");

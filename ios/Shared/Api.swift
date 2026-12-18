@@ -91,6 +91,8 @@ struct Device: Codable, Identifiable, Hashable {
     var createdAt: Double
     var lastSeen: Double
     var isIPhone: Bool { platform == "ios" }
+    /// ReThink for Computers, which checks a child's iPhone from its backups.
+    var isComputer: Bool { platform == "computer" }
 }
 
 struct Schedule: Codable, Hashable { var enabled: Bool; var start: String; var end: String; var days: [Int] }

@@ -540,8 +540,9 @@ class ParentActivity : IosActivity() {
             for (i in 0 until devices.length()) {
                 val dev = devices.getJSONObject(i)
                 val off = dev.optJSONObject("status")?.optJSONObject("protections")?.let { pr -> pr.keys().asSequence().count { !pr.optBoolean(it, true) } } ?: 0
-                row(dev.optString("name"), sub = listOfNotNull("Seen ${ago(dev.optLong("lastSeen"))}", if (off > 0) "$off protection${if (off > 1) "s" else ""} off" else null).joinToString(" · "),
-                    icon = icon("iphone"), chevron = true) { open { deviceDetail(dev, c) } }
+                val computer = dev.optString("platform") == "computer"
+                row(dev.optString("name"), sub = listOfNotNull(if (computer) "Checks $name's iPhone" else null, "${if (computer) "Checked" else "Seen"} ${ago(dev.optLong("lastSeen"))}", if (off > 0) "$off protection${if (off > 1) "s" else ""} off" else null).joinToString(" · "),
+                    icon = icon(if (computer) "laptopcomputer" else "iphone"), chevron = true) { open { deviceDetail(dev, c) } }
             }
             action("Add Phone", icon = icon("plus")) { open { linkPhone(c) } }
             if (devices.length() > 0) action("Unlink Code", icon = icon("key")) { unlinkCode(id, name) }
@@ -1245,15 +1246,17 @@ class ParentActivity : IosActivity() {
     private fun deviceDetail(dev: JSONObject, child: JSONObject) {
         val childId = child.getString("id")
         val id = dev.getString("id")
-        val android = dev.optString("platform") != "ios"
+        val computer = dev.optString("platform") == "computer"
+        val android = dev.optString("platform") != "ios" && !computer
         val status = dev.optJSONObject("status") ?: JSONObject()
         val p = page(Page(this, dev.optString("name"), back = { backTo { childPage(childId, returning = true) } }))
         p.section("About") {
-            row("Type", value = if (android) "Android" else "iPhone")
+            row("Type", value = if (computer) "Computer" else if (android) "Android" else "iPhone")
+            if (computer) row("Checks", value = "${child.optString("name")}'s iPhone")
             if (!dev.isNull("model")) row("Model", value = dev.optString("model"))
             if (!dev.isNull("osVersion")) row("Software", value = dev.optString("osVersion"))
             if (!dev.isNull("appVersion")) row("ReThink", value = dev.optString("appVersion"))
-            row("Last Seen", value = ago(dev.optLong("lastSeen")))
+            row(if (computer) "Last Checked" else "Last Seen", value = ago(dev.optLong("lastSeen")))
             if (status.has("keyboardUsedAt")) row("Keyboard Last Used", value = ago(status.optLong("keyboardUsedAt")))
             if (status.has("battery")) row("Battery", value = "${(status.optDouble("battery") * 100).toInt()}%" + if (status.optBoolean("charging")) " · Charging" else "")
         }
@@ -1265,7 +1268,7 @@ class ParentActivity : IosActivity() {
                 r.addView(glyphView(if (on) "checkmark" else "xmark", col(if (on) R.color.ink else R.color.danger), 20))
             }
         }
-        p.section(footer = if (android) "Calls still ring while it's locked." else null) {
+        if (!computer) p.section(footer = if (android) "Calls still ring while it's locked." else null) {
             if (android) toggle("Lock Phone", dev.optBoolean("locked"), icon("lock")) { on ->
                 call({ a, t -> a.post("/v1/devices/$id/lock", t, JSONObject().put("locked", on)) }) { dev.put("locked", on) }
             }
@@ -1281,8 +1284,8 @@ class ParentActivity : IosActivity() {
             }
         }
         p.section {
-            action("Unlink This Phone", destructive = true) {
-                iosAlert("Unlink ${dev.optString("name")}?", "It stops applying ${child.optString("name")}'s rules and sending alerts until it's linked again.", listOf(
+            action(if (computer) "Unlink This Computer" else "Unlink This Phone", destructive = true) {
+                iosAlert("Unlink ${dev.optString("name")}?", if (computer) "It stops checking ${child.optString("name")}'s iPhone until it's linked again." else "It stops applying ${child.optString("name")}'s rules and sending alerts until it's linked again.", listOf(
                     AlertButton("Cancel", AlertButton.CANCEL),
                     AlertButton("Unlink", AlertButton.DESTRUCTIVE) { call({ a, t -> a.delete("/v1/devices/$id", t) }) { backTo { childPage(childId) } } },
                 ))
@@ -1318,12 +1321,16 @@ class ParentActivity : IosActivity() {
             when (state) {
                 "approved" -> {
                     stopLinkPoll()
-                    p.hero("checkmark", "Phone Linked", "${link?.optJSONObject("device")?.optString("name") ?: "The phone"} now belongs to $name. Next, $name finishes setting up ReThink on it.", tint = R.color.ink)
+                    val linked = link?.optJSONObject("device")
+                    if (linked?.optString("platform") == "computer") p.hero("checkmark", "Computer Linked", "${linked.optString("name")} will check $name's iPhone. Next, connect the iPhone to it with a cable: the app shows you how.", tint = R.color.ink)
+                    else p.hero("checkmark", "Phone Linked", "${linked?.optString("name") ?: "The phone"} now belongs to $name. Next, $name finishes setting up ReThink on it.", tint = R.color.ink)
                     p.button("Done") { back() }
                 }
                 "claimed" -> {
                     val dev = link!!.getJSONObject("device")
-                    p.hero("iphone", "Approve This Phone?", "“${dev.optString("name")}”${if (!dev.isNull("model")) " (${dev.optString("model")})" else ""} wants to link to $name. Only approve it if it's $name's phone, and it's in front of you.")
+                    val model = if (!dev.isNull("model")) " (${dev.optString("model")})" else ""
+                    if (dev.optString("platform") == "computer") p.hero("laptopcomputer", "Approve This Computer?", "“${dev.optString("name")}”$model wants to check $name's iPhone. Only approve it if it's your computer, and it's in front of you.")
+                    else p.hero("iphone", "Approve This Phone?", "“${dev.optString("name")}”$model wants to link to $name. Only approve it if it's $name's phone, and it's in front of you.")
                     p.button("Approve") { call({ a, t -> a.post("/v1/links/${link.getString("id")}/approve", t) }) { draw(JSONObject(link.toString()).put("status", "approved")) } }
                     p.button("Don't Allow", prominent = false) { call({ a, t -> a.post("/v1/links/${link.getString("id")}/deny", t) }) { start() } }
                 }

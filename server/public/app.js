@@ -1654,16 +1654,20 @@ async function linkPage(child) {
     shown = page;
     countdown = offer && left() > 0 && page.startsWith("code") ? h("p", { class: "notice" }, clock()) : null;
     show(nav("", back), approved
-      ? h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, successCheck(), h("h1", { class: "large" }, "Phone Linked"),
-        h("p", { class: "subtitle" }, `${link?.device?.name || "The phone"} now belongs to ${child.name}. Next, ${child.name} turns on ${link?.device?.platform === "android" ? "ReThink Protection" : "ReThink Keyboard"}: the app shows them how.`),
+      ? h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, successCheck(), h("h1", { class: "large" }, link?.device?.platform === "computer" ? "Computer Linked" : "Phone Linked"),
+        h("p", { class: "subtitle" }, link?.device?.platform === "computer"
+          ? `${link.device.name} will check ${child.name}'s iPhone. Next, connect the iPhone to it with a cable: the app shows you how.`
+          : `${link?.device?.name || "The phone"} now belongs to ${child.name}. Next, ${child.name} turns on ${link?.device?.platform === "android" ? "ReThink Protection" : "ReThink Keyboard"}: the app shows them how.`),
         h("button", { class: "btn", onclick: back }, "Done"))
       : page.startsWith("claimed")
-        ? h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, h("h1", { class: "large" }, "Approve This Phone?"),
-          h("p", { class: "subtitle" }, `“${link.device.name}” wants to link to ${child.name}${link.device.model ? ` (${link.device.model})` : ""}. Only approve it if it's ${child.name}'s phone and it's in front of you.`),
+        ? h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, h("h1", { class: "large" }, link.device.platform === "computer" ? "Approve This Computer?" : "Approve This Phone?"),
+          h("p", { class: "subtitle" }, link.device.platform === "computer"
+            ? `“${link.device.name}” wants to check ${child.name}'s iPhone${link.device.model ? ` (${link.device.model})` : ""}. Only approve it if it's your computer and it's in front of you.`
+            : `“${link.device.name}” wants to link to ${child.name}${link.device.model ? ` (${link.device.model})` : ""}. Only approve it if it's ${child.name}'s phone and it's in front of you.`),
           h("div", { class: "buttons" }, h("button", { class: "btn secondary", onclick: () => decideLink(false) }, "Don't Allow"),
             h("button", { class: "btn", onclick: () => decideLink(true) }, "Approve")))
         : h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, h("h1", { class: "large" }, `Link ${child.name}'s Phone`),
-          h("p", { class: "subtitle" }, `On ${child.name}'s phone, open ReThink and choose to set up a child's phone, then scan this code with the phone's camera or type the numbers.`),
+          h("p", { class: "subtitle" }, `On ${child.name}'s phone, open ReThink and choose to set up a child's phone, then scan this code with the phone's camera or type the numbers. To check an iPhone from your computer, type the numbers into ReThink for Computers.`),
           offer ? qrCard(offer.url, `QR code for linking ${child.name}'s phone`) : null,
           offer ? digits(offer.code) : h("p", {}, "…"),
           countdown ? h("p", { class: "shimmer-text" }, `Waiting for ${child.name}'s phone…`) : null,
@@ -1776,12 +1780,13 @@ async function childPage(id) {
       screenTime,
       section("Phones", [
         ...(c.devices || []).map((dev) => row(
-          h("div", { class: "grow" }, h("div", {}, dev.name), h("div", { class: "sub" }, [`Seen ${ago(dev.lastSeen)}`,
+          h("div", { class: "grow" }, h("div", {}, dev.name), h("div", { class: "sub" }, [dev.platform === "computer" ? `Checks ${c.name}'s iPhone` : null,
+            `${dev.platform === "computer" ? "Checked" : "Seen"} ${ago(dev.lastSeen)}`,
             dev.status?.battery != null ? `${Math.round(dev.status.battery * 100)}% battery` : null,
             dev.status?.keyboardUsedAt ? `Keyboard used ${ago(dev.status.keyboardUsedAt)}` : null,
             ...Object.entries(dev.status?.protections || {}).filter(([, v]) => !v).map(([k]) => PROTECTION_OFF[k] || `${k} off`)].filter(Boolean).join(" · "))),
           h("div", { class: "device-actions" }, dev.platform === "android" ? lockButton(dev) : null,
-          h("button", { class: "btn small secondary", onclick: attempt("Couldn't Play a Sound", async (e) => {
+          dev.platform === "computer" ? null : h("button", { class: "btn small secondary", onclick: attempt("Couldn't Play a Sound", async (e) => {
             const b = e.currentTarget;
             await api("POST", `/v1/devices/${dev.id}/commands`, { kind: "ring" });
             swapText(b, "Sent");

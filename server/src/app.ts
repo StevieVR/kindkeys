@@ -11,7 +11,8 @@ const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const KEEP = { alerts: 30 * DAY, locations: 7 * DAY, usage: 35 * DAY, sessions: 90 * DAY, requests: 30 * DAY, activity: 30 * DAY };
 const LINK_TTL = 10 * MIN, APPROVE_TTL = 15 * MIN, INVITE_TTL = 7 * DAY, UNLINK_TTL = 10 * MIN;
 /** How long a phone can go without checking in before the parent is told: iPhones check in less often. */
-const QUIET = { android: 12 * HOUR, ios: 3 * DAY };
+// A computer only checks the iPhone when both are on the same Wi-Fi, so it may go a few days without.
+const QUIET = { android: 12 * HOUR, ios: 3 * DAY, computer: 4 * DAY };
 const MAX_BODY = 64 * 1024;
 export const COLORS = ["blue", "purple", "pink", "red", "orange", "yellow", "green", "teal", "indigo"];
 const LEVELS = new Set(["alert", "wellbeing", "warn", "info"]);
@@ -1121,7 +1122,8 @@ async function claimLink(c: Ctx): Promise<Result> {
     throw new HttpError(404, "That code is wrong or has expired. Ask your parent for a new one.");
   }
   const claim = randomToken("c_");
-  const platform = c.body.platform === "ios" ? "ios" : "android";
+  // "computer": ReThink for Computers, which checks a child's iPhone from its backups.
+  const platform = c.body.platform === "ios" ? "ios" : c.body.platform === "computer" ? "computer" : "android";
   await c.db.run(
     `UPDATE links SET status = 'claimed', claim_hash = ?, device_name = ?, platform = ?, model = ?, os_version = ?, expires_at = ?
      WHERE id = ? AND status = 'waiting'`,
@@ -1567,16 +1569,18 @@ async function unlinkSelf(c: Ctx, dev: Row): Promise<Result> {
 async function noticeQuietPhones(c: Ctx, familyId: string): Promise<void> {
   const quiet = await c.db.all("SELECT * FROM devices WHERE family_id = ? AND last_seen < ?", familyId, c.now - QUIET.android);
   for (const d of quiet) {
-    const limit = d.platform === "ios" ? QUIET.ios : QUIET.android;
+    const limit = d.platform === "ios" ? QUIET.ios : d.platform === "computer" ? QUIET.computer : QUIET.android;
     if (d.last_seen >= c.now - limit) continue;
     const key = `quiet:${d.id}:${d.last_seen}`;
     if (await c.db.first("SELECT 1 FROM attempts WHERE key = ?", key)) continue;
     await failed(c, key);
     const hours = Math.floor((c.now - d.last_seen) / HOUR);
     const gap = hours >= 48 ? `${Math.floor(hours / 24)} days` : `${hours} hours`;
-    await addAlert(c, d, "info",
-      `${d.name} hasn't checked in for ${gap}. It may be switched off or offline, or ReThink may have been stopped, ` +
-      `or the phone reset. If it's no longer used, remove it from ReThink.`, { reason: "quiet" });
+    await addAlert(c, d, "info", d.platform === "computer"
+      ? `${d.name} hasn't checked the iPhone for ${gap}. The computer may be off, or the iPhone hasn't been on the same Wi-Fi. ` +
+        `If it's no longer used, remove it from ReThink.`
+      : `${d.name} hasn't checked in for ${gap}. It may be switched off or offline, or ReThink may have been stopped, ` +
+        `or the phone reset. If it's no longer used, remove it from ReThink.`, { reason: "quiet" });
   }
 }
 

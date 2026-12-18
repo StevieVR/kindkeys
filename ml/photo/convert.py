@@ -3,6 +3,7 @@
 Runs on GitHub's machines (see .github/workflows/photo-model.yml), never on a phone or the server:
     python convert.py <unzipped model folder> <out folder> tflite    # Android: photo_check.tflite
     python convert.py <unzipped model folder> <out folder> coreml    # iPhone: PhotoCheck.mlmodelc (macOS only)
+    python convert.py <unzipped model folder> <out folder> onnx      # ReThink for Computers: photo_check.onnx
 
 The model takes a 224x224 picture, its colours scaled to 0..1, and gives five chances that add up to 1:
 drawings, hentai, neutral, porn, sexy. The apps only keep "may show nudity" alerts; pictures never leave the phone.
@@ -125,6 +126,20 @@ def main():
             raise SystemExit("coremlcompiler didn't make PhotoCheck.mlmodelc")
         print("output name:", spec_out)
         json.dump({"output": spec_out}, open(os.path.join(out, "coreml.json"), "w"))
+    elif kind == "onnx":
+        import onnxruntime as ort
+        import tf2onnx
+        path = os.path.join(out, "photo_check.onnx")
+        # 32-bit weights: the computer has room, and tract (the app's runner) needs no conversion.
+        tf2onnx.convert.from_function(run, input_signature=run.input_signature, opset=13, output_path=path)
+        sess = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+        name = sess.get_inputs()[0].name
+        got = [sess.run(None, {name: p})[0] for p in pics]
+        check("ONNX", want, got, 0.01)
+        # The original's answers for the flat colours, which the app's own test can make again exactly.
+        flats = [{"rgb": [float(v) for v in p[0, 0, 0]], "chances": w[0].tolist()} for p, w in zip(pics[6:10], want[6:10])]
+        json.dump(flats, open(os.path.join(out, "photo_check_flat.json"), "w"), indent=2)
+        print("wrote", path, os.path.getsize(path) // 1024, "KB")
     json.dump({"classes": CLASSES, "size": SIZE, "scale": "0..1", "source": "github.com/GantMan/nsfw_model (MIT)"},
               open(os.path.join(out, "photo_check.json"), "w"), indent=2)
 
