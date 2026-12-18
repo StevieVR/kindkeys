@@ -65,8 +65,8 @@ mod tests {
     /// The model from the photo workflow gives the original's answers for flat colours (made there).
     #[test]
     fn matches_the_original() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/resources");
-        let (model, flat) = (dir.join("photo_check.onnx"), dir.join("photo_check_flat.json"));
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let (model, flat) = (here.join("../app/resources/photo_check.onnx"), here.join("testdata/photo_check_flat.json"));
         if !model.exists() || !flat.exists() {
             eprintln!("no photo model in app/resources: skipped");
             return;

@@ -362,7 +362,8 @@ impl Checker {
     }
 }
 
-/// This computer's name, a short description, and its system, for the parent's approval screen.
+/// This computer's name, a short description, and its system ("Windows", "macOS", "Linux"), for the parent's
+/// approval screen and the computer's page in ReThink.
 pub fn this_computer() -> (String, String, String) {
     let name = gethostname::gethostname().to_string_lossy().trim().trim_end_matches(".local").to_string();
     let kind = match std::env::consts::OS {
@@ -376,8 +377,14 @@ pub fn this_computer() -> (String, String, String) {
         "x86_64" => "Intel/AMD",
         other => other,
     };
+    let system = match std::env::consts::OS {
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "linux" => "Linux",
+        other => other,
+    };
     let name = if name.is_empty() { kind.to_string() } else { clip(&name, 60) };
-    (name, format!("{kind} ({arch})"), std::env::consts::OS.to_string())
+    (name, format!("{kind} ({arch})"), system.to_string())
 }
 
 #[cfg(test)]

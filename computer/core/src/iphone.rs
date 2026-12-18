@@ -90,14 +90,25 @@ pub async fn pair_by_cable(waiting: impl Fn(&str)) -> Result<Paired, PhoneError>
         1 => usb.into_iter().next().unwrap(),
         _ => return Err(PhoneError::MoreThanOne),
     };
-    let buid = m.get_buid().await.map_err(|_| PhoneError::NoService)?;
+    let buid = mux().await?.get_buid().await.map_err(|_| PhoneError::NoService)?;
     let provider = dev.to_provider(UsbmuxdAddr::default(), LABEL);
+    let mut record = None;
+    // If this computer already trusts the iPhone (Finder or Apple Devices set it up), that pairing is used as it is.
+    if let Ok(existing) = mux().await?.get_pair_record(&dev.udid).await {
+        if let Ok(mut l) = LockdownClient::connect(&provider).await {
+            if l.start_session(&existing).await.is_ok() {
+                record = Some(existing);
+            }
+        }
+    }
     let mut lockdown = LockdownClient::connect(&provider).await.map_err(lost)?;
     let host = host_id();
     let mut asked = false;
-    let mut record = None;
     // Up to 3 minutes for someone to unlock the iPhone and tap Trust.
     for _ in 0..90 {
+        if record.is_some() {
+            break;
+        }
         match lockdown.pair_once(host.clone(), buid.clone(), Some(LABEL)).await {
             Ok(r) => {
                 record = Some(r);
@@ -145,14 +156,11 @@ impl Session {
         if let Ok(mut m) = UsbmuxdConnection::default().await {
             if let Ok(devices) = m.get_devices().await {
                 let mut mine: Vec<_> = devices.into_iter().filter(|d| d.udid == paired.udid).collect();
-                // The cable first: it's faster.
+                // The cable first: it's faster. Over Wi-Fi the device service reaches it too.
                 mine.sort_by_key(|d| !matches!(d.connection_type, Connection::Usb));
                 if let Some(d) = mine.into_iter().next() {
                     let wifi = !matches!(d.connection_type, Connection::Usb);
-                    found = match (&d.connection_type, wifi) {
-                        (Connection::Network(ip), true) => Some((Arc::new(tcp(*ip, &record)), true)),
-                        _ => Some((Arc::new(d.to_provider(UsbmuxdAddr::default(), LABEL)), false)),
-                    };
+                    found = Some((Arc::new(d.to_provider(UsbmuxdAddr::default(), LABEL)), wifi));
                 }
             }
         }
