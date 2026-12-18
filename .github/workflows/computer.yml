@@ -91,6 +91,14 @@ jobs:
         working-directory: computer/app
         shell: bash
         run: npx --yes @tauri-apps/cli@2 icon ../../server/public/icon.svg -o icons
+      # The photo check's maths has Arm assembly that Microsoft's compiler can't build, so Windows on Arm uses clang.
+      - name: Clang, for Windows on Arm
+        if: matrix.name == 'windows-arm64'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files\LLVM\bin\clang.exe")) { choco install llvm -y --no-progress }
+          "C:\Program Files\LLVM\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          "CC_aarch64_pc_windows_msvc=clang" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Build
         working-directory: computer/app
         shell: bash
