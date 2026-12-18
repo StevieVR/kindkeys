@@ -1,0 +1,66 @@
+name: Photo check model
+
+# Downloads GantMan's open nsfw_model (MIT) and turns it into the small models the apps use to check pictures
+# on the phone (Android: TFLite; iPhone: Core ML), each checked against the original. Pictures never leave the
+# phone; this only makes the model files. Run by hand:
+#   gh workflow run photo-model.yml
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MODEL_URL: https://github.com/GantMan/nsfw_model/releases/download/1.2.0/mobilenet_v2_140_224.1.zip
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download the model
+        run: |
+          mkdir -p src && curl -fsSL -o model.zip "$MODEL_URL"
+          sha256sum model.zip
+          unzip -q model.zip -d src
+          curl -fsSL -o src/LICENSE.md https://raw.githubusercontent.com/GantMan/nsfw_model/master/LICENSE.md
+      - name: Convert for Android
+        run: |
+          pip install --quiet "tensorflow-cpu==2.15.1" "tensorflow-hub==0.16.1" pillow
+          python ml/photo/convert.py src out tflite
+          cp src/LICENSE.md out/nsfw_model-LICENSE.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-model-android
+          path: out/
+
+  iphone:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download the model
+        run: |
+          mkdir -p src && curl -fsSL -o model.zip "$MODEL_URL"
+          shasum -a 256 model.zip
+          unzip -q model.zip -d src
+          curl -fsSL -o src/LICENSE.md https://raw.githubusercontent.com/GantMan/nsfw_model/master/LICENSE.md
+      - name: Convert for iPhone
+        run: |
+          pip install --quiet "tensorflow==2.15.1" "tensorflow-hub==0.16.1" "coremltools==8.1" pillow
+          python ml/photo/convert.py src out coreml
+          cp src/LICENSE.md out/nsfw_model-LICENSE.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-model-iphone
+          path: |
+            out/PhotoCheck.mlmodelc
+            out/*.json
+            out/*.md
