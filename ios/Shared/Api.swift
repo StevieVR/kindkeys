@@ -157,13 +157,23 @@ struct AlertItem: Codable, Identifiable, Hashable {
     let reason: String?
     let message: String
     let appName: String?
+    /// The app's package on an Android phone; its icon is at /v1/icons/<package> when appIcon is true.
+    let appPackage: String?
+    let appIcon: Bool?
     let recipient: String?
     let occurredAt: Double?
     let receivedAt: Double
     let childId: String?
     let childName: String?
+    let childPhoto: String?
     let deviceName: String?
-    /// nil for a message sent, or "incoming", "search", "place" or "sos".
+    /// What it's about: bullying, mental_health, eating, sexual, drugs, violence, grooming, nudity, sos, places or notice.
+    let category: String?
+    /// Opened by a parent; saved to look at again; whether a parent found it helpful.
+    var seen: Bool?
+    var saved: Bool?
+    var helpful: Bool?
+    /// nil for a message sent, or "incoming", "search", "place", "photo" or "sos".
     let kind: String?
     /// Where the phone was, for SOS.
     let lat: Double?

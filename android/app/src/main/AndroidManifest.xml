@@ -25,6 +25,12 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- The phone's web browser (Arc, say, if it's the one chosen), so searches typed in its bar are checked. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
         <!-- The home screen app, so time on the home screen isn't counted as screen time and a locked
              phone's lock screen covers it too. Android hides it otherwise. -->
         <intent>
@@ -33,8 +39,8 @@
         </intent>
     </queries>
 
-    <!-- usesCleartextTraffic: only used when you type a server on your own computer or home
-         network (http://...). The real ReThink server is always https. -->
+    <!-- usesCleartextTraffic: only in test builds, for a server on your own computer or home network
+         (http://...). The real app can't choose a server, and ReThink's own is always https. -->
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -42,7 +48,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.KindKeys"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="${cleartext}">
 
         <!-- Google Play's monitoring-app declaration: ReThink is a parental-control app that checks a child's phone. -->
         <meta-data android:name="isMonitoringTool" android:value="child_monitoring" />

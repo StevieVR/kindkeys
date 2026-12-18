@@ -19,6 +19,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.widget.ImageView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.kindkeys.app.R
@@ -40,6 +42,64 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /** A parent's phone: the family, each child's limits and phones, alerts, requests and settings. */
+/**
+ * What an alert is about (the server sends it as "category"): its name, its symbol, and what a parent can do, for
+ * a message the child sent, one they got, or a search. The same words as the website's and the iPhone app's.
+ */
+private val ALERT_TYPES: Map<String, ParentActivityAlertType> = linkedMapOf(
+    "bullying" to ParentActivityAlertType("Bullying", "bubble.warning", mapOf(
+        "sent" to listOf("Talk with them calmly, in private. Ask what was going on before they sent it.",
+            "Help them think about how it felt for the person who read it.",
+            "Agree together on how to put it right, like saying sorry.",
+            "If it keeps happening, their school may be able to help."),
+        "received" to listOf("Tell them they're not in trouble, and that you're glad you know.",
+            "They shouldn't reply. Keep the messages in case they're needed.",
+            "Block and report the person in the app.",
+            "If it's someone from school, let the school know."))),
+    "mental_health" to ParentActivityAlertType("Mental Health", "heart", mapOf("any" to listOf(
+        "Find a quiet time to check in. Ask how they've been feeling, and listen without judging.",
+        "Take it seriously, even if it seems small or like a joke.",
+        "If you think they may be in danger, call 112 or 999 now.",
+        "Their doctor can help, and so can Samaritans, any time, on 116 123."))),
+    "eating" to ParentActivityAlertType("Eating & Body Image", "fork.knife", mapOf("any" to listOf(
+        "Ask gently how they feel about food and their body. Try not to comment on weight or looks.",
+        "Keep talk of diets, and of good and bad foods, out of home.",
+        "If you're worried, talk to their doctor. Eating disorders are easier to treat early."))),
+    "sexual" to ParentActivityAlertType("Sexual Content", "eye.slash", mapOf(
+        "sent" to listOf("Talk calmly about what's OK to share, and that messages and pictures can be saved and passed on.",
+            "Ask who they were talking to, and whether they know them in real life.",
+            "Stay calm, so they'll come to you next time."),
+        "received" to listOf("Ask whether they know the person, and how the message made them feel.",
+            "Remind them they never have to reply, or send anything back.",
+            "Block and report anyone who sends sexual messages to a child."),
+        "search" to listOf("Talk openly about what they were looking for, and answer their questions honestly for their age.",
+            "The Website Filter can block adult sites."))),
+    "drugs" to ParentActivityAlertType("Drugs & Alcohol", "pill", mapOf("any" to listOf(
+        "Ask what they know and what they've heard from friends, without lecturing.",
+        "Be honest about the risks, and let them know they can always call you for a lift, no questions asked.",
+        "Look out for other changes, in friends, sleep, mood or money."))),
+    "violence" to ParentActivityAlertType("Violence", "bolt", mapOf("any" to listOf(
+        "Ask what was said, and whether anyone could be hurt.",
+        "If someone was threatened or a weapon was mentioned, take it seriously: tell the school, or the police.",
+        "Help them find other ways to deal with anger, like walking away or talking to you."))),
+    "grooming" to ParentActivityAlertType("Predators", "person.slash", mapOf("any" to listOf(
+        "Ask how they know this person. An adult who flatters them, asks for secrets or pictures, or wants to talk somewhere private is a warning sign.",
+        "Make sure they know they're not in trouble for telling you.",
+        "Keep the messages, block the person, and report them to the app and to the police."))),
+    "nudity" to ParentActivityAlertType("Nudity", "photo", mapOf("any" to listOf(
+        "The picture stayed on their phone. ReThink only tells you it may show nudity.",
+        "Talk calmly about why sharing pictures like this is risky, even with someone they trust.",
+        "If an adult asked for it, or it's being passed around, tell the police."))),
+    "sos" to ParentActivityAlertType("SOS", "sos", mapOf("any" to listOf(
+        "Call them now.",
+        "If you can't reach them and you're worried, call 112 or 999.",
+        "Where they were when they pressed it is on the map."))),
+    "places" to ParentActivityAlertType("Places", "mappin", emptyMap()),
+    "notice" to ParentActivityAlertType("Notice", "shield", emptyMap()),
+)
+
+private class ParentActivityAlertType(val title: String, val icon: String, val tips: Map<String, List<String>>)
+
 class ParentActivity : IosActivity() {
     private val prefs by lazy { Prefs(this) }
     private val main = Handler(Looper.getMainLooper())
@@ -189,14 +249,14 @@ class ParentActivity : IosActivity() {
         val f = family
         val p = page(Page(this, f?.optJSONObject("family")?.optString("name") ?: "Family", tabs = tabs()))
         if (f == null) {
-            loadError?.let { p.subtitle(it) } ?: p.loading()
+            loadError?.let { p.subtitle(it) } ?: p.loading(Bones.FAMILY)
             return
         }
         val sos = (0 until alerts.length()).map { alerts.getJSONObject(it) }
             .filter { it.optString("level") == "sos" && System.currentTimeMillis() - it.optLong("receivedAt") < 86_400_000L }
         if (sos.isNotEmpty()) p.section("SOS", "In an emergency, call 112 or 999.") {
             for (a in sos) row(a.optString("message"), sub = ago(a.optLong("receivedAt")) + if (a.isNull("lat")) " · location unknown" else " · Show on Map",
-                icon = icon("sos"), chevron = true, bold = true) { if (!a.isNull("lat")) showOnMap(pinOf(a)) else open { alertDetail(a, null) } }
+                icon = icon("sos"), chevron = true, bold = true) { if (!a.isNull("lat")) showOnMap(pinOf(a)) else open { alertDetail(a.optLong("id"), listOf(a.optLong("id")), null) } }
         }
         if (requests.length() > 0) p.section("Requests") { for (i in 0 until requests.length()) requestRow(this, requests.getJSONObject(i)) }
         val kids = f.optJSONArray("children") ?: JSONArray()
@@ -375,7 +435,7 @@ class ParentActivity : IosActivity() {
     private fun childPage(id: String, keepScroll: Boolean = false) {
         val t = token ?: return
         val y = if (keepScroll) page?.scrollY ?: 0 else 0
-        if (!keepScroll) page(Page(this, null, back = { close() }, large = false)).loading()
+        if (!keepScroll) page(Page(this, null, back = { close() }, large = false)).loading(Bones.CHILD)
         bg({ api.get("/v1/children/$id", t) to api.get("/v1/children/$id/usage?days=7", t) }) { r ->
             r.onSuccess { (d, week) -> if (pushed != null) { renderChild(d, week, rise = !keepScroll); if (y > 0) page?.scrollTo(y) } }
                 .onFailure { if (it is ApiException && it.code == 404) close() else page?.subtitle(friendly(it)) }
@@ -627,7 +687,7 @@ class ParentActivity : IosActivity() {
     private fun appsPage(child: JSONObject, policy: JSONObject) {
         val id = child.getString("id")
         val p = page(Page(this, "Apps", back = { flushSave(); backTo { childPage(id) } }))
-        p.loading()
+        p.loading(Bones.APPS)
         call({ a, t -> a.get("/v1/children/$id/apps", t) }) { j -> if (pushed != null) renderApps(child, policy, j.optJSONArray("apps") ?: JSONArray()) }
     }
 
@@ -1086,94 +1146,335 @@ class ParentActivity : IosActivity() {
 
     // ---- alerts ------------------------------------------------------------------------------------------
 
+    /** How the alerts list is shown: which ones, which type, newest or oldest first. Kept while the app is open. */
+    private var alertShow = "all"
+    private var alertFilter: String? = null
+    private var alertOldest = false
+    /** The alert just opened from the Unread list: it stays in that list until the list is drawn afresh. */
+    private var justRead = -1L
+
     private fun alertsTab() {
-        val p = page(Page(this, "Alerts", tabs = tabs()))
+        val p = page(Page(this, "Alerts", tabs = tabs(), action = if (unreadCount(null) > 0) "Read All" to { readAll(null) } else null))
         alertList(p, null)
     }
 
     private fun alertsPage(childId: String) {
-        val p = page(Page(this, "Alerts", back = { backTo { childPage(childId) } }))
+        val p = page(Page(this, "Alerts", back = { backTo { childPage(childId) } },
+            action = if (unreadCount(childId) > 0) "Read All" to { readAll(childId) } else null))
         alertList(p, childId)
     }
 
+    private fun alertsOf(childId: String?) = (0 until alerts.length()).map { alerts.getJSONObject(it) }.filter { childId == null || it.optString("childId") == childId }
+    private fun unreadCount(childId: String?) = alertsOf(childId).count { !it.optBoolean("seen") }
+
+    /** Draws the page again where it is, without moving (a filter chosen, an alert saved). */
+    private fun redo(view: () -> Unit) {
+        val y = page?.scrollY ?: 0
+        pushed = view
+        view()
+        if (y > 0) page?.scrollTo(y)
+    }
+
+    private fun redrawAlerts(childId: String?) = if (childId != null) redo { alertsPage(childId) } else render(keepScroll = true)
+
+    private fun readAll(childId: String?) {
+        call({ api, t -> api.post("/v1/alerts/read", t, if (childId != null) JSONObject().put("childId", childId) else JSONObject()) }) {
+            alertsOf(childId).forEach { it.put("seen", true) }
+            toast("All Marked as Read", "checkmark.all", aboveTabs = childId == null)
+            redrawAlerts(childId)
+        }
+    }
+
     private fun alertList(p: Page, childId: String?) {
-        val list = (0 until alerts.length()).map { alerts.getJSONObject(it) }.filter { childId == null || it.optString("childId") == childId }
-            .sortedByDescending { whenOf(it) }
+        val mine = alertsOf(childId)
+        if (mine.isEmpty() && family == null && loadError == null) { p.loading(Bones.ALERTS); return }
+        if (mine.isEmpty()) {
+            p.hero("bell", "No Alerts", "Alerts about hurtful messages, searches, SOS and places show up here.", tint = R.color.muted, still = true)
+            return
+        }
+        val types = ALERT_TYPES.keys.filter { k -> mine.any { it.optString("category") == k } }
+        if (alertFilter != null && alertFilter !in types) alertFilter = null
+        val list = mine.filter { a ->
+            (when (alertShow) { "unread" -> !a.optBoolean("seen") || a.optLong("id") == justRead; "saved" -> a.optBoolean("saved"); else -> true }) &&
+                (alertFilter == null || a.optString("category") == alertFilter)
+        }.let { l -> if (alertOldest) l.sortedBy { whenOf(it) } else l.sortedByDescending { whenOf(it) } }
+        val unread = mine.count { !it.optBoolean("seen") }
+
+        // Material's filter chips, in a row that scrolls sideways, edge to edge.
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), 0, dp(16), 0) }
+        fun chip(label: String, on: Boolean, symbol: String? = null, click: () -> Unit) = chips.addView(filterChip(label, on, symbol, click))
+        chip("All", alertShow == "all" && alertFilter == null) { alertShow = "all"; alertFilter = null; redrawAlerts(childId) }
+        chip(if (unread > 0) "Unread $unread" else "Unread", alertShow == "unread") { alertShow = if (alertShow == "unread") "all" else "unread"; justRead = -1; redrawAlerts(childId) }
+        chip("Saved", alertShow == "saved", "bookmark") { alertShow = if (alertShow == "saved") "all" else "saved"; redrawAlerts(childId) }
+        if (types.size > 1) for (k in types) ALERT_TYPES.getValue(k).let { t -> chip(t.title, alertFilter == k, t.icon) { alertFilter = if (alertFilter == k) null else k; redrawAlerts(childId) } }
+        chip(if (alertOldest) "Oldest First" else "Newest First", false, "arrow.updown") { alertOldest = !alertOldest; redrawAlerts(childId) }
+        p.content.clipToPadding = false // the chips scroll out to the screen's edges
+        p.content.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipToPadding = false; addView(chips) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = -dp(16); marginEnd = -dp(16); bottomMargin = dp(20) })
+
         if (list.isEmpty()) {
-            p.hero("bell", "No Alerts", "Alerts about hurtful or worrying messages show up here.", tint = R.color.muted, still = true)
+            p.section { row(when (alertShow) { "unread" -> "No new alerts."; "saved" -> "Alerts you save show up here."; else -> "No alerts like this." }, titleColor = R.color.muted) }
             return
         }
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now()
-        val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+        val ids = list.map { it.optLong("id") }
         for ((day, items) in list.groupBy { Instant.ofEpochMilli(whenOf(it)).atZone(zone).toLocalDate() }) {
             val header = when (day) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) }
-            p.section(header) {
-                for (a in items) {
-                    val symbol = kindOf(a).first
-                    val title = "${a.optString("childName").ifEmpty { "ReThink" }} · ${Instant.ofEpochMilli(whenOf(a)).atZone(zone).toLocalTime().format(time)}"
-                    row(title, sub = a.optString("message").take(160), icon = icon(symbol), chevron = true) { open { alertDetail(a, childId) } }
-                }
-            }
+            p.section(header) { for (a in items) alertRow(this, a) { open { alertDetail(a.optLong("id"), ids, childId) } } }
         }
     }
 
-    /** An alert's icon and where it came from, in words. */
-    private fun kindOf(a: JSONObject): Pair<String, String> {
-        val level = a.optString("level")
-        val app = a.optString("appName").takeIf { it.isNotEmpty() && !a.isNull("appName") }?.let { " in $it" } ?: ""
-        val from = a.optString("recipient").takeIf { it.isNotEmpty() && !a.isNull("recipient") }?.let { " from $it" } ?: ""
+    /**
+     * One alert in a list, as Bark shows them: the app it happened in with the child on its corner, what it's
+     * about (in bold while it's new), the child and where, and the start of the message.
+     */
+    private fun alertRow(s: Section, a: JSONObject, open: () -> Unit) {
+        val t = typeOf(a)
+        val seen = a.optBoolean("seen")
+        val time = Instant.ofEpochMilli(whenOf(a)).atZone(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+        val preview = if (a.optString("kind") == "photo") "A picture that may show nudity" else a.optString("message")
+        val r = s.row(t.title, value = time, sub = listOfNotNull(a.str("childName"), whereOf(a)).joinToString(" · ") + if (preview.isNotEmpty()) "\n$preview" else "",
+            icon = alertMark(a), chevron = true, bold = !seen, titleColor = if (a.optString("level") == "sos") R.color.danger else R.color.ink, onClick = open)
+        r.gravity = Gravity.TOP
+        val texts = r.getChildAt(1) as LinearLayout
+        (texts.getChildAt(1) as TextView).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END }
+        // A new one has a dot before its title; a saved one, a bookmark after it.
+        (texts.getChildAt(0) as TextView).apply {
+            val dot = if (seen) null else android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(col(R.color.ink)); setSize(dp(8), dp(8))
+            }
+            val mark = if (a.optBoolean("saved")) Glyph(this@ParentActivity, "bookmark", col(R.color.muted), filled = true).apply { setBounds(0, 0, dp(16), dp(16)) } else null
+            dot?.setBounds(0, 0, dp(8), dp(8))
+            setCompoundDrawablesRelative(dot, null, mark, null)
+            compoundDrawablePadding = dp(8)
+        }
+        (r.getChildAt(2) as? TextView)?.setPadding(0, dp(2), 0, 0)
+        r.contentDescription = (if (seen) "" else "New: ") + "${t.title}, ${whereOf(a)}, $time"
+    }
+
+    /** An alert's picture: the app it happened in (its own icon, sent by the child's phone), with the child's picture on its corner. */
+    private fun alertMark(a: JSONObject, size: Int = 44): View {
+        val t = typeOf(a)
+        val box = FrameLayout(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        val app = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        val symbol = { app.setImageDrawable(Glyph(this, t.icon, col(if (a.optString("level") == "sos") R.color.danger else R.color.icon))); app.setPadding(dp(size / 6), dp(size / 6), dp(size / 6), dp(size / 6)) }
+        val pkg = a.str("appPackage")?.takeIf { a.optBoolean("appIcon") }
+        if (pkg == null) symbol()
+        else Photos.cachedIcon(pkg)?.let { app.setImageBitmap(it) } ?: run {
+            symbol()
+            Photos.appIcon(this, pkg) { b ->
+                if (b == null) return@appIcon
+                app.setPadding(0, 0, 0, 0); app.setImageBitmap(b)
+                if (!Motion.reduced(this)) { app.alpha = 0f; app.animate().alpha(1f).setDuration(200).start() }
+            }
+        }
+        box.addView(app, FrameLayout.LayoutParams(dp(size), dp(size), Gravity.TOP or Gravity.START))
+        a.str("childName")?.let { name ->
+            val small = size / 2
+            val ring = FrameLayout(this).apply {
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(col(R.color.card)) }
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                addView(avatar(name, small, a.str("childPhoto")), FrameLayout.LayoutParams(dp(small), dp(small)))
+            }
+            box.addView(ring, FrameLayout.LayoutParams(dp(small + 4), dp(small + 4), Gravity.BOTTOM or Gravity.END))
+        }
+        box.layoutParams = LinearLayout.LayoutParams(dp(size + 8), dp(size + 8))
+        return box
+    }
+
+    /** Material's filter chip: outlined; filled in the accent once chosen. */
+    private fun filterChip(label: String, on: Boolean, symbol: String?, click: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(36)
+        setPadding(dp(if (symbol != null) 10 else 14), 0, dp(14), 0)
+        val ink = col(if (on) R.color.accent_ink else R.color.ink)
+        background = ripple(col(if (on) R.color.accent else R.color.card), dpf(10f)).apply {
+            if (!on) (getDrawable(0) as android.graphics.drawable.GradientDrawable).setStroke(dp(1), col(R.color.outline))
+        }
+        if (symbol != null) addView(glyphView(symbol, ink, 18).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6) })
+        addView(TextView(context).apply { text = label; textSize = 14f; typeface = Fonts.medium; setTextColor(ink) })
+        isClickable = true
+        contentDescription = label
+        isSelected = on
+        setOnClickListener { click() }
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { marginEnd = dp(8) }
+    }
+
+    /** A rounded button with a symbol and words (Save, Share, Yes, No), tonal, or filled in the accent when [on]. */
+    private fun tonal(label: String, symbol: String, on: Boolean = false, destructive: Boolean = false, filled: Boolean = false, click: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        val ink = col(when { on -> R.color.accent_ink; destructive -> R.color.danger; else -> R.color.accent })
+        background = ripple(col(when { on -> R.color.accent; destructive -> R.color.danger_soft; else -> R.color.accent_soft }), dpf(100f))
+        addView(ImageView(context).apply { setImageDrawable(Glyph(context, symbol, ink, filled = filled)) }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) })
+        addView(TextView(context).apply { text = label; textSize = 15f; typeface = Fonts.medium; setTextColor(ink) })
+        isClickable = true
+        contentDescription = label
+        morphWhenPressed(dpf(12f))
+        setOnClickListener { click() }
+    }
+
+    private fun JSONObject.str(k: String): String? = if (has(k) && !isNull(k)) optString(k).ifEmpty { null } else null
+
+    private fun typeOf(a: JSONObject) = ALERT_TYPES[a.optString("category")] ?: ALERT_TYPES.getValue("bullying")
+    /** Which way it went: something the child sent, something they got, or a search. */
+    private fun wayOf(a: JSONObject) = when (a.optString("kind")) { "incoming" -> "received"; "search" -> "search"; else -> "sent" }
+    private fun tipsOf(a: JSONObject) = typeOf(a).tips.let { it[wayOf(a)] ?: it["any"] ?: it["sent"] ?: emptyList() }
+
+    /** Where it happened and who with, in words: "Message to Sam in WhatsApp", "Search in Chrome". */
+    private fun whereOf(a: JSONObject): String {
+        val app = a.str("appName")?.let { " in $it" } ?: ""
+        val who = a.str("recipient")
         return when {
-            level == "sos" -> "sos" to "SOS: needs help now"
-            a.optString("kind") == "place" -> "mappin" to "Places"
-            a.optString("kind") == "search" -> "magnifyingglass" to "Searched$app"
-            a.optString("kind") == "incoming" -> "tray" to "Received$from$app"
-            level == "wellbeing" -> "heart" to "May be struggling"
-            level == "info" -> "shield" to "Notice"
-            else -> "exclamationmark.triangle" to "Sent after a warning"
+            a.optString("level") == "sos" -> "Pressed SOS"
+            a.optString("kind") == "place" -> "Places"
+            a.optString("kind") == "search" -> "Search$app"
+            a.optString("kind") == "incoming" -> "Message${who?.let { " from $it" } ?: ""}$app"
+            a.optString("kind") == "photo" -> "Photo$app"
+            a.optString("level") == "info" -> a.str("deviceName") ?: "Notice"
+            else -> "Message${who?.let { " to $it" } ?: ""}$app"
         }
     }
 
     private fun whenOf(a: JSONObject) = a.optLong("occurredAt").takeIf { it > 0 } ?: a.optLong("receivedAt")
 
-    private fun alertDetail(a: JSONObject, childId: String?) {
-        val back = { if (childId != null) open { alertsPage(childId) } else render() }
+    /**
+     * One alert's own page: what it's about, which child, which app, who it was to or from, when, the message,
+     * where on the map, what a parent can do, and whether it helped. Opening it marks it read. [ids] is the list
+     * it was opened from, for Next Alert.
+     */
+    private fun alertDetail(id: Long, ids: List<Long>, childId: String?) {
+        val back = { if (childId != null) backTo { alertsPage(childId) } else close() }
+        val a = alertsOf(null).firstOrNull { it.optLong("id") == id } ?: return back()
+        if (!a.optBoolean("seen")) {
+            a.put("seen", true)
+            justRead = id
+            val t = token; val ap = api
+            if (t != null) bg({ ap.patch("/v1/alerts/$id", t, JSONObject().put("seen", true)) }) { r -> if (r.isFailure) a.put("seen", false) }
+        }
+        val type = typeOf(a)
+        val way = wayOf(a)
         val level = a.optString("level")
         val kind = a.optString("kind")
-        val who = a.optString("childName").ifEmpty { "your child" }
-        val p = page(Page(this, when {
-            level == "sos" -> "SOS"; kind == "place" -> "Places"; kind == "search" -> "Search"; kind == "incoming" -> "Received Message"
-            level == "wellbeing" -> "Wellbeing"; level == "info" -> "Notice"; else -> "Alert"
-        }, back = back))
-        p.section(footer = when {
-            level == "sos" -> "$who pressed SOS on their phone. If they may be in danger, call the emergency services (112 or 999)."
-            kind == "search" -> "$who searched for this. Only worrying searches are sent to you."
-            kind == "incoming" -> "Someone sent $who this message. ReThink found it may be hurtful or worrying."
-            level == "wellbeing" -> "This message suggests $who may be going through something hard. A calm, caring check-in usually helps more than a confrontation. In the US you can call or text 988 for guidance any time."
-            level == "info" -> null
-            else -> "Sent after ReThink warned that it may be hurtful."
+        val redraw = { redo { alertDetail(id, ids, childId) } }
+        val review = { body: JSONObject ->
+            call({ api, t -> api.patch("/v1/alerts/$id", t, body) }) { r ->
+                r.optJSONObject("alert")?.let { n -> for (k in n.keys()) a.put(k, n.get(k)) }
+                redraw()
+            }
+        }
+        val p = page(Page(this, type.title, back = back))
+        // The app it happened in, with the child on its corner, and who and where in words.
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(alertMark(a, 52).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(14) })
+        p.text(listOfNotNull(a.str("childName"), whereOf(a)).joinToString(" · "), 16f, R.color.muted, bottom = 0, parent = head).layoutParams =
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        p.content.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = -dp(8); bottomMargin = dp(20) })
+        p.titleAfter(head)
+
+        // Save, share and delete, as tonal buttons along the top.
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun tool(v: View) = tools.addView(v, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
+        val saved = a.optBoolean("saved")
+        tool(tonal(if (saved) "Saved" else "Save", "bookmark", on = saved, filled = saved) { review(JSONObject().put("saved", !saved)) })
+        tool(tonal("Share", "share") { shareAlert(a) })
+        tool(tonal("Delete", "trash", destructive = true) { deleteAlert(a, back) })
+        (tools.getChildAt(2).layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+        p.add(tools, bottom = 24)
+
+        val message = a.optString("message")
+        if (message.isNotEmpty()) p.section(when {
+            kind == "photo" -> "Picture"; way == "search" -> "What They Searched For"; way == "received" -> "Message They Got"
+            kind == "place" -> "What Happened"; else -> "Message They Sent"
+        }, footer = when {
+            level == "alert" && way == "sent" && kind != "photo" -> "They were warned it may be hurtful, and sent it anyway."
+            level == "wellbeing" -> "This can be a sign they're struggling."
+            else -> null
         }) {
-            view(TextView(this@ParentActivity).apply { text = a.optString("message"); textSize = 19f; setTextColor(col(R.color.ink)); setTextIsSelectable(true) })
-            if (!a.isNull("lat")) action("Show on Map", icon = icon("map")) { showOnMap(pinOf(a)) }
+            val words = a.str("reason")?.trim()
+            val shown = if (kind == "photo") "The picture stayed on their phone. ReThink checked it there, and only tells you it may show nudity." else message
+            val text = android.text.SpannableString(shown)
+            val at = if (kind != "photo" && words != null && words.length >= 3) shown.lowercase().indexOf(words.lowercase()) else -1
+            if (at >= 0) {
+                text.setSpan(android.text.style.BackgroundColorSpan(col(R.color.danger)), at, at + words!!.length, 0)
+                text.setSpan(android.text.style.ForegroundColorSpan(android.graphics.Color.WHITE), at, at + words.length, 0)
+            }
+            val mine = way == "sent" && kind != "photo"
+            val bubble = TextView(this@ParentActivity).apply {
+                this.text = text; textSize = 17f; setTextIsSelectable(true); setLineSpacing(0f, 1.15f)
+                setTextColor(col(if (mine) R.color.accent_ink else R.color.ink))
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    val r = dpf(18f); val tail = dpf(6f)
+                    cornerRadii = if (mine) floatArrayOf(r, r, r, r, tail, tail, r, r) else floatArrayOf(r, r, r, r, r, r, tail, tail)
+                    setColor(col(if (mine) R.color.accent else R.color.fill2))
+                }
+                if (way == "search") { setCompoundDrawablesRelativeWithIntrinsicBounds(Glyph(context, "magnifyingglass", col(R.color.muted)), null, null, null); compoundDrawablePadding = dp(8) }
+            }
+            view(FrameLayout(this@ParentActivity).apply {
+                addView(bubble, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, if (mine) Gravity.END else Gravity.START))
+            })
         }
+
         p.section("Details") {
-            fun detail(k: String, v: String?) { if (!v.isNullOrBlank() && v != "null") row(k, value = v) }
-            detail("Child", a.optString("childName"))
-            detail("Phone", a.optString("deviceName"))
-            detail("App", a.optString("appName").ifEmpty { a.optString("appPackage") })
-            detail(if (kind == "incoming") "From" else "Sent To", a.optString("recipient"))
-            detail("When", DateUtils.formatDateTime(this@ParentActivity, whenOf(a), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME))
-            if (!a.isNull("score") && level != "info") detail("Confidence", "${(a.optDouble("score") * 100).toInt()}%")
+            fun detail(k: String, v: String?) { if (!v.isNullOrBlank()) row(k, value = v) }
+            detail("Child", a.str("childName"))
+            detail("App", a.str("appName") ?: a.str("appPackage"))
+            if (way != "search") detail(if (way == "received") "From" else "To", a.str("recipient"))
+            detail("When", DateUtils.formatDateTime(this@ParentActivity, whenOf(a), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY))
+            detail("Phone", a.str("deviceName"))
         }
-        p.section {
-            action("Delete Alert", destructive = true) {
+        if (!a.isNull("lat")) p.section { row("Show on Map", icon = icon("mappin"), chevron = true) { showOnMap(pinOf(a)) } }
+
+        val tips = tipsOf(a)
+        if (tips.isNotEmpty()) p.section("What You Can Do") {
+            tips.forEachIndexed { i, tip ->
+                val n = TextView(this@ParentActivity).apply {
+                    text = (i + 1).toString(); textSize = 13f; typeface = Fonts.medium; gravity = Gravity.CENTER; setTextColor(col(R.color.ink))
+                    background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(col(R.color.fill2)) }
+                    layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+                }
+                row(tip, icon = n).gravity = Gravity.TOP
+            }
+        }
+
+        val helpful = if (a.isNull("helpful")) null else a.optBoolean("helpful")
+        p.section("Was This Alert Helpful?", footer = if (helpful == null) "It helps ReThink tell you about the right things." else "Thanks for letting us know.") {
+            val pair = LinearLayout(this@ParentActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.addView(tonal("Yes", "hand.thumbsup", on = helpful == true) { review(JSONObject().put("helpful", if (helpful == true) JSONObject.NULL else true)) },
+                LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
+            pair.addView(tonal("No", "hand.thumbsdown", on = helpful == false) { review(JSONObject().put("helpful", if (helpful == false) JSONObject.NULL else false)) },
+                LinearLayout.LayoutParams(0, dp(48), 1f))
+            view(pair)
+        }
+
+        val next = ids.getOrNull(ids.indexOf(id) + 1)?.takeIf { n -> alertsOf(null).any { it.optLong("id") == n } }
+        if (next != null) p.button("Next Alert", prominent = false) { open { alertDetail(next, ids, childId) } }
+    }
+
+    /** Shares an alert (with another parent, or the school) with Android's share sheet. */
+    private fun shareAlert(a: JSONObject) {
+        val text = listOfNotNull("ReThink alert: ${typeOf(a).title}", listOfNotNull(a.str("childName"), whereOf(a)).joinToString(" · "),
+            DateUtils.formatDateTime(this, whenOf(a), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME),
+            a.str("message")?.takeIf { a.optString("kind") != "photo" }?.let { "\"$it\"" }).joinToString("\n")
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share Alert"))
+    }
+
+    private fun deleteAlert(a: JSONObject, then: () -> Unit) {
+        val who = a.str("childName") ?: "your child"
+        iosAlert("Delete This Alert?", "${if (a.optString("level") == "sos") "This SOS alert" else "This alert"} from $who will be deleted for every parent in your family. This can't be undone.", listOf(
+            AlertButton("Cancel", AlertButton.CANCEL),
+            AlertButton("Delete", AlertButton.DESTRUCTIVE) {
                 call({ api, t -> api.delete("/v1/alerts/${a.getLong("id")}", t) }) {
                     val keep = JSONArray(); for (i in 0 until alerts.length()) alerts.getJSONObject(i).let { if (it.optLong("id") != a.optLong("id")) keep.put(it) }
                     alerts = keep
-                    back()
+                    then()
+                    toast("Alert Deleted", "trash")
                 }
-            }
-        }
+            },
+        ))
     }
 
     // ---- settings ---------------------------------------------------------------------------------------

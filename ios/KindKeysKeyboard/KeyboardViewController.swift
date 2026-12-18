@@ -428,12 +428,12 @@ final class KeyboardViewController: UIInputViewController {
     private func classifyNow(whileTyping: Bool = false) {
         guard let classifier else { return }
         let finished = Self.unfinishedWordStart(lastText).map { String(lastText[..<$0]) } ?? lastText
-        var v = classifier.classify(finished)
+        var v = Topics.judge(classifier.classify(finished), finished)
         if whileTyping {
             guard v.outranks(verdict) else { return }
         } else if finished != lastText {
             // After a pause the word being typed counts too, but can't make the message look better.
-            let whole = classifier.classify(lastText)
+            let whole = Topics.judge(classifier.classify(lastText), lastText)
             if whole.outranks(v) { v = whole }
         }
         if !v.showWarning {
@@ -456,7 +456,9 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func messageSent(_ text: String) {
-        guard let v = classifier?.classify(text), v.notifyParent else { return }
+        guard let raw = classifier?.classify(text) else { return }
+        let v = Topics.judge(raw, text)
+        guard v.notifyParent else { return }
         report(text, v)
     }
 
@@ -464,7 +466,7 @@ final class KeyboardViewController: UIInputViewController {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, v.notifyParent, hasFullAccess, store.isLinkedChild, reportedText != text else { return }
         reportedText = text
-        store.enqueue([
+        var alert: [String: Any] = [
             "clientId": UUID().uuidString,
             "level": v.level.rawValue,
             "score": v.score,
@@ -472,7 +474,9 @@ final class KeyboardViewController: UIInputViewController {
             "message": String(text.prefix(2000)),
             // iOS doesn't tell keyboards which app or chat they are typing in.
             "occurredAt": (Date().timeIntervalSince1970 * 1000).rounded(),
-        ])
+        ]
+        if let c = v.category { alert["category"] = c }
+        store.enqueue(alert)
         let store = self.store
         Task { await store.flushQueue() }
     }
@@ -486,7 +490,7 @@ final class KeyboardViewController: UIInputViewController {
         guard hasFullAccess, store.isLinkedChild, store.policy?.web.searchAlerts ?? true,
               let v = worryingSearch(q), v.level != .wellbeing || store.parentIsToldWellbeing, reportedText != q else { return }
         reportedText = q
-        store.enqueue([
+        var alert: [String: Any] = [
             "clientId": UUID().uuidString,
             "kind": "search",
             "level": v.level.rawValue,
@@ -494,13 +498,15 @@ final class KeyboardViewController: UIInputViewController {
             "reason": v.reason,
             "message": String(q.prefix(300)),
             "occurredAt": (Date().timeIntervalSince1970 * 1000).rounded(),
-        ])
+        ]
+        if let c = v.category { alert["category"] = c }
+        store.enqueue(alert)
         let store = self.store
         Task { await store.flushQueue() }
     }
 
     private func worryingSearch(_ q: String) -> Verdict? {
-        if let v = classifier?.classify(q), v.notifyParent { return v }
+        if let raw = classifier?.classify(q) { let v = Topics.judge(raw, q); if v.notifyParent { return v } }
         return Self.searchCheck(q)
     }
 

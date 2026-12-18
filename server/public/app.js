@@ -215,6 +215,20 @@ const ICONS = {
   "download": '<path d="M12 15V3" /> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <path d="m7 10 5 5 5-5" />',
   "file-text": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" />',
   "house": '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />',
+  "bookmark": '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />',
+  "share": '<path d="M12 2v13" /><path d="m16 6-4-4-4 4" /><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />',
+  "trash": '<path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /><path d="M10 11v6" /><path d="M14 11v6" />',
+  "thumbs-up": '<path d="M7 10v12" /><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />',
+  "thumbs-down": '<path d="M17 14V2" /><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />',
+  "message-square-warning": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M12 7v2" /><path d="M12 13h.01" />',
+  "pill": '<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z" /><path d="m8.5 8.5 7 7" />',
+  "utensils": '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" /><path d="M7 2v20" /><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" />',
+  "eye-off": '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" /><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" /><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" /><path d="m2 2 20 20" />',
+  "image-off": '<path d="m2 2 20 20" /><path d="M10.41 10.41a2 2 0 1 1-2.83-2.83" /><path d="M13.5 13.5 6 21" /><path d="m18 12 3 3" /><path d="M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59" /><path d="M21 15V5a2 2 0 0 0-2-2H9" />',
+  "user-x": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="m17 8 5 5" /><path d="m22 8-5 5" />',
+  "swords": '<path d="M14.5 17.5 3 6V3h3l11.5 11.5" /><path d="m13 19 6-6" /><path d="m16 16 4 4" /><path d="m19 21 2-2" /><path d="M14.5 6.5 18 3h3v3l-3.5 3.5" /><path d="m5 14 4 4" /><path d="m7 17-3 3" /><path d="m3 19 2 2" />',
+  "check-check": '<path d="M18 6 7 17l-5-5" /><path d="m22 10-7.5 7.5L13 16" />',
+  "arrow-up-down": '<path d="m21 16-4 4-4-4" /><path d="M17 20V4" /><path d="m3 8 4-4 4 4" /><path d="M7 4v16" />',
   "hand": '<path d="M18,11 L18,6 C18,4.895,17.105,4,16,4 C14.895,4,14,4.895,14,6" /><path d="M14,10 L14,4 C14,2.895,13.105,2,12,2 C10.895,2,10,2.895,10,4 L10,6" /><path d="M10,10.5 L10,6 C10,4.895,9.105,4,8,4 C6.895,4,6,4.895,6,6 L6,14" /><path d="M18,8 C18,6.895,18.895,6,20,6 C21.105,6,22,6.895,22,8 L22,14 C22,18.418,18.418,22,14,22 L12,22 C9.2,22,7.5,21.14,6.01,19.66 L2.41,16.06 C1.695,15.269,1.727,14.056,2.483,13.303 C3.238,12.55,4.451,12.523,5.24,13.24 L7,15" />',
 };
 
@@ -248,17 +262,79 @@ const PROTECTION_OFF = {
 };
 /** App categories a daily limit can be set for (Android's names), in the order they're shown. */
 const CATEGORIES = [["game", "Games"], ["social", "Social"], ["video", "Video & TV"], ["audio", "Music & Audio"], ["image", "Photos"], ["news", "News"]];
-/** Where an alert came from, in words, and its icon. */
-function alertKind(a) {
+/**
+ * What an alert is about (the server sends it as a.category): its name, its icon, and what a parent can do, for a
+ * message the child sent, one they got, or a search. The words are ReThink's own.
+ */
+const ALERT_TYPES = {
+  bullying: { title: "Bullying", icon: "message-square-warning", tips: {
+    sent: ["Talk with them calmly, in private. Ask what was going on before they sent it.",
+      "Help them think about how it felt for the person who read it.",
+      "Agree together on how to put it right, like saying sorry.",
+      "If it keeps happening, their school may be able to help."],
+    received: ["Tell them they're not in trouble, and that you're glad you know.",
+      "They shouldn't reply. Keep the messages in case they're needed.",
+      "Block and report the person in the app.",
+      "If it's someone from school, let the school know."] } },
+  mental_health: { title: "Mental Health", icon: "heart", tips: { any: [
+    "Find a quiet time to check in. Ask how they've been feeling, and listen without judging.",
+    "Take it seriously, even if it seems small or like a joke.",
+    "If you think they may be in danger, call 112 or 999 now.",
+    "Their doctor can help, and so can Samaritans, any time, on 116 123."] } },
+  eating: { title: "Eating & Body Image", icon: "utensils", tips: { any: [
+    "Ask gently how they feel about food and their body. Try not to comment on weight or looks.",
+    "Keep talk of diets, and of good and bad foods, out of home.",
+    "If you're worried, talk to their doctor. Eating disorders are easier to treat early."] } },
+  sexual: { title: "Sexual Content", icon: "eye-off", tips: {
+    sent: ["Talk calmly about what's OK to share, and that messages and pictures can be saved and passed on.",
+      "Ask who they were talking to, and whether they know them in real life.",
+      "Stay calm, so they'll come to you next time."],
+    received: ["Ask whether they know the person, and how the message made them feel.",
+      "Remind them they never have to reply, or send anything back.",
+      "Block and report anyone who sends sexual messages to a child."],
+    search: ["Talk openly about what they were looking for, and answer their questions honestly for their age.",
+      "The Website Filter can block adult sites."] } },
+  drugs: { title: "Drugs & Alcohol", icon: "pill", tips: { any: [
+    "Ask what they know and what they've heard from friends, without lecturing.",
+    "Be honest about the risks, and let them know they can always call you for a lift, no questions asked.",
+    "Look out for other changes, in friends, sleep, mood or money."] } },
+  violence: { title: "Violence", icon: "swords", tips: { any: [
+    "Ask what was said, and whether anyone could be hurt.",
+    "If someone was threatened or a weapon was mentioned, take it seriously: tell the school, or the police.",
+    "Help them find other ways to deal with anger, like walking away or talking to you."] } },
+  grooming: { title: "Predators", icon: "user-x", tips: { any: [
+    "Ask how they know this person. An adult who flatters them, asks for secrets or pictures, or wants to talk somewhere private is a warning sign.",
+    "Make sure they know they're not in trouble for telling you.",
+    "Keep the messages, block the person, and report them to the app and to the police."] } },
+  nudity: { title: "Nudity", icon: "image-off", tips: { any: [
+    "The picture stayed on their phone. ReThink only tells you it may show nudity.",
+    "Talk calmly about why sharing pictures like this is risky, even with someone they trust.",
+    "If an adult asked for it, or it's being passed around, tell the police."] } },
+  sos: { title: "SOS", icon: "siren", tips: { any: [
+    "Call them now.",
+    "If you can't reach them and you're worried, call 112 or 999.",
+    "Where they were when they pressed it is on the map."] } },
+  places: { title: "Places", icon: "map-pin", tips: {} },
+  notice: { title: "Notice", icon: "shield", tips: {} },
+};
+const alertType = (a) => ALERT_TYPES[a.category] || ALERT_TYPES.bullying;
+/** Which way it went: something the child sent, something they got, or a search. */
+const alertWay = (a) => (a.kind === "incoming" ? "received" : a.kind === "search" ? "search" : "sent");
+const alertTips = (a) => { const t = alertType(a).tips; return t[alertWay(a)] || t.any || t.sent || []; };
+/** Where it happened and who with, in words: "Message to Sam in WhatsApp", "Search in Chrome". */
+function alertWhere(a) {
   const app = a.appName ? ` in ${a.appName}` : "";
-  if (a.level === "sos") return ["siren", "SOS: needs help now"];
-  if (a.kind === "place") return ["map-pin", "Places"];
-  if (a.kind === "search") return ["search", `Searched${app}` + (a.level === "wellbeing" ? " · may be struggling" : "")];
-  if (a.kind === "incoming") return ["inbox", `Received${a.recipient ? ` from ${a.recipient}` : ""}${app}` + (a.level === "wellbeing" ? " · may be struggling" : "")];
-  if (a.level === "wellbeing") return ["heart", "May be struggling"];
-  if (a.level === "info") return ["shield", "Notice"];
-  return ["triangle-alert", "Sent after a warning"];
+  if (a.level === "sos") return "Pressed SOS";
+  if (a.kind === "place") return "Places";
+  if (a.kind === "search") return `Search${app}`;
+  if (a.kind === "incoming") return `Message${a.recipient ? ` from ${a.recipient}` : ""}${app}`;
+  if (a.kind === "photo") return `Photo${app}`;
+  if (a.level === "info") return a.deviceName || "Notice";
+  return `Message${a.recipient ? ` to ${a.recipient}` : ""}${app}`;
 }
+/** An alert's icon and where it came from, in words (for the places that show it small). */
+const alertKind = (a) => [alertType(a).icon, alertWhere(a)];
+const alertTime = (a) => a.occurredAt || a.receivedAt;
 /** A map icon that shows a place on ReThink's own map (where SOS was pressed, say), not in another app. */
 const mapLink = (lat, lon, title, at, sos) => h("button", {
   type: "button", class: "btn small secondary icon-only", title: "Show on Map", "aria-label": "Show on Map",
@@ -285,6 +361,41 @@ function avatar(who, size = 40, url) {
   else if (photo && photoReady.has(photo)) put(photoReady.get(photo)); // drawn again: there at once
   else if (photo) photoUrl(photo).then((u) => u && put(u, true));
   return el;
+}
+/** An app's icon on the child's phone (sent by their phone), fetched once and kept. */
+const iconReady = new Map(), iconLoading = new Map();
+function iconUrl(pkg) {
+  if (!iconLoading.has(pkg)) {
+    iconLoading.set(pkg, fetch(`/v1/icons/${encodeURIComponent(pkg)}`, { headers: { Authorization: "Bearer " + state.token } })
+      .then((r) => (r.ok ? r.blob() : null)).then((b) => {
+        if (!b) return null;
+        const u = URL.createObjectURL(b);
+        iconReady.set(pkg, u);
+        return u;
+      }).catch(() => { iconLoading.delete(pkg); return null; }));
+  }
+  return iconLoading.get(pkg);
+}
+/**
+ * An alert's picture, like Bark's: the app it happened in, with the child's picture on its corner. With no app
+ * (an SOS, a place) it's the alert type's icon instead.
+ */
+function alertMark(a, size = 44) {
+  const t = alertType(a);
+  const tile = h("div", { class: "app-tile" + (a.level === "sos" ? " sos" : ""), style: `width:${size}px;height:${size}px;border-radius:${Math.round(size * 0.24)}px` },
+    glyph(t.icon, Math.round(size * 0.46), 2.1));
+  if (a.appIcon && a.appPackage) {
+    const put = (src, fade) => {
+      const img = h("img", { src, alt: "" });
+      tile.replaceChildren(img);
+      tile.classList.add("has-icon");
+      if (fade && !still()) img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
+    };
+    if (iconReady.has(a.appPackage)) put(iconReady.get(a.appPackage));
+    else iconUrl(a.appPackage).then((u) => u && put(u, true));
+  }
+  const kid = a.childName ? avatar({ name: a.childName, photo: a.childPhoto }, Math.round(size * 0.48)) : null;
+  return h("div", { class: "alert-mark", style: `width:${size}px;height:${size}px`, title: a.appName || t.title }, tile, kid);
 }
 /** Pictures fetched, by id (a picture's id changes with the picture, so what an id shows never does). */
 const photoReady = new Map(), photoLoading = new Map();
@@ -826,17 +937,49 @@ function toast(message, iconName = "check") {
   timer = setTimeout(go, 3500);
 }
 
-/** Grey shapes where a list's rows will be, a soft light passing down them while they load. */
-function bones(rows = 3, from = 0) {
-  const bone = (cls, i, w) => h("i", { class: "bone" + (cls ? " " + cls : ""), style: `--i:${i}` + (w ? `;width:${w}%` : "") });
-  return h("div", { class: "list" }, Array.from({ length: rows }, (_, r) => h("div", { class: "row icon" }, bone("tile", from + r * 2),
-    h("div", { class: "grow" }, bone("", from + r * 2, 62 - r * 9), bone("", from + r * 2 + 1, 38)))));
+/** One grey shape; [i] staggers the light passing over it. */
+const bone = (cls, i, w) => h("i", { class: "bone" + (cls ? " " + cls : ""), style: `--i:${i}` + (w ? `;width:${w}%` : "") });
+/**
+ * Grey shapes where a list's rows will be, a soft light passing down them while they load, each shaped like the
+ * rows that come: [lead] is "tile" (a row's icon), "face" (a person's picture), "alert" (an app's icon with the
+ * child on its corner, then three lines) or "none".
+ */
+function bones(rows = 3, from = 0, lead = "tile") {
+  return h("div", { class: "list" }, Array.from({ length: rows }, (_, r) => {
+    const i = from + r * 2;
+    const words = lead === "alert"
+      ? h("div", { class: "grow" }, bone("", i, 46 - r * 6), bone("", i + 1, 64), bone("", i + 1, 82))
+      : h("div", { class: "grow" }, bone("", i, 62 - r * 9), bone("", i + 1, 38));
+    const first = lead === "face" ? bone("round", i) : lead === "alert" ? h("div", { class: "bone-mark" }, bone("app", i), bone("round small", i)) : lead === "tile" ? bone("tile", i) : null;
+    return h("div", { class: "row" + (lead === "none" ? "" : " icon") + (lead === "alert" ? " alert-row" : "") }, first, words);
+  }));
 }
-/** A child's page while it loads: their picture, their name and two cards of rows, in grey. */
+/** A section's heading and rows, in grey. */
+const boneSection = (rows, from, lead) => h("div", { class: "section" }, h("i", { class: "bone head", style: `--i:${from}` }), bones(rows, from + 1, lead));
+/** A child's page while it loads, in its own shape: their picture and name, screen time with its week, then phones and limits. */
 const skeletonPage = () => h("div", { class: "skeleton", role: "status", "aria-label": "Loading" },
   h("div", { class: "hero" }, h("i", { class: "bone face" }), h("i", { class: "bone name", style: "--i:1" })),
-  h("div", { class: "section" }, h("i", { class: "bone head", style: "--i:2" }), bones(2, 3)),
-  h("div", { class: "section" }, h("i", { class: "bone head", style: "--i:6" }), bones(3, 7)));
+  h("div", { class: "cols wide-page" }, h("div", { class: "col" },
+    h("div", { class: "section" }, h("i", { class: "bone head", style: "--i:2" }), h("div", { class: "list" }, h("div", { class: "row", style: "display:block" },
+      bone("", 3, 22), bone("big", 3, 34), h("div", { class: "bone-bars" }, [44, 70, 52, 86, 60, 30, 76].map((x, k) => h("i", { class: "bone", style: `--i:${4 + k};height:${x}%` })))),
+      h("div", { class: "row" }, h("div", { class: "grow" }, bone("", 11, 42)), bone("pill", 11)))),
+    boneSection(1, 12, "tile")),
+  h("div", { class: "col" }, boneSection(3, 15, "tile"), boneSection(2, 22, "tile"))));
+/** The Family page on a phone while it loads: the day's card, a child's card and alerts, in grey. */
+const skeletonPhoneFamily = () => h("div", { class: "skeleton", role: "status", "aria-label": "Loading" },
+  h("div", { class: "glance" }, [0, 1, 2].map((k) => h("div", { class: "cell" }, bone("", k, 70), bone("big", k, 50)))),
+  h("div", { class: "section" }, h("i", { class: "bone head", style: "--i:3" }), h("div", { class: "cards" }, h("div", { class: "child-card" },
+    h("div", { class: "head" }, bone("round", 4), h("div", { class: "grow" }, bone("", 4, 40), bone("", 5, 64))),
+    h("div", { class: "foot" }, h("div", { class: "grow" }, bone("big", 5, 40), bone("", 6, 24)), h("div", { class: "bone-bars small" }, [40, 64, 30, 80, 52, 70, 46].map((x, j) => h("i", { class: "bone", style: `--i:${6 + j};height:${x}%` }))))))),
+  boneSection(2, 8, "alert"));
+/** The Family page on a computer while it loads: the three numbers, the children's cards and the latest alerts, in grey. */
+const skeletonDashboard = () => h("div", { class: "skeleton", role: "status", "aria-label": "Loading" },
+  h("div", { class: "stats" }, [0, 1, 2].map((k) => h("div", { class: "stat" }, bone("", k, 46), bone("big", k, 30), bone("", k, 58)))),
+  h("div", { class: "dash" },
+    h("div", { class: "section" }, h("i", { class: "bone head", style: "--i:3" }), h("div", { class: "cards" }, [0, 1].map((k) => h("div", { class: "child-card" },
+      h("div", { class: "head" }, bone("round", 4 + k), h("div", { class: "grow" }, bone("", 4 + k, 50), bone("", 5 + k, 70))),
+      h("div", { class: "foot" }, h("div", { class: "grow" }, bone("big", 5 + k, 60), bone("", 6 + k, 40)), h("div", { class: "bone-bars small" }, [40, 64, 30, 80, 52, 70, 46].map((x, j) => h("i", { class: "bone", style: `--i:${6 + j};height:${x}%` })))))))),
+    boneSection(3, 8, "alert")));
 
 /** Six numbers, popping up one after another (a code to type on a phone). */
 const digits = (code) => h("div", { class: "code digits" }, [...code].map((d, i) => h("span", { style: `--i:${i}`, class: i === 3 ? "gap" : null }, d)));
@@ -1109,22 +1252,43 @@ async function decide(r, approve, btn) {
   if (state.view) state.view();
 }
 
+/**
+ * The Family page on a phone: the day at a glance (screen time, alerts, requests) in one card, then each child
+ * as a card with today's time and their week, the latest alerts, and Add Child.
+ */
 function familyPage() {
   if (wide.matches) return familyDashboard();
   const f = state.family;
   const kids = f?.children || [];
+  const date = h("p", { class: "subtitle" }, new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
+  if (!f && !state.loadError) return h("div", { class: "top" }, h("h1", { class: "large" }, "Family"), date, skeletonPhoneFamily());
+  const today = alertsToday();
+  const total = kids.reduce((sum, c) => sum + (c.todayMinutes || 0), 0);
+  const counting = !!f && !overviewCounted;
+  if (counting) overviewCounted = true;
+  const cell = (mark, label, n, unit, onclick) => h(onclick ? "button" : "div", { class: "cell", type: onclick ? "button" : null, onclick },
+    h("div", { class: "label" }, glyph(mark, 14, 2.2), label),
+    h("div", { class: "num", "data-count": counting ? n : null, "data-unit": unit || null }, unit === "min" ? minutes(n) : String(n)));
+  const when = (a) => a.occurredAt || a.receivedAt;
+  const recent = state.alerts.filter((a) => a.level !== "info").sort((a, b) => when(b) - when(a)).slice(0, 3);
   return h("div", { class: "top" },
     h("h1", { class: "large" }, f?.family?.name || "Family"),
+    date,
     state.loadError && !f ? h("div", { class: "error" }, state.loadError) : null,
-    !f && !state.loadError ? h("div", { class: "section" }, bones(3)) : null,
+    f ? h("div", { class: "glance" },
+      cell("hourglass", "Screen Time", total, "min"),
+      cell("bell", "Alerts", today.length, null, () => sideGo("alerts")),
+      cell("message-square", "Requests", state.requests.length, null)) : null,
     sosSection(),
     state.requests.length ? section("Requests", requestRows(state.requests)) : null,
-    kids.length ? section(null, kids.map((c) => linkRow(() => open(() => childPage(c.id)),
-      avatar(c, 48),
-      h("div", { class: "grow" }, h("div", { style: "font-weight:600" }, c.name), h("div", { class: "sub" }, childSummary(c))))))
+    kids.length ? h("div", { class: "section" }, h("div", { class: "header" }, "Children"), h("div", { class: "cards" }, kids.map(childCard)))
       : f ? section(null, [h("div", { class: "row center", style: "flex-direction:column;padding:24px" },
         h("div", { style: "font-weight:600" }, "Add Your First Child"),
         h("div", { class: "notice" }, "Then link their phone and choose their limits."))]) : null,
+    recent.length ? section("Latest Alerts", [
+      ...recent.map((a) => alertRow(a, () => open(() => alertPage(a.id, recent.map((x) => x.id), () => close())), { ago: true })),
+      linkRow(() => sideGo("alerts"), h("div", { class: "grow" }, "See All Alerts")),
+    ]) : null,
     f ? section(null, [buttonRow("Add Child", addChildDialog, false, "plus")]) : null);
 }
 
@@ -1146,13 +1310,13 @@ function sidebar() {
   const here = state.view ? (state.childId ? "child:" + state.childId : "") : state.tab;
   const item = (key, mark, label, onclick, extra) => h("button", { type: "button", class: "side-item" + (here === key ? " on" : ""),
     "aria-current": here === key ? "page" : null, onclick }, mark, h("span", { class: "grow" }, label), extra || null);
-  const today = alertsToday().length;
+  const unread = state.alerts.filter((a) => !a.seen).length;
   side.replaceChildren(
     h("div", { class: "brand" }, logo(), "ReThink"),
     h("nav", { class: "side-nav", "aria-label": "ReThink" },
       item("family", glyph("users", 18, 2), "Family", () => sideGo("family")),
       item("map", glyph("map", 18, 2), "Map", () => sideGo("map")),
-      item("alerts", glyph("bell", 18, 2), "Alerts", () => sideGo("alerts"), today ? h("span", { class: "count", "aria-label": `${today} today` }, String(today)) : null),
+      item("alerts", glyph("bell", 18, 2), "Alerts", () => sideGo("alerts"), unread ? h("span", { class: "count", "aria-label": `${unread} new` }, String(unread)) : null),
       item("settings", glyph("settings", 18, 2), "Settings", () => sideGo("settings"))),
     h("div", { class: "side-label" }, "Children"),
     h("nav", { class: "side-nav", "aria-label": "Children" },
@@ -1243,7 +1407,7 @@ function familyDashboard() {
   const when = (a) => a.occurredAt || a.receivedAt;
   const recent = state.alerts.filter((a) => a.level !== "info").sort((a, b) => when(b) - when(a)).slice(0, 5);
   const date = h("p", { class: "subtitle" }, new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
-  if (!f && !state.loadError) return h("div", { class: "top wide-page" }, h("h1", { class: "large" }, "Family"), date, h("div", { class: "section" }, bones(3)));
+  if (!f && !state.loadError) return h("div", { class: "top wide-page" }, h("h1", { class: "large" }, "Family"), date, skeletonDashboard());
   return h("div", { class: "top wide-page" },
     h("h1", { class: "large" }, f?.family?.name || "Family"),
     date,
@@ -1260,10 +1424,7 @@ function familyDashboard() {
       h("div", {},
         state.requests.length ? section("Requests", requestRows(state.requests)) : null,
         section("Latest Alerts", [
-          ...(recent.length ? recent.map((a) => row(icon(alertKind(a)[0]),
-            h("div", { class: "grow" },
-              h("div", { style: "display:flex;gap:8px" }, h("strong", { class: "grow" + (a.level === "sos" ? " sos-title" : "") }, a.childName || "ReThink"), h("span", { class: "notice" }, ago(when(a)))),
-              h("div", { class: "clamp" }, a.message))))
+          ...(recent.length ? recent.map((a) => alertRow(a, () => open(() => alertPage(a.id, recent.map((x) => x.id), () => close())), { ago: true }))
             : [row(h("div", { class: "notice" }, "No alerts"))]),
           recent.length ? linkRow(() => sideGo("alerts"), h("div", { class: "grow" }, "See All Alerts")) : null,
         ].filter(Boolean)))));
@@ -1323,27 +1484,15 @@ async function pollMap() {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.tab === "map" && !state.view) pollMap(); });
 
 /** Deletes an alert once the parent says so: its row folds away, then it's gone. */
-async function deleteAlert(a, rowEl, childId) {
+async function deleteAlert(a, then) {
   const what = a.level === "sos" ? "This SOS alert" : "This alert";
   const choice = await ask("Delete This Alert?", `${what} from ${a.childName || "your child"} will be deleted for every parent in your family. This can't be undone.`,
     [{ label: "Cancel", value: null }, { label: "Delete", value: "delete", kind: "destructive" }]);
   if (choice !== "delete") return;
   try { await api("DELETE", `/v1/alerts/${a.id}`); } catch (e) { tell("Couldn't Delete the Alert", e.message); return; }
   state.alerts = state.alerts.filter((x) => x.id !== a.id);
-  const redraw = () => (childId ? alertsPage(childId) : render());
-  if (!rowEl || reduceMotion.matches || !rowEl.animate) { redraw(); return; }
-  // It slides aside and fades, then the rows below close up over where it was.
-  const height = rowEl.offsetHeight;
-  rowEl.style.overflow = "hidden";
-  await rowEl.animate([{ transform: "none", opacity: 1 }, { transform: "translateX(-24px)", opacity: 0 }], { duration: 200, easing: "ease-in", fill: "forwards" }).finished;
-  await rowEl.animate([{ height: height + "px", paddingTop: getComputedStyle(rowEl).paddingTop, paddingBottom: getComputedStyle(rowEl).paddingBottom },
-    { height: "0px", paddingTop: "0px", paddingBottom: "0px" }], { duration: 220, easing: IOS_EASE, fill: "forwards" }).finished;
-  const section = rowEl.closest(".section");
-  if (section && section.querySelectorAll(".row").length === 1) {
-    await section.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease-out", fill: "forwards" }).finished;
-  }
-  move = null;
-  redraw();
+  then();
+  toast("Alert Deleted", "trash");
 }
 
 function sosSection() {
@@ -1882,29 +2031,148 @@ function placeDialog(child, last, add) {
   name.focus();
 }
 
+/** How the alerts list is shown: which ones, which type, and newest or oldest first. Kept while the site is open. */
+const alertView = { show: "all", type: null, oldest: false };
+
+/** One alert in a list: the app and child, what it's about, where, and the start of the message. Opens its page. */
+function alertRow(a, onOpen, { ago: relative } = {}) {
+  const t = alertType(a), at = alertTime(a);
+  const r = linkRow(onOpen, alertMark(a),
+    h("div", { class: "grow" },
+      h("div", { class: "alert-top" }, h("strong", { class: "grow" + (a.level === "sos" ? " sos-title" : "") }, t.title),
+        a.saved ? h("span", { class: "saved-mark", title: "Saved", "aria-label": "Saved" }, glyph("bookmark", 14, 2.2)) : null,
+        h("span", { class: "notice" }, relative ? ago(at) : new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))),
+      h("div", { class: "sub" }, [a.childName, alertWhere(a)].filter(Boolean).join(" · ")),
+      a.message ? h("div", { class: "clamp preview" }, a.kind === "photo" ? "A picture that may show nudity" : a.message) : null));
+  r.classList.add("alert-row");
+  if (!a.seen) { r.classList.add("unread"); r.setAttribute("aria-label", `New: ${t.title}, ${alertWhere(a)}`); }
+  return r;
+}
+
 function alertsPage(childId) {
-  const when = (a) => a.occurredAt || a.receivedAt;
-  const list = state.alerts.filter((a) => !childId || a.childId === childId).sort((a, b) => when(b) - when(a));
+  const v = alertView;
+  const mine = state.alerts.filter((a) => !childId || a.childId === childId);
+  const unread = mine.filter((a) => !a.seen).length;
+  const types = Object.keys(ALERT_TYPES).filter((k) => mine.some((a) => a.category === k));
+  if (v.type && !types.includes(v.type)) v.type = null;
+  const list = mine.filter((a) => (v.show === "unread" ? !a.seen || a.id === v.justRead : v.show === "saved" ? a.saved : true) && (!v.type || a.category === v.type))
+    .sort((a, b) => (v.oldest ? alertTime(a) - alertTime(b) : alertTime(b) - alertTime(a)));
+  const redraw = () => { move = null; if (childId) alertsPage(childId); else render(); };
+  const back = childId ? () => open(() => alertsPage(childId)) : () => close();
+  const openAlert = (a) => open(() => alertPage(a.id, list.map((x) => x.id), back));
+
   const groups = [];
   for (const a of list) {
-    const d = new Date(a.occurredAt || a.receivedAt);
+    const d = new Date(alertTime(a));
     const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1);
     const label = d.toDateString() === new Date().toDateString() ? "Today" : d.toDateString() === yesterday.toDateString() ? "Yesterday"
-      : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+      : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
     if (groups.at(-1)?.label === label) groups.at(-1).items.push(a); else groups.push({ label, items: [a] });
   }
-  const page = h("div", { class: childId ? "" : "top" }, childId ? nav("", () => open(() => childPage(childId))) : null, h("h1", { class: "large" }, "Alerts"),
-    list.length ? groups.map((g) => section(g.label, g.items.map((a) => row(
-      icon(alertKind(a)[0]),
-      h("div", { class: "grow" },
-        h("div", { style: "display:flex;gap:8px" }, h("strong", { class: "grow" + (a.level === "sos" ? " sos-title" : "") }, a.childName || "ReThink"), h("span", { class: "notice" }, new Date(a.occurredAt || a.receivedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))),
-        h("div", {}, a.message),
-        h("div", { class: "sub" }, [alertKind(a)[1], a.deviceName].filter(Boolean).join(" · "))),
-      a.lat != null ? mapLink(a.lat, a.lon, a.childName ? `${a.childName}: ${a.message}` : a.message, a.occurredAt || a.receivedAt, a.level === "sos") : null,
-      h("button", { class: "btn small secondary", onclick: (e) => deleteAlert(a, e.currentTarget.closest(".row"), childId) }, "Delete")))))
-      : section(null, [row(h("div", { class: "notice" }, "Alerts about hurtful messages and SOS show up here."))]));
+  const chip = (label, on, onclick, mark) => h("button", { type: "button", class: "chip" + (on ? " on" : ""), "aria-pressed": String(!!on), onclick }, mark ? glyph(mark, 16, 2.2) : null, label);
+  const chips = mine.length ? h("div", { class: "chips", role: "toolbar", "aria-label": "Show" },
+    chip("All", v.show === "all" && !v.type, () => { v.show = "all"; v.type = null; redraw(); }),
+    chip(unread ? `Unread ${unread}` : "Unread", v.show === "unread", () => { v.show = v.show === "unread" ? "all" : "unread"; v.justRead = null; redraw(); }),
+    chip("Saved", v.show === "saved", () => { v.show = v.show === "saved" ? "all" : "saved"; redraw(); }, "bookmark"),
+    types.length > 1 ? types.map((k) => chip(ALERT_TYPES[k].title, v.type === k, () => { v.type = v.type === k ? null : k; redraw(); }, ALERT_TYPES[k].icon)) : null,
+    chip(v.oldest ? "Oldest First" : "Newest First", false, () => { v.oldest = !v.oldest; redraw(); }, "arrow-up-down")) : null;
+  const readAll = unread ? h("button", { type: "button", class: "btn small secondary", onclick: attempt("Couldn't Mark Them as Read", async () => {
+    await api("POST", "/v1/alerts/read", childId ? { childId } : {});
+    for (const a of mine) a.seen = true;
+    toast("All Marked as Read", "check-check");
+    redraw();
+  }) }, glyph("check-check", 16, 2.2), "Mark All as Read") : null;
+  const empty = !mine.length ? "Alerts about hurtful messages, searches, SOS and places show up here."
+    : v.show === "unread" ? "No new alerts." : v.show === "saved" ? "Alerts you save show up here." : "No alerts like this.";
+  const loading = !state.family && !state.loadError;
+  const page = h("div", { class: childId ? "alerts-page" : "top alerts-page" }, childId ? nav("", () => open(() => childPage(childId)), readAll) : null,
+    h("div", { class: "title-row" }, h("h1", { class: "large" }, "Alerts"), childId ? null : readAll),
+    loading ? h("div", { class: "skeleton", role: "status", "aria-label": "Loading" },
+      h("div", { class: "chips" }, [56, 78, 70, 92].map((w, k) => h("i", { class: "bone chip-bone", style: `--i:${k};width:${w}px` }))),
+      boneSection(4, 4, "alert")) : null,
+    loading ? null : chips,
+    loading ? null : list.length ? groups.map((g) => section(g.label, g.items.map((a) => alertRow(a, () => openAlert(a)))))
+      : section(null, [row(h("div", { class: "notice" }, empty))]));
   if (childId) { show(page); return; }
   return page;
+}
+
+/** Shows the words that were caught in the message, picked out, as Bark does. Built from text, never HTML. */
+function marked(message, reason) {
+  const words = (reason || "").trim();
+  const at = words.length >= 3 ? message.toLowerCase().indexOf(words.toLowerCase()) : -1;
+  if (at < 0) return [message];
+  return [message.slice(0, at), h("mark", {}, message.slice(at, at + words.length)), message.slice(at + words.length)];
+}
+
+/**
+ * One alert's own page: what it's about, which child, which app, who it was to or from, when, the message, where
+ * on the map, what a parent can do, and whether it helped. Opening it marks it read. [ids] is the list it was
+ * opened from, for Next.
+ */
+function alertPage(id, ids, back) {
+  const a = state.alerts.find((x) => x.id === id);
+  if (!a) { back(); return; }
+  if (!a.seen) {
+    a.seen = true;
+    alertView.justRead = a.id; // it stays in the Unread list until that's drawn afresh
+    api("PATCH", `/v1/alerts/${a.id}`, { seen: true }).catch(() => { a.seen = false; });
+  }
+  const t = alertType(a), at = new Date(alertTime(a)), way = alertWay(a);
+  const redraw = () => { move = null; alertPage(id, ids, back); };
+  const review = (body) => attempt("Couldn't Save That", async () => {
+    const r = await api("PATCH", `/v1/alerts/${a.id}`, body);
+    Object.assign(a, r.alert);
+    redraw();
+  })();
+  const tool = (name, label, onclick, on) => h("button", { type: "button", class: "action icon-action" + (on ? " on" : ""), title: label, "aria-label": label, "aria-pressed": on == null ? null : String(on), onclick }, glyph(name, 18, 2.1));
+  const nextId = ids[ids.indexOf(id) + 1];
+  const tips = alertTips(a);
+  const date = at.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: at.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const facts = [
+    a.childName ? ["Child", a.childName] : null,
+    a.appName ? ["App", a.appName] : null,
+    a.recipient && way !== "search" ? [way === "received" ? "From" : "To", a.recipient] : null,
+    ["When", `${date} at ${time}`],
+    a.deviceName ? ["Phone", a.deviceName] : null,
+  ].filter(Boolean);
+  const messageHead = a.kind === "photo" ? "Picture" : way === "search" ? "What They Searched For" : way === "received" ? "Message They Got" : a.kind === "place" ? "What Happened" : "Message They Sent";
+  const messageFoot = a.level === "alert" && way === "sent" && a.kind !== "photo" ? "They were warned it may be hurtful, and sent it anyway."
+    : a.level === "wellbeing" ? "This can be a sign they're struggling." : null;
+  show(h("div", { class: "alert-page" },
+    nav("", back, h("div", { class: "nav-tools" },
+      tool("bookmark", a.saved ? "Saved" : "Save", () => review({ saved: !a.saved }), a.saved),
+      tool("share", "Share", () => shareAlert(a)),
+      tool("trash", "Delete", () => deleteAlert(a, back)))),
+    h("div", { class: "alert-head" }, alertMark(a, 64),
+      h("div", { class: "grow" }, h("h1", { class: "large" + (a.level === "sos" ? " sos-title" : "") }, t.title),
+        h("div", { class: "sub" }, [a.childName, alertWhere(a)].filter(Boolean).join(" · ")))),
+    a.message ? section(messageHead, [h("div", { class: "row message-row" },
+      h("div", { class: "bubble " + (way === "received" ? "them" : way === "search" ? "search" : "me") },
+        way === "search" ? glyph("search", 16, 2.2) : null,
+        a.kind === "photo" ? h("span", {}, "The picture stayed on their phone. ReThink checked it there, and only tells you it may show nudity.") : h("span", {}, ...marked(a.message, a.reason))))],
+    messageFoot) : null,
+    section("Details", facts.map(([k, val]) => row(h("div", { class: "grow" }, k), h("div", { class: "value" }, val)))),
+    a.lat != null ? section(null, [linkRow(() => goMap({ pin: { lat: a.lat, lon: a.lon, title: a.childName ? `${a.childName}: ${t.title}` : t.title, at: alertTime(a), sos: a.level === "sos" } }),
+      icon("map-pin"), h("div", { class: "grow" }, "Show on Map"))]) : null,
+    tips.length ? section("What You Can Do", tips.map((tip, i) => row(h("div", { class: "tip-number" }, String(i + 1)), h("div", { class: "grow" }, tip)))) : null,
+    section("Was This Alert Helpful?", [h("div", { class: "row helpful" },
+      h("button", { type: "button", class: "btn secondary" + (a.helpful === true ? " picked" : ""), "aria-pressed": String(a.helpful === true), onclick: () => review({ helpful: a.helpful === true ? null : true }) }, glyph("thumbs-up", 18, 2.1), "Yes"),
+      h("button", { type: "button", class: "btn secondary" + (a.helpful === false ? " picked" : ""), "aria-pressed": String(a.helpful === false), onclick: () => review({ helpful: a.helpful === false ? null : false }) }, glyph("thumbs-down", 18, 2.1), "No"))],
+    a.helpful == null ? "It helps ReThink tell you about the right things." : "Thanks for letting us know."),
+    nextId != null && state.alerts.some((x) => x.id === nextId) ? h("div", { class: "buttons next-alert" },
+      h("button", { type: "button", class: "btn secondary", onclick: () => { move = "push"; state.view = () => alertPage(nextId, ids, back); state.view(); window.scrollTo(0, 0); } }, "Next Alert", glyph("chevron-right", 18, 2.2))) : null));
+}
+
+/** Shares an alert (to another parent, or the school), with the phone's or computer's own share sheet. */
+async function shareAlert(a) {
+  const at = new Date(alertTime(a));
+  const text = [`ReThink alert: ${alertType(a).title}`, [a.childName, alertWhere(a)].filter(Boolean).join(" · "),
+    `${at.toLocaleDateString()} ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`,
+    a.message && a.kind !== "photo" ? `"${a.message}"` : null].filter(Boolean).join("\n");
+  if (navigator.share) { try { await navigator.share({ title: "ReThink Alert", text }); } catch { /* closed */ } return; }
+  try { await navigator.clipboard.writeText(text); toast("Copied", "check"); } catch { tell("Couldn't Copy the Alert", "Your browser didn't allow it."); }
 }
 
 const THEME_ICON = { light: "sun", dark: "moon", system: "monitor" };

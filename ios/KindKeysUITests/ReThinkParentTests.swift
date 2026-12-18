@@ -149,8 +149,13 @@ final class ReThinkParentTests: XCTestCase {
     /// where it is on screen instead.
     private func press(_ e: XCUIElement) {
         declineSavePassword()
-        if !app.frame.contains(e.frame) { app.swipeUp() }
-        if e.isHittable { return e.tap() }
+        // Scroll towards it until it's fully on screen. Asking iOS 27 whether something off screen (or with
+        // no frame yet) can be hit fails the whole test, so that's only asked once it's in view.
+        for _ in 0..<4 where !onScreen(e) {
+            if e.frame.isEmpty || e.frame.minY >= app.frame.midY { app.swipeUp() } else { app.swipeDown() }
+            sleep(1)
+        }
+        if onScreen(e), e.isHittable { return e.tap() }
         // The List row around it is where iOS 27 really draws it (the element's own frame can be off).
         let id = e.identifier
         let cell = app.cells.containing(NSPredicate(format: "identifier == %@", id)).firstMatch
@@ -160,6 +165,11 @@ final class ReThinkParentTests: XCTestCase {
         } else {
             e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
+    }
+
+    private func onScreen(_ e: XCUIElement) -> Bool {
+        let f = e.frame
+        return !f.isEmpty && app.frame.contains(f)
     }
 
     /// iOS offers to save the new account's password in a sheet over the page, which takes the taps meant

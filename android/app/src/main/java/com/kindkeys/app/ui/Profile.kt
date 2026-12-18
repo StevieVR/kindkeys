@@ -50,7 +50,14 @@ object Photos {
     fun cached(id: String): Bitmap? = cache.get(id)
 
     /** Fetches picture [id] with this phone's sign-in (a parent's, or a linked child's phone), then [done] on the main thread. */
-    fun load(c: Context, id: String, done: (Bitmap?) -> Unit) {
+    fun load(c: Context, id: String, done: (Bitmap?) -> Unit) = fetch(c, id, "/v1/photos/$id", done)
+
+    /** An app's icon from the child's phone ([pkg], its package), as the child's phone sent it; cached like pictures. */
+    fun appIcon(c: Context, pkg: String, done: (Bitmap?) -> Unit) = fetch(c, "icon:$pkg", "/v1/icons/${android.net.Uri.encode(pkg)}", done)
+
+    fun cachedIcon(pkg: String): Bitmap? = cache.get("icon:$pkg")
+
+    private fun fetch(c: Context, id: String, path: String, done: (Bitmap?) -> Unit) {
         cache.get(id)?.let { return done(it) }
         waiting[id]?.let { it += done; return }
         waiting[id] = mutableListOf(done)
@@ -58,7 +65,7 @@ object Photos {
         val token = prefs.parentToken ?: prefs.deviceToken
         val api = prefs.api
         pool.execute {
-            val bmp = runCatching { api.bytes("/v1/photos/$id", token).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
+            val bmp = runCatching { api.bytes(path, token).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
             main.post {
                 if (bmp != null) cache.put(id, bmp)
                 waiting.remove(id)?.forEach { it(bmp) }

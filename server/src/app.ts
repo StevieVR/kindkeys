@@ -431,12 +431,32 @@ function childJson(ch: Row) {
   return { id: ch.id, name: ch.name, birthYear: ch.birth_year, birthDate: ch.birth_date ?? null, color: ch.color, photo: ch.photo ?? null, createdAt: ch.created_at };
 }
 
+/**
+ * What an alert is about, as Bark shows it: the phones say for the newer kinds (drugs, violence...); older alerts and
+ * the rest are worked out from how serious it was and where it came from.
+ */
+export const CATEGORIES = new Set(["bullying", "mental_health", "eating", "sexual", "drugs", "violence", "grooming",
+  "nudity", "sos", "places", "notice"]);
+const EATING = /pro ?ana|pro ?mia|thinspo|meanspo|starv|purg|throw up|make myself (sick|vomit)/i;
+export function categoryOf(level: string, kind: string | null, reason: string | null, given?: unknown): string {
+  if (typeof given === "string" && CATEGORIES.has(given)) return given;
+  if (level === "sos" || kind === "sos") return "sos";
+  if (kind === "place") return "places";
+  if (kind === "photo") return "nudity";
+  if (level === "info") return "notice";
+  if (level === "wellbeing") return EATING.test(reason ?? "") ? "eating" : "mental_health";
+  if (kind === "search") return "sexual";
+  return "bullying";
+}
+
 function alertJson(a: Row) {
   return {
     id: a.id, level: a.level, score: a.score, reason: a.reason, message: a.message, appName: a.app_name,
-    appPackage: a.app_package, recipient: a.recipient, occurredAt: a.occurred_at, receivedAt: a.received_at,
-    childId: a.child_id, childName: a.child_name ?? null, deviceId: a.device_id, deviceName: a.device_name ?? null,
-    platform: a.platform ?? null, kind: a.kind || "sent", lat: a.lat ?? null, lon: a.lon ?? null,
+    appPackage: a.app_package, appIcon: !!a.has_icon, recipient: a.recipient, occurredAt: a.occurred_at, receivedAt: a.received_at,
+    childId: a.child_id, childName: a.child_name ?? null, childPhoto: a.child_photo ?? null, deviceId: a.device_id,
+    deviceName: a.device_name ?? null, platform: a.platform ?? null, kind: a.kind || "sent", lat: a.lat ?? null, lon: a.lon ?? null,
+    category: a.category || categoryOf(a.level, a.kind, a.reason), seen: a.seen_at != null, saved: !!a.saved,
+    helpful: a.helpful == null ? null : !!a.helpful,
   };
 }
 
@@ -463,11 +483,12 @@ async function minutesOn(c: Ctx, childId: string, day: string): Promise<number> 
 
 async function addAlert(c: Ctx, dev: Row, level: string, message: string,
   extra: { reason?: string; kind?: string; lat?: number | null; lon?: number | null; at?: number } = {}) {
+  const reason = text(extra.reason, 100) || null;
   const r = await c.db.run(
-    `INSERT INTO alerts (family_id, child_id, device_id, level, message, reason, kind, lat, lon, received_at, occurred_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    dev.family_id, dev.child_id, dev.id, level, message, text(extra.reason, 100) || null, extra.kind ?? null,
-    extra.lat ?? null, extra.lon ?? null, c.now, extra.at ?? c.now);
+    `INSERT INTO alerts (family_id, child_id, device_id, level, message, reason, kind, lat, lon, received_at, occurred_at, category)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    dev.family_id, dev.child_id, dev.id, level, message, reason, extra.kind ?? null,
+    extra.lat ?? null, extra.lon ?? null, c.now, extra.at ?? c.now, categoryOf(level, extra.kind ?? null, reason));
   return r.lastId;
 }
 
@@ -951,7 +972,7 @@ async function childApps(c: Ctx, who: Parent): Promise<Result> {
     `SELECT a.package, MAX(a.name) AS name, MAX(a.category) AS category, MIN(a.first_seen) AS first_seen,
        (SELECT COALESCE(SUM(u.minutes), 0) FROM usage u JOIN devices d2 ON d2.id = u.device_id
           WHERE d2.child_id = ? AND u.day = ? AND u.package = a.package) AS today
-     FROM apps a JOIN devices d ON d.id = a.device_id WHERE d.child_id = ? GROUP BY a.package ORDER BY name COLLATE NOCASE`,
+     FROM apps a JOIN devices d ON d.id = a.device_id WHERE d.child_id = ? AND a.removed_at IS NULL GROUP BY a.package ORDER BY name COLLATE NOCASE`,
     ch.id, day, ch.id);
   const pending = await c.db.all("SELECT detail FROM requests WHERE child_id = ? AND kind = 'app' AND status = 'pending'", ch.id);
   const waiting = new Set(pending.map((r) => { try { return JSON.parse(r.detail).package } catch { return null } }));
@@ -1160,8 +1181,10 @@ async function commandDevice(c: Ctx, who: Parent): Promise<Result> {
 
 // ---- alerts and requests (as seen by parents) ------------------------------------------------------
 
-const ALERTS_SQL = `SELECT a.*, ch.name AS child_name, d.name AS device_name, d.platform FROM alerts a
-  LEFT JOIN children ch ON ch.id = a.child_id LEFT JOIN devices d ON d.id = a.device_id`;
+const ALERTS_SQL = `SELECT a.*, ch.name AS child_name, ch.photo AS child_photo, d.name AS device_name, d.platform,
+    i.package IS NOT NULL AS has_icon FROM alerts a
+  LEFT JOIN children ch ON ch.id = a.child_id LEFT JOIN devices d ON d.id = a.device_id
+  LEFT JOIN app_icons i ON i.family_id = a.family_id AND i.package = a.app_package`;
 
 async function alerts(c: Ctx, who: Parent): Promise<Result> {
   const after = Number(c.q.get("after") ?? 0) || 0;
@@ -1171,6 +1194,30 @@ async function alerts(c: Ctx, who: Parent): Promise<Result> {
     ? await c.db.all(`${ALERTS_SQL} WHERE a.family_id = ? AND a.child_id = ? AND a.id > ? ORDER BY a.id DESC LIMIT ?`, who.familyId, child, after, limit)
     : await c.db.all(`${ALERTS_SQL} WHERE a.family_id = ? AND a.id > ? ORDER BY a.id DESC LIMIT ?`, who.familyId, after, limit);
   return [200, { alerts: rows.map(alertJson) }];
+}
+
+/** A parent opened an alert, saved it (or not), or said whether its advice helped. */
+async function reviewAlert(c: Ctx, who: Parent): Promise<Result> {
+  const id = Number(c.p[0]);
+  const a = await c.db.first("SELECT id FROM alerts WHERE id = ? AND family_id = ?", id, who.familyId);
+  if (!a) throw new HttpError(404, "No such alert.");
+  const b = c.body ?? {};
+  if (b.seen === true) await c.db.run("UPDATE alerts SET seen_at = COALESCE(seen_at, ?) WHERE id = ?", c.now, id);
+  if (b.seen === false) await c.db.run("UPDATE alerts SET seen_at = NULL WHERE id = ?", id);
+  if (typeof b.saved === "boolean") await c.db.run("UPDATE alerts SET saved = ? WHERE id = ?", b.saved ? 1 : 0, id);
+  if (b.helpful === null || typeof b.helpful === "boolean") {
+    await c.db.run("UPDATE alerts SET helpful = ? WHERE id = ?", b.helpful === null ? null : b.helpful ? 1 : 0, id);
+  }
+  const row = await c.db.first(`${ALERTS_SQL} WHERE a.id = ?`, id);
+  return [200, { alert: alertJson(row) }];
+}
+
+/** Every alert (or one child's) marked as opened. */
+async function readAllAlerts(c: Ctx, who: Parent): Promise<Result> {
+  const child = typeof c.body?.childId === "string" ? c.body.childId : null;
+  if (child) await c.db.run("UPDATE alerts SET seen_at = ? WHERE family_id = ? AND child_id = ? AND seen_at IS NULL", c.now, who.familyId, child);
+  else await c.db.run("UPDATE alerts SET seen_at = ? WHERE family_id = ? AND seen_at IS NULL", c.now, who.familyId);
+  return ok;
 }
 
 async function deleteAlert(c: Ctx, who: Parent): Promise<Result> {
@@ -1300,7 +1347,7 @@ async function postAlert(c: Ctx, dev: Row): Promise<Result> {
   if (!LEVELS.has(a.level) || typeof a.message !== "string" || !a.message.trim()) throw new HttpError(400, "level and message are required");
   await deviceLimit(c, dev, "alerts", 120);
   const kind = a.kind === undefined || a.kind === null ? "sent" : String(a.kind);
-  if (!["sent", "incoming", "search"].includes(kind)) throw new HttpError(400, "Unknown kind of alert.");
+  if (!["sent", "incoming", "search", "photo"].includes(kind)) throw new HttpError(400, "Unknown kind of alert.");
   const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
   const policy = readPolicy(ch?.policy ?? null);
   if (a.level === "wellbeing" && !policy.keyboard.wellbeing) return [202, { ignored: true }];
@@ -1310,13 +1357,15 @@ async function postAlert(c: Ctx, dev: Row): Promise<Result> {
   // A search is what the alert is about, so it's always shown; messages follow "Include the Message".
   const message = policy.keyboard.shareText || a.level === "info" || kind === "search" ? a.message.slice(0, 2000) : "(The message itself isn't shared.)";
   const score = num(a.score);
+  const reason = text(a.reason, 100) || null;
   const r = await c.db.run(
     `INSERT OR IGNORE INTO alerts (family_id, child_id, device_id, client_id, level, score, reason, message, app_name, app_package,
-       recipient, occurred_at, received_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       recipient, occurred_at, received_at, kind, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     dev.family_id, dev.child_id, dev.id, text(a.clientId ?? a.client_id, 64) || null, a.level,
-    score !== null && score >= 0 && score <= 1 ? score : null, text(a.reason, 100) || null, message,
+    score !== null && score >= 0 && score <= 1 ? score : null, reason, message,
     text(a.appName ?? a.app_name, 100) || null, text(a.appPackage ?? a.app_package, 200) || null,
-    text(a.recipient, 100) || null, Math.min(c.now, num(a.occurredAt) ?? c.now), c.now, kind === "sent" ? null : kind);
+    text(a.recipient, 100) || null, Math.min(c.now, num(a.occurredAt) ?? c.now), c.now, kind === "sent" ? null : kind,
+    categoryOf(a.level, kind, reason, a.category));
   if (r.changes && urgent(a.level)) await tellParents(c, dev.family_id);
   return [201, { id: r.changes ? r.lastId : null, duplicate: !r.changes }];
 }
@@ -1368,7 +1417,11 @@ async function postUsage(c: Ctx, dev: Row): Promise<Result> {
 async function postApps(c: Ctx, dev: Row): Promise<Result> {
   if (!Array.isArray(c.body.apps)) throw new HttpError(400, "apps is required");
   await deviceLimit(c, dev, "apps", 30);
-  const known = new Set((await c.db.all("SELECT package FROM apps WHERE device_id = ?", dev.id)).map((r) => r.package));
+  // Every app this phone has had, even ones gone for now: Android stops listing an app for a moment while it
+  // updates, and that mustn't make it a new app that needs a parent's OK again.
+  const had = await c.db.all("SELECT package, removed_at FROM apps WHERE device_id = ?", dev.id);
+  const known = new Set(had.map((r) => r.package));
+  const present = new Set(had.filter((r) => r.removed_at == null).map((r) => r.package));
   const firstTime = known.size === 0;
   const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
   const policy = readPolicy(ch?.policy ?? null);
@@ -1380,15 +1433,44 @@ async function postApps(c: Ctx, dev: Row): Promise<Result> {
     const name = text(a.name, 100) || pkg;
     await c.db.run(
       `INSERT INTO apps (device_id, package, name, category, first_seen) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT (device_id, package) DO UPDATE SET name = excluded.name, category = excluded.category`,
+       ON CONFLICT (device_id, package) DO UPDATE SET name = excluded.name, category = excluded.category, removed_at = NULL`,
       dev.id, pkg, name, text(a.category, 40) || null, c.now);
+    const icon = iconData(a.icon);
+    if (icon) {
+      await c.db.run(
+        `INSERT INTO app_icons (family_id, package, data, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (family_id, package) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+        dev.family_id, pkg, icon, c.now);
+    }
     if (!firstTime && !known.has(pkg) && policy.apps.approveNew && !policy.apps.alwaysAllowed.includes(pkg)) {
       await c.db.run("INSERT INTO requests (family_id, child_id, device_id, kind, detail, status, created_at) VALUES (?, ?, ?, 'app', ?, 'pending', ?)",
         dev.family_id, dev.child_id, dev.id, JSON.stringify({ package: pkg, name }), c.now);
     }
   }
-  for (const pkg of known) if (!seen.has(pkg)) await c.db.run("DELETE FROM apps WHERE device_id = ? AND package = ?", dev.id, pkg);
-  return ok;
+  for (const pkg of present) if (!seen.has(pkg)) await c.db.run("UPDATE apps SET removed_at = ? WHERE device_id = ? AND package = ?", c.now, dev.id, pkg);
+  // Which apps the server has no icon for yet, so the phone sends just those next time.
+  const icons = new Set((await c.db.all("SELECT package FROM app_icons WHERE family_id = ?", dev.family_id)).map((r) => r.package));
+  return [200, { ok: true, needIcons: [...seen].filter((p) => !icons.has(p)) }];
+}
+
+const MAX_ICON = 12 * 1024; // bytes: the phone sends 96 px PNGs of 2 to 8 KB
+
+/** An app's icon as sent: a small base64 PNG, or null if it isn't one. */
+function iconData(v: unknown): string | null {
+  if (typeof v !== "string" || !v || v.length > MAX_ICON * 1.4) return null;
+  const b64 = v.replace(/^data:image\/png;base64,/, "").replace(/\s/g, "");
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64) || b64.length * 0.75 > MAX_ICON) return null;
+  return b64.startsWith("iVBORw0KGgo") ? b64 : null; // a PNG's first bytes
+}
+
+/** An app's icon, for anyone in the family whose phone has the app. */
+async function getIcon(c: Ctx, who: Parent): Promise<Result> {
+  const r = await c.db.first("SELECT data FROM app_icons WHERE family_id = ? AND package = ?", who.familyId, decodeURIComponent(c.p[0]));
+  if (!r) throw new HttpError(404, "No icon for that app.");
+  const bytes = Uint8Array.from(atob(r.data), (ch) => ch.charCodeAt(0));
+  return [200, new Response(bytes, { headers: {
+    "Content-Type": "image/png", "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff",
+  } })];
 }
 
 async function postLocation(c: Ctx, dev: Row): Promise<Result> {
@@ -1533,6 +1615,9 @@ const ROUTES: Route[] = [
   ["POST", new RegExp(`^/v1/devices/${ID}/commands$`), "parent", commandDevice],
   ["GET", /^\/v1\/alerts$/, "parent", alerts],
   ["DELETE", /^\/v1\/alerts\/(\d+)$/, "parent", deleteAlert],
+  ["PATCH", /^\/v1\/alerts\/(\d+)$/, "parent", reviewAlert],
+  ["POST", /^\/v1\/alerts\/read$/, "parent", readAllAlerts],
+  ["GET", /^\/v1\/icons\/([A-Za-z0-9._%-]{1,200})$/, "parent", getIcon],
   ["GET", /^\/v1\/requests$/, "parent", requests],
   ["POST", /^\/v1\/requests\/(\d+)$/, "parent", decide],
   ["GET", /^\/v1\/feed$/, "parent", feed],

@@ -114,6 +114,7 @@ class Glyph(ctx: Context, name: String, private var color: Int, filled: Boolean 
             "bell" to R.drawable.ms_notifications_fill1,
             "gear" to R.drawable.ms_settings_fill1,
             "map" to R.drawable.ms_map_fill1,
+            "bookmark" to R.drawable.ms_bookmark_fill1,
         )
         private val OUTLINED = mapOf(
             "circle" to R.drawable.ms_circle,
@@ -171,6 +172,19 @@ class Glyph(ctx: Context, name: String, private var color: Int, filled: Boolean 
             "backspace" to R.drawable.ms_backspace,
             "phone" to R.drawable.ms_call,
             "map" to R.drawable.ms_map,
+            "bookmark" to R.drawable.ms_bookmark,
+            "share" to R.drawable.ms_share,
+            "hand.thumbsup" to R.drawable.ms_thumb_up,
+            "hand.thumbsdown" to R.drawable.ms_thumb_down,
+            "checkmark.all" to R.drawable.ms_done_all,
+            "arrow.updown" to R.drawable.ms_swap_vert,
+            "fork.knife" to R.drawable.ms_restaurant,
+            "eye.slash" to R.drawable.ms_visibility_off,
+            "photo" to R.drawable.ms_image,
+            "bolt" to R.drawable.ms_bolt,
+            "bubble.warning" to R.drawable.ms_sms_failed,
+            "person.slash" to R.drawable.ms_person_off,
+            "pill" to R.drawable.ms_pill,
         )
 
         fun resource(name: String, filled: Boolean = false) =
@@ -849,9 +863,9 @@ class Page(
     }
 
     /** Shimmering grey rows where the page's own will be, while it loads; the content fades in over them. */
-    fun loading() {
+    fun loading(plan: List<Bones> = Bones.DEFAULT) {
         root.tag = LOADING
-        add(Skeleton(ctx)).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = ctx.dp(8) }
+        add(Skeleton(ctx, plan)).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = ctx.dp(8) }
     }
 
     companion object {

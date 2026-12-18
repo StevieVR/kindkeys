@@ -304,6 +304,16 @@ if [ "$FLOW" = true ]; then
   wait $rec 2>/dev/null
   # Every screenshot the test attached, in case writing them to the folder didn't work.
   xcrun xcresulttool export attachments --path "$RESULTS/flow.xcresult" --output-path "$OUT/attachments" > /dev/null 2>&1
+  # ReThink's icon: on the Home Screen in light and dark, and the flat pictures Xcode made from it for older iOS.
+  xcrun simctl terminate "$UDID" com.kindkeys.app > /dev/null 2>&1
+  mkdir -p "$OUT/icon"
+  for look in light dark; do
+    xcrun simctl ui "$UDID" appearance $look
+    sleep 2
+    xcrun simctl io "$UDID" screenshot "$OUT/icon/home-$look.png" > /dev/null 2>&1
+  done
+  xcrun simctl ui "$UDID" appearance light
+  cp build/Build/Products/Debug-iphonesimulator/KindKeys.app/AppIcon*.png "$OUT/icon/" 2>/dev/null || note "no flat icon pictures in the app"
 fi
 
 if [ "$HEIGHTS" = true ]; then

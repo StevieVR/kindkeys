@@ -164,10 +164,25 @@ object Sync {
         }
         val apps = Usage.apps(c)
         val names = apps.map { it.pkg }.toSet()
-        if (names != prefs.knownApps || System.currentTimeMillis() - prefs.lastAppsUpload > 12 * 3600_000L) {
-            val list = JSONArray().apply { apps.forEach { put(JSONObject().put("package", it.pkg).put("name", it.name).put("category", it.category)) } }
-            api.post("/v1/device/apps", token, JSONObject().put("apps", list))
-            prefs.knownApps = names
+        // Each app's icon goes up once, for the parent's alerts and screen time: a few at a time (a request can't be
+        // big), the ones the server says it still needs, until it has them all.
+        val needIcons = if (prefs.iconsAsked) prefs.needIcons else names
+        if (names != prefs.uploadedApps || needIcons.any { it in names } || System.currentTimeMillis() - prefs.lastAppsUpload > 12 * 3600_000L) {
+            var room = 40 * 1024
+            val list = JSONArray().apply {
+                apps.forEach { a ->
+                    val o = JSONObject().put("package", a.pkg).put("name", a.name).put("category", a.category)
+                    if (a.pkg in needIcons && room > 0) Usage.iconPng(c, a.pkg)?.let { o.put("icon", it); room -= it.length }
+                    put(o)
+                }
+            }
+            val reply = api.post("/v1/device/apps", token, JSONObject().put("apps", list))
+            prefs.needIcons = reply.optJSONArray("needIcons")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
+            prefs.iconsAsked = true
+            prefs.uploadedApps = names
+            // Apps once seen stay known, even while one is being updated (Android stops listing it for a moment),
+            // so an update never makes an app "new" and needing a parent's OK again.
+            prefs.knownApps = prefs.knownApps + names
             prefs.lastAppsUpload = System.currentTimeMillis()
             if (prefs.rules.approveNew) apply(c, api.post("/v1/device/checkin", token, body.put("policyVersion", prefs.policyVersion)))
         }

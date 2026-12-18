@@ -32,7 +32,7 @@ class IncomingWatch : NotificationListenerService() {
             val id = hash("${sbn.packageName}|$sender|$time|$text")
             if (!seen.add(id)) continue
             while (seen.size > 500) seen.remove(seen.first())
-            val v = classifier.classify(text)
+            val v = Topics.judge(classifier.classify(text), text)
             if (!v.notifyParent) continue
             val rules = prefs.rules
             if (v.apiLevel == "wellbeing" && !rules.wellbeingAlerts) continue
@@ -41,6 +41,7 @@ class IncomingWatch : NotificationListenerService() {
                 JSONObject()
                     .put("clientId", "in-$id")
                     .put("kind", "incoming")
+                    .put("category", v.category)
                     .put("level", v.apiLevel)
                     .put("score", v.score)
                     .put("reason", v.reason)

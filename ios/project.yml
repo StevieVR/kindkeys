@@ -18,6 +18,14 @@ targets:
     platform: iOS
     sources:
       - path: KindKeys
+        excludes:
+          - "AppIcon.icon"
+          - "AppIcon.icon/**"
+      # The app's icon in Liquid Glass, made the way Icon Composer saves one (icon.json and its layers). Xcode makes
+      # the flat pictures older iOS versions need from it. Listed on its own so it's one file, not a folder of them.
+      - path: KindKeys/AppIcon.icon
+        type: file
+        buildPhase: resources
       - path: Shared
         excludes:
           - "Resources/emoji.json"

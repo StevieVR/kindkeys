@@ -19,6 +19,19 @@ enum PhotoCache {
         return image
     }
 
+    /// An app's icon on the child's Android phone (sent by that phone), by its package.
+    static func cachedIcon(_ package: String) -> UIImage? { cached("icon:" + package) }
+
+    static func loadIcon(_ package: String) async -> UIImage? {
+        if let hit = cachedIcon(package) { return hit }
+        let store = SharedStore.shared
+        let path = "/v1/icons/" + (package.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "._-"))) ?? package)
+        guard let data = try? await store.api.data(path, token: store.parentToken),
+              let image = UIImage(data: data) else { return nil }
+        cache.setObject(image, forKey: ("icon:" + package) as NSString)
+        return image
+    }
+
     static func clear() { cache.removeAllObjects() }
 
     /// A chosen picture made ready to send: the right way up, the middle square, 256 pixels across, as a JPEG

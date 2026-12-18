@@ -207,10 +207,33 @@ class SuccessCheck(ctx: Context, private val sizeDp: Int = 72) : View(ctx) {
 }
 
 /**
- * Grey rows standing in for a page that's still loading, with a soft light drifting over them; the page's
- * content fades in over them when it arrives.
+ * What a loading page will hold, top to bottom, so its grey shapes look like the page that comes: a child's
+ * picture and name, a screen time card, filter chips, or a group of rows (each row led by a round picture, an
+ * app's icon, an alert's app icon with the child on its corner, a symbol, or nothing).
  */
-class Skeleton(ctx: Context, private val rows: Int = 3) : View(ctx) {
+sealed class Bones(val height: Int) {
+    class Hero : Bones(84 + 12 + 28 + 2 + 18 + 22)
+    class Chart : Bones(30 + 248 + 24)
+    class Chips : Bones(36 + 20)
+    class Rows(val count: Int, val lead: Lead = Lead.SYMBOL, val header: Boolean = true) :
+        Bones((if (header) 30 else 0) + count * (lead.row + 2) - 2 + 24)
+    enum class Lead(val row: Int) { NONE(56), SYMBOL(64), FACE(76), APP(64), ALERT(96) }
+
+    companion object {
+        val DEFAULT = listOf(Rows(3), Rows(2))
+        /** The Family tab: the children, each with their picture, then Add Child. */
+        val FAMILY = listOf(Rows(2, Lead.FACE, header = false), Rows(1, header = false))
+        /** A child's page: their picture and name, screen time, phones, then limits. */
+        val CHILD = listOf(Hero(), Chart(), Rows(1), Rows(3))
+        /** The alerts list: the filters, then alerts. */
+        val ALERTS = listOf(Chips(), Rows(4, Lead.ALERT))
+        /** A child's apps, each with its icon. */
+        val APPS = listOf(Rows(6, Lead.APP))
+    }
+}
+
+/** Shimmering grey shapes in the shape of the page to come ([plan]), while it loads; the page fades in over them. */
+class Skeleton(ctx: Context, private val plan: List<Bones> = Bones.DEFAULT) : View(ctx) {
     private val base = ctx.col(R.color.indicator)
     private val light = blendColors(base, ctx.col(R.color.card), 0.8f)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -227,8 +250,7 @@ class Skeleton(ctx: Context, private val rows: Int = 3) : View(ctx) {
 
     init { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
 
-    override fun onMeasure(w: Int, h: Int) =
-        setMeasuredDimension(MeasureSpec.getSize(w), context.dp(30 + rows * 66 + 30 + 2 * 66))
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), context.dp(plan.sumOf { it.height }))
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         // A slanted band of light: it reads as softer and less mechanical than a straight one.
@@ -238,30 +260,75 @@ class Skeleton(ctx: Context, private val rows: Int = 3) : View(ctx) {
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!Motion.reduced(context)) anim.start() }
     override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
 
+    private fun d(v: Float) = context.dpf(v)
+    private fun line(x: Float, y: Float, w: Float, h: Float, c: Canvas) { r.set(x, y, x + w, y + h); c.drawRoundRect(r, 99f, 99f, paint) }
+    /** A card in the page's segmented style: rounder outside corners, small inner ones. */
+    private fun piece(top: Float, h: Float, first: Boolean, last: Boolean, c: Canvas) {
+        val o = d(16f); val i = d(4f)
+        val t = if (first) o else i; val b = if (last) o else i
+        c.drawPath(Path().apply { addRoundRect(RectF(0f, top, width.toFloat(), top + h), floatArrayOf(t, t, t, t, b, b, b, b), Path.Direction.CW) }, card)
+    }
+
     override fun onDraw(c: Canvas) {
         m.setTranslate(width * shift - width * 0.3f, 0f)
         paint.shader?.setLocalMatrix(m)
+        val w = width.toFloat()
         var y = 0f
-        fun group(n: Int, header: Float) {
-            r.set(context.dpf(16f), y + context.dpf(4f), context.dpf(16f) + width * header, y + context.dpf(16f)); c.drawRoundRect(r, 99f, 99f, paint)
-            y += context.dpf(30f)
-            for (i in 0 until n) {
-                val top = y + i * context.dpf(66f)
-                val outer = context.dpf(20f); val inner = context.dpf(4f)
-                val radii = floatArrayOf(
-                    if (i == 0) outer else inner, if (i == 0) outer else inner, if (i == 0) outer else inner, if (i == 0) outer else inner,
-                    if (i == n - 1) outer else inner, if (i == n - 1) outer else inner, if (i == n - 1) outer else inner, if (i == n - 1) outer else inner)
-                val p = Path().apply { addRoundRect(RectF(0f, top, width.toFloat(), top + context.dpf(64f)), radii, Path.Direction.CW) }
-                c.drawPath(p, card)
-                val cy = top + context.dpf(32f)
-                c.drawCircle(context.dpf(28f), cy, context.dpf(12f), paint)
-                r.set(context.dpf(56f), cy - context.dpf(12f), context.dpf(56f) + width * (0.55f - 0.08f * (i % 2)), cy - context.dpf(2f)); c.drawRoundRect(r, 99f, 99f, paint)
-                r.set(context.dpf(56f), cy + context.dpf(4f), context.dpf(56f) + width * (0.32f + 0.06f * (i % 3)), cy + context.dpf(12f)); c.drawRoundRect(r, 99f, 99f, paint)
+        for (b in plan) {
+            when (b) {
+                is Bones.Hero -> {
+                    c.drawCircle(w / 2, y + d(42f), d(42f), paint)
+                    line(w / 2 - d(64f), y + d(96f) + d(6f), d(128f), d(20f), c)
+                    line(w / 2 - d(30f), y + d(96f) + d(36f), d(60f), d(12f), c)
+                }
+                is Bones.Chart -> {
+                    line(d(16f), y + d(4f), w * 0.24f, d(12f), c)
+                    val top = y + d(30f)
+                    piece(top, d(248f), first = true, last = true, c = c)
+                    line(d(16f), top + d(18f), w * 0.22f, d(12f), c)
+                    r.set(d(16f), top + d(40f), d(16f) + w * 0.34f, top + d(68f)); c.drawRoundRect(r, d(8f), d(8f), paint)
+                    val heights = floatArrayOf(0.44f, 0.7f, 0.52f, 0.86f, 0.6f, 0.3f, 0.76f)
+                    val gap = d(8f); val bw = (w - d(32f) - gap * 6) / 7; val floor = top + d(226f); val tall = d(130f)
+                    heights.forEachIndexed { k, x ->
+                        r.set(d(16f) + k * (bw + gap), floor - tall * x, d(16f) + k * (bw + gap) + bw, floor); c.drawRoundRect(r, d(6f), d(6f), paint)
+                    }
+                }
+                is Bones.Chips -> {
+                    var x = 0f
+                    for (cw in floatArrayOf(56f, 96f, 88f, 110f, 120f)) { r.set(x, y, x + d(cw), y + d(36f)); c.drawRoundRect(r, d(10f), d(10f), paint); x += d(cw) + d(8f) }
+                }
+                is Bones.Rows -> {
+                    if (b.header) { line(d(16f), y + d(4f), w * 0.22f, d(12f), c); y += d(30f) }
+                    val rh = d(b.lead.row.toFloat())
+                    for (i in 0 until b.count) {
+                        val top = y + i * (rh + d(2f))
+                        piece(top, rh, i == 0, i == b.count - 1, c)
+                        val cy = top + rh / 2
+                        val x = when (b.lead) {
+                            Bones.Lead.NONE -> d(16f)
+                            Bones.Lead.SYMBOL -> { c.drawCircle(d(28f), cy, d(12f), paint); d(56f) }
+                            Bones.Lead.FACE -> { c.drawCircle(d(38f), cy, d(22f), paint); d(76f) }
+                            Bones.Lead.APP -> { r.set(d(16f), cy - d(20f), d(56f), cy + d(20f)); c.drawRoundRect(r, d(10f), d(10f), paint); d(72f) }
+                            Bones.Lead.ALERT -> {
+                                r.set(d(16f), top + d(14f), d(60f), top + d(58f)); c.drawRoundRect(r, d(11f), d(11f), paint)
+                                c.drawCircle(d(60f), top + d(58f), d(13f), card); c.drawCircle(d(60f), top + d(58f), d(11f), paint)
+                                d(88f)
+                            }
+                        }
+                        val room = w - x - d(16f)
+                        if (b.lead == Bones.Lead.ALERT) {
+                            line(x, top + d(16f), room * (0.5f - 0.06f * (i % 3)), d(14f), c)
+                            line(x, top + d(40f), room * 0.7f, d(10f), c)
+                            line(x, top + d(60f), room * 0.9f, d(10f), c)
+                        } else {
+                            line(x, cy - d(12f), room * (0.62f - 0.1f * (i % 2)), d(10f), c)
+                            line(x, cy + d(4f), room * (0.38f + 0.07f * (i % 3)), d(8f), c)
+                        }
+                    }
+                }
             }
-            y += n * context.dpf(66f) + context.dpf(22f)
+            y += d(b.height.toFloat()) - (if (b is Bones.Rows && b.header) d(30f) else 0f)
         }
-        group(rows, 0.22f)
-        group(2, 0.16f)
     }
 }
 

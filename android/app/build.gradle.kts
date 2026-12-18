@@ -40,8 +40,13 @@ android {
     }
 
     buildTypes {
+        // Plain http is only for a test server on this computer or home network, which only a test build can use.
+        debug {
+            manifestPlaceholders["cleartext"] = "true"
+        }
         release {
             isMinifyEnabled = false
+            manifestPlaceholders["cleartext"] = "false"
         }
     }
 

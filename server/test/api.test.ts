@@ -30,7 +30,8 @@ function server() {
       push: { send: async (t, data) => { pushed.push({ token: t, data }); return gone.has(t) ? "gone" : "ok" } },
       later: (p) => { pending.push(p) } });
     assert.ok(r, `${path} isn't an API path`);
-    return { status: r.status, body: (await r.json()) as any };
+    const json = (r.headers.get("Content-Type") ?? "").includes("json");
+    return { status: r.status, body: (json ? await r.json() : new Uint8Array(await r.arrayBuffer())) as any };
   }
   /** Waits for what the server does after answering (sending wake-ups). */
   const settle = async () => { while (pending.length) await pending.shift(); };
@@ -399,6 +400,71 @@ test("alerts follow the parent's choices", async () => {
   assert.equal(after.body.alerts[0].message, "(The message itself isn't shared.)");
   assert.equal((await s.call("DELETE", `/v1/alerts/${after.body.alerts[0].id}`, undefined, token)).status, 200);
   assert.equal((await s.call("POST", "/v1/device/alerts", { level: "nope", message: "x" }, deviceToken)).status, 400);
+});
+
+test("alerts say what they're about, and can be opened, saved and rated", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  const post = (body: Record<string, unknown>) => s.call("POST", "/v1/device/alerts", body, deviceToken);
+  await post({ level: "alert", message: "you are awful", clientId: "c1", appName: "Discord", appPackage: "com.discord", recipient: "Jordan" });
+  await post({ level: "wellbeing", message: "i want to die", clientId: "c2" });
+  await post({ level: "wellbeing", message: "pro ana tips", reason: "pro ana", kind: "search", clientId: "c3" });
+  await post({ level: "alert", message: "corn hub", kind: "search", clientId: "c4" });
+  await post({ level: "alert", message: "wanna buy some weed", category: "drugs", clientId: "c5" });
+  await post({ level: "alert", message: "x", category: "made-up", clientId: "c6" });
+  const list = (await s.call("GET", "/v1/alerts", undefined, token)).body.alerts;
+  const by = (id: string) => list.find((a: any) => a.message === id);
+  assert.equal(by("you are awful").category, "bullying");
+  assert.equal(by("you are awful").recipient, "Jordan");
+  assert.equal(by("i want to die").category, "mental_health");
+  assert.equal(by("pro ana tips").category, "eating");
+  assert.equal(by("corn hub").category, "sexual");
+  assert.equal(by("wanna buy some weed").category, "drugs");
+  assert.equal(by("x").category, "bullying"); // a category the server doesn't know is worked out instead
+  assert.equal(by("you are awful").seen, false);
+  assert.equal(by("you are awful").saved, false);
+  assert.equal(by("you are awful").helpful, null);
+
+  const id = by("you are awful").id;
+  const opened = await s.call("PATCH", `/v1/alerts/${id}`, { seen: true, saved: true, helpful: true }, token);
+  assert.equal(opened.status, 200);
+  assert.deepEqual([opened.body.alert.seen, opened.body.alert.saved, opened.body.alert.helpful], [true, true, true]);
+  assert.equal((await s.call("PATCH", `/v1/alerts/${id}`, { saved: false, helpful: null }, token)).body.alert.saved, false);
+  assert.equal((await s.call("PATCH", "/v1/alerts/99999", { seen: true }, token)).status, 404);
+  await s.call("POST", "/v1/alerts/read", {}, token);
+  assert.ok((await s.call("GET", "/v1/alerts", undefined, token)).body.alerts.every((a: any) => a.seen));
+
+  // Another family can't open, save or rate this family's alerts.
+  const other = await parentWithChild(s, "other@example.com");
+  assert.equal((await s.call("PATCH", `/v1/alerts/${id}`, { saved: true }, other.token)).status, 404);
+});
+
+test("apps keep their place through an update, and their icons are the family's own", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const first = await s.call("POST", "/v1/device/apps", { apps: [{ package: "com.discord", name: "Discord" }, { package: "com.example.game", name: "Game" }] }, deviceToken);
+  assert.deepEqual(first.body.needIcons.sort(), ["com.discord", "com.example.game"]);
+  await s.call("PUT", `/v1/children/${childId}/policy`, { apps: { approveNew: true } }, token);
+  // Discord is updating: Android doesn't list it for a moment, then it's back.
+  await s.call("POST", "/v1/device/apps", { apps: [{ package: "com.example.game", name: "Game" }] }, deviceToken);
+  assert.deepEqual((await s.call("GET", `/v1/children/${childId}/apps`, undefined, token)).body.apps.map((a: any) => a.package), ["com.example.game"]);
+  const back = await s.call("POST", "/v1/device/apps", { apps: [{ package: "com.discord", name: "Discord", icon: png }, { package: "com.example.game", name: "Game", icon: "not a picture" }] }, deviceToken);
+  assert.deepEqual(back.body.needIcons, ["com.example.game"]);
+  assert.deepEqual((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.pendingApps, []); // not new: no OK needed
+  assert.equal((await s.call("GET", "/v1/requests", undefined, token)).body.requests.filter((r: any) => r.kind === "app").length, 0);
+  assert.equal((await s.call("GET", `/v1/children/${childId}/apps`, undefined, token)).body.apps.length, 2);
+
+  const icon = await s.call("GET", "/v1/icons/com.discord", undefined, token);
+  assert.equal(icon.status, 200);
+  assert.equal(icon.body[1], 0x50); // "P" of PNG
+  assert.equal((await s.call("GET", "/v1/icons/com.example.game", undefined, token)).status, 404);
+  await s.call("POST", "/v1/device/alerts", { level: "alert", message: "mean", appPackage: "com.discord", appName: "Discord", clientId: "a1" }, deviceToken);
+  assert.equal((await s.call("GET", "/v1/alerts", undefined, token)).body.alerts[0].appIcon, true);
+  const other = await parentWithChild(s, "other@example.com");
+  assert.equal((await s.call("GET", "/v1/icons/com.discord", undefined, other.token)).status, 404);
 });
 
 test("asking for more time, a new app and a website", async () => {

@@ -217,6 +217,20 @@ object Usage {
             }.sortedBy { it.name.lowercase() }
     }
 
+    /** An app's icon as a small PNG (64 px), base64, for the parent to see beside its alerts. */
+    fun iconPng(c: Context, pkg: String): String? = runCatching {
+        val d = c.packageManager.getApplicationIcon(pkg)
+        val size = 64
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        d.setBounds(0, 0, size, size)
+        d.draw(canvas)
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        bmp.recycle()
+        out.toByteArray().takeIf { it.size <= 10 * 1024 }?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }
+    }.getOrNull()
+
     fun label(c: Context, pkg: String): String = runCatching {
         c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault(if (".settings" in pkg) "Settings" else pkg)

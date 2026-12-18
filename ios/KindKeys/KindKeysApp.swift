@@ -217,6 +217,27 @@ final class AppModel: ObservableObject {
         await refreshFamily()
     }
 
+    /// Saves what a parent did with an alert: opened it, saved it, or said whether it helped (nil: no answer).
+    func reviewAlert(_ id: Int, _ body: [String: Any]) async {
+        guard let token else { return }
+        struct Reply: Codable { let alert: AlertItem }
+        if let r: Reply = try? await api.post("/v1/alerts/\(id)", method: "PATCH", token: token, json: body),
+           let i = alerts.firstIndex(where: { $0.id == id }) { alerts[i] = r.alert }
+    }
+
+    /// An alert opened: it's no longer new, here at once and for the family's other parents.
+    func markSeen(_ a: AlertItem) {
+        guard a.seen != true, let i = alerts.firstIndex(where: { $0.id == a.id }) else { return }
+        alerts[i].seen = true
+        Task { await reviewAlert(a.id, ["seen": true]) }
+    }
+
+    func readAllAlerts(childId: String?) async {
+        guard let token else { return }
+        for i in alerts.indices where childId == nil || alerts[i].childId == childId { alerts[i].seen = true }
+        try? await api.call("POST", "/v1/alerts/read", token: token, json: childId.map { ["childId": $0] } ?? [:])
+    }
+
     func deleteAlert(_ a: AlertItem) async {
         guard let token else { return }
         alerts.removeAll { $0.id == a.id }

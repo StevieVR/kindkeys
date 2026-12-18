@@ -48,9 +48,15 @@ class WarningOverlay(private val service: AccessibilityService, private val list
     /** Is anything of the warning on screen? */
     val showing get() = card != null || shield != null
 
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val hideLater = Runnable { hideNow() }
+
     /** [keyboardTop]: where the on-screen keyboard starts, if it's open; the card never covers its keys. */
     fun show(verdict: Verdict, fieldBounds: Rect, sendBounds: Rect?, parentWillKnow: Boolean, minimized: Boolean, keyboardTop: Int? = null) {
-        val key = "${verdict.level}|$parentWillKnow|$minimized|$confirming"
+        main.removeCallbacks(hideLater) // back before a "soon" hide happened: it simply stays, no flicker
+        // The card is made again only when what it says changes (a worry about the child, or "Are you sure?"),
+        // not each time the next word makes the message a little more or less hurtful.
+        val key = "${verdict.level == Level.WELLBEING}|$parentWillKnow|$minimized|$confirming"
         if (card == null || key != lastKey) {
             removeCard()
             if (!minimized || confirming) addCard(verdict, parentWillKnow)
@@ -60,7 +66,20 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         updateShield(sendBounds, verdict)
     }
 
-    fun hide() {
+    /**
+     * Takes the warning away: at once, or [soon] (in a moment, unless it's shown again first), for what may only
+     * last an instant, like the text box being unreadable for a moment while the app redraws.
+     */
+    fun hide(soon: Boolean = false) {
+        if (soon) {
+            if (showing) { main.removeCallbacks(hideLater); main.postDelayed(hideLater, 450) }
+            return
+        }
+        main.removeCallbacks(hideLater)
+        hideNow()
+    }
+
+    private fun hideNow() {
         confirming = false
         removeCard(fade = true)
         removeShield()

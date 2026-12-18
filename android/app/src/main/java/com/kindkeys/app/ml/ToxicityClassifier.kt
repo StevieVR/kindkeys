@@ -12,7 +12,8 @@ import kotlin.math.sqrt
 /** What the keyboard should do with the current message. */
 enum class Level { OK, WARN, ALERT, WELLBEING }
 
-data class Verdict(val level: Level, val score: Double, val reason: String) {
+/** [category]: what it's about, when the phone knows (Topics), for the parent's alert; null lets the server decide. */
+data class Verdict(val level: Level, val score: Double, val reason: String, val category: String? = null) {
     val showWarning get() = level != Level.OK
     /** Only confident "hurtful" and "wellbeing" messages are reported to the parent when sent. */
     val notifyParent get() = level == Level.ALERT || level == Level.WELLBEING

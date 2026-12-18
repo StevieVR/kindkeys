@@ -9,6 +9,8 @@ struct Verdict: Equatable {
     let level: Level
     let score: Double
     let reason: String
+    /// What it's about, when the keyboard knows (Topics), for the parent's alert; nil lets the server decide.
+    var category: String? = nil
 
     var showWarning: Bool { level != .ok }
     /// Only confident "hurtful" and "wellbeing" messages are reported to the parent when sent.

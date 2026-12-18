@@ -115,6 +115,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     // Searches: a worrying one is reported once the child stops typing it (or opens its results page).
     private var pendingSearch: Triple<String, String, Verdict>? = null
     private val searchReported = LinkedHashSet<String>()
+    private var lastSearchText = ""
     private val searchDone = Runnable { pendingSearch?.let { (t, pkg, v) -> reportSearch(t, pkg, v) }; pendingSearch = null }
 
     // The warning card follows the text box as the keyboard opens and closes, and the app's layout settles.
@@ -169,6 +170,11 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     override fun onInterrupt() = Unit
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
+        // The keyboard opening or closing (its window comes and goes; the event may name the keyboard's app, or
+        // nothing): the warning goes with the keyboard and comes back with it.
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED && fieldNode != null && (overlay.showing || keyboardClosed || keyboardOpen)) {
+            refreshOverlay(); settle()
+        }
         val pkg = e.packageName?.toString() ?: return
         if (pkg == "com.android.systemui") { if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) onSystemUi(e); return }
         if (pkg in ignored) return
@@ -180,10 +186,10 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
                 onAppShown(pkg, e)
                 if (pkg in SettingsLock.PACKAGES) checkSettings(force = true)
             }
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> { refreshOverlay(); settle() }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> if (fieldNode == null) { refreshOverlay(); settle() }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 if (pkg in BROWSERS && pkg == foreground) checkWebsite(pkg)
-                if (pkg == fieldPkg && overlay.showing) { handler.removeCallbacks(reposition); handler.postDelayed(reposition, 60) }
+                if (pkg == fieldPkg && (overlay.showing || keyboardClosed)) { handler.removeCallbacks(reposition); handler.postDelayed(reposition, 60) }
                 if (pkg in SettingsLock.PACKAGES) checkSettings(force = false)
             }
         }
@@ -320,7 +326,8 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         val bar = BROWSERS[pkg]?.let { id -> root.findAccessibilityNodeInfosByViewId(id)?.firstOrNull() } ?: return
         if (bar.isFocused) return // still typing
         val address = bar.text?.toString()?.trim().orEmpty()
-        if (address.isEmpty() || address.contains(' ')) return
+        if (address.contains(' ')) { worrying(address)?.let { v -> reportSearch(address, pkg, v) }; return } // the search, shown in the bar
+        if (address.isEmpty()) return
         if (address.startsWith("about:") || address.contains("://newtab")) return // the browser's own blank pages
         val host = address.removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore(':').lowercase()
         val rules = prefs.rules
@@ -531,10 +538,11 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             return
         }
         if (!node.isEditable) return
-        val text = if (node.isShowingHintText) "" else node.text?.toString() ?: e.text.joinToString("")
-        // A web address, or a search: not a message. Searches are checked on their own (see searchTyped).
-        if (pkg in BROWSERS && node.viewIdResourceName == BROWSERS[pkg]) {
-            if (text.trim().contains(' ') || !text.contains('.')) searchTyped(text, pkg)
+        val text = boxText(node) ?: e.text.joinToString("")
+        // A browser's own address or search bar (not a box on a web page): not a message. Searches are checked on
+        // their own (see searchTyped); a web address typed there is the search being made.
+        if (isBrowser(pkg) && !onWebPage(node)) {
+            searchTyped(if (text.trim().contains(' ') || !text.contains('.')) text else "", pkg)
             return
         }
         if (isSearchBox(node)) {
@@ -543,23 +551,38 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             return
         }
         val key = pkg + "|" + (node.viewIdResourceName ?: "") + "|" + e.windowId
-        // Emptied while we watched (sent or deleted): the next message is warned about afresh. (A box that has
-        // only just appeared may be empty for a moment before the app puts its draft back, so that doesn't count.)
-        if (text.isBlank() && key == fieldKey && lastText.isNotBlank()) hidden = null
         if (key != fieldKey) resetField(key, pkg)
         fieldNode = node
         fieldId = pkg + "|" + (node.viewIdResourceName ?: "")
+        if (text != lastText && keyboardTop() == null) keyboardClosed = false // typing on a keyboard plugged in
+        boxChanged(node, pkg, text, atOnce = e.removedCount < 0 || e.removedCount >= 2)
+    }
 
+    /** What's in a text box, with the grey "Message #general" hint some apps report as text counted as empty. */
+    private fun boxText(node: AccessibilityNodeInfo): String? {
+        if (node.isShowingHintText) return ""
+        val t = node.text?.toString() ?: return null
+        return if (node.hintText?.toString()?.let { it.isNotEmpty() && it == t } == true) "" else t
+    }
+
+    /**
+     * The message box now holds [text], told by the app or found by reading the box again (Discord empties its box
+     * on Send without saying so). [atOnce]: more than one character went at a time, as when a message is sent.
+     */
+    private fun boxChanged(node: AccessibilityNodeInfo, pkg: String, text: String, atOnce: Boolean) {
+        // Emptied while we watched (sent or deleted): the next message is warned about afresh. (A box that has
+        // only just appeared may be empty for a moment before the app puts its draft back, so that doesn't count.)
+        if (text.isBlank() && lastText.isNotBlank()) hidden = null
         // The app emptied the box in one go after the text had several characters: it was sent.
         // (Deleting with backspace empties it one character at a time, so that's not counted.)
-        val clearedAtOnce = text.isBlank() && lastText.trim().length >= 2 && (e.removedCount < 0 || e.removedCount >= 2)
+        val clearedAtOnce = text.isBlank() && lastText.trim().length >= 2 && atOnce
         if (clearedAtOnce && SystemClock.uptimeMillis() - ownClearAt > 1500) report(lastText, lastVerdict)
         if (text.isBlank()) reportedText = null // the same message sent again later is reported again
 
         if (text != lastText) {
             lastText = text
             val before = lastVerdict
-            lastVerdict = classifier.classify(text)
+            lastVerdict = Topics.judge(classifier.classify(text), text)
             if (lastVerdict.notifyParent && !before.notifyParent && chatTitle == null) {
                 chatTitle = node.window?.root?.let { ChatTitle.find(it, pkg, this) }
             }
@@ -576,17 +599,55 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         return "search" in id || "query" in id || hint.startsWith("search")
     }
 
+    /**
+     * A search box or address bar now says [text]. A worrying search is reported once the child stops typing it,
+     * or straight away when the bar changes all at once (Enter: browsers empty the bar or put the web address in it
+     * at once, which used to lose the search). Typing on past it ("goon" → "goonies") or deleting it drops it.
+     */
     private fun searchTyped(text: String, pkg: String) {
-        handler.removeCallbacks(searchDone)
         val t = text.trim()
+        val before = lastSearchText
+        lastSearchText = t
         val v = if (t.length >= 3) worrying(t) else null
-        pendingSearch = v?.let { Triple(t, pkg, it) }
-        if (v != null) handler.postDelayed(searchDone, 2500)
+        if (v != null) {
+            handler.removeCallbacks(searchDone)
+            pendingSearch = Triple(t, pkg, v)
+            handler.postDelayed(searchDone, 2500)
+            return
+        }
+        val pending = pendingSearch ?: return
+        val typedOn = t.length > before.length && t.startsWith(before, ignoreCase = true)
+        val deleting = before.startsWith(t, ignoreCase = true) && before.length - t.length == 1
+        handler.removeCallbacks(searchDone)
+        pendingSearch = null
+        // Changed all at once (emptied, or a web address put in): the search was made.
+        if (!typedOn && !deleting && pending.second == pkg) reportSearch(pending.first, pending.second, pending.third)
+    }
+
+    /** A web browser: one of the known ones, or whichever this phone opens web links in. */
+    private fun isBrowser(pkg: String): Boolean = pkg in BROWSERS || pkg in OTHER_BROWSERS || pkg == defaultBrowser
+
+    private val defaultBrowser: String? by lazy {
+        runCatching {
+            packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE),
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        }.getOrNull()?.takeIf { it != "android" }
+    }
+
+    /** Is this box part of a web page (a chat on a website, say), rather than the browser's own bar? */
+    private fun onWebPage(node: AccessibilityNodeInfo): Boolean {
+        var n: AccessibilityNodeInfo? = node
+        var up = 0
+        while (n != null && up++ < 30) {
+            if (n.className?.toString() == "android.webkit.WebView") return true
+            n = n.parent
+        }
+        return false
     }
 
     /** Is a search worrying: hurtful, a sign of struggling, or for adult content? */
     private fun worrying(q: String): Verdict? {
-        val v = classifier.classify(q)
+        val v = Topics.judge(classifier.classify(q), q)
         if (v.notifyParent) return v
         return SearchCheck.check(q)
     }
@@ -595,13 +656,15 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         if (!prefs.isLinkedChild) return
         val rules = prefs.rules
         if (!rules.searchAlerts || (v.level == Level.WELLBEING && !rules.wellbeingAlerts)) return
-        if (!searchReported.add(q.lowercase())) return
+        // Once per search, however the browser wrote it (Chrome's bar can add invisible characters or other spaces).
+        if (!searchReported.add(SearchCheck.forms(q).first())) return
         while (searchReported.size > 100) searchReported.remove(searchReported.first())
         AlertQueue.add(
             this,
             JSONObject()
                 .put("clientId", UUID.randomUUID().toString())
                 .put("kind", "search")
+                .put("category", v.category)
                 .put("level", v.apiLevel)
                 .put("score", v.score)
                 .put("reason", v.reason)
@@ -616,7 +679,12 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         if (pkg != fieldPkg || lastText.isBlank()) return
         val n = e.source ?: return
         if (looksLikeSend(n)) report(lastText, lastVerdict)
+        // Any tap in the chat may have sent the message: look at the box again shortly, so the warning goes.
+        if (overlay.showing || keyboardClosed) settle()
     }
+
+    private var keyboardOpen = false
+    private var keyboardClosed = false
 
     private fun resetField(key: String?, pkg: String?) {
         fieldKey = key
@@ -647,8 +715,20 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
 
     private fun refreshOverlay() {
         val node = fieldNode
-        if (node == null || !lastVerdict.showWarning || !prefs.rules.warnings || !node.refresh()) {
-            overlay.hide()
+        if (node == null || !node.refresh()) { overlay.hide(soon = true); return }
+        // The keyboard closed: the warning goes with it, at once, and comes back when it opens again.
+        val kb = keyboardTop()
+        if (kb != null) { keyboardOpen = true; keyboardClosed = false } else if (keyboardOpen) { keyboardOpen = false; keyboardClosed = true }
+        if (keyboardClosed) { overlay.hide(); return }
+        // What the box says now: some apps (Discord) empty it on Send without telling, so the warning would stay.
+        val now = boxText(node)
+        if (now != null && now != lastText && fieldPkg != null) {
+            boxChanged(node, fieldPkg!!, now, atOnce = lastText.length - now.length >= 2)
+            return
+        }
+        if (!lastVerdict.showWarning || !prefs.rules.warnings) {
+            // Gone while typing (the next word made it read as fine, say): a moment's grace, so it doesn't flicker.
+            overlay.hide(soon = lastText.isNotBlank())
             return
         }
         val fieldBounds = Rect().also { node.getBoundsInScreen(it) }
@@ -679,6 +759,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             JSONObject()
                 .put("clientId", UUID.randomUUID().toString())
                 .put("level", v.apiLevel)
+                .put("category", v.category)
                 .put("score", v.score)
                 .put("reason", v.reason)
                 .put("message", text.take(2000))
@@ -715,10 +796,13 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
 
     // ---- finding the Send button ----------------------------------------------------------------
 
+    private fun sendLabel(n: AccessibilityNodeInfo) =
+        listOfNotNull(n.contentDescription, n.text, n.viewIdResourceName?.substringAfter(":id/")).joinToString(" ")
+
+    /** The app's Send button: "Send", not "Send a gift", "Send a sticker" or "Send a voice message". */
     private fun looksLikeSend(n: AccessibilityNodeInfo): Boolean {
-        val label = listOfNotNull(n.contentDescription, n.text, n.viewIdResourceName?.substringAfter(":id/"))
-            .joinToString(" ")
-        return SEND.containsMatchIn(label)
+        val label = sendLabel(n)
+        return SEND.containsMatchIn(label) && !NOT_SEND.containsMatchIn(label)
     }
 
     private fun findSendButton(field: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -742,7 +826,9 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             if (r.width() !in 1..maxSize || r.height() !in 1..maxSize) continue
             val dy = abs(r.centerY() - fb.centerY())
             if (dy > maxDy) continue
-            val dist = dy + abs(r.centerX() - fb.right)
+            // A button called just "Send" (or "Send message") wins over one that only mentions sending.
+            val plain = PLAIN_SEND.matches(sendLabel(n).trim())
+            val dist = dy + abs(r.centerX() - fb.right) - if (plain) 100_000 else 0
             if (dist < bestDist) {
                 best = target
                 bestDist = dist
@@ -753,6 +839,17 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
 
     companion object {
         private val SEND = Regex("(?i)(^|[^a-z])send([^a-z]|$)|send_?button|btn_?send|send_?message|send_?btn")
+        /** Buttons that mention sending but send something else (Discord's "Send a gift" sits right by its Send). */
+        private val NOT_SEND = Regex("(?i)gift|nitro|sticker|\\bgifs?\\b|emoji|attach|photo|image|picture|camera|voice|audio|record|\\bmic|location|money|payment|\\bpay\\b|file|invite|friend|later|schedul|reaction|poll")
+        private val PLAIN_SEND = Regex("(?i)send( message| button)?|send_?(button|btn|message)|btn_?send")
+
+        /** Browsers whose bar isn't known by name: every box of theirs outside a web page is the address bar. */
+        private val OTHER_BROWSERS = setOf(
+            "company.thebrowser.arc", "com.chrome.dev", "com.chrome.canary", "com.vivaldi.browser", "com.opera.gx",
+            "com.opera.mini.native", "com.sec.android.app.sbrowser.beta", "org.mozilla.firefox_beta", "org.mozilla.focus",
+            "com.kiwibrowser.browser", "com.ecosia.android", "com.google.android.googlequicksearchbox", "com.mi.globalbrowser",
+            "com.UCMobile.intl", "com.yandex.browser",
+        )
 
         /** Browsers, and the id of their address bar. */
         val BROWSERS = mapOf(

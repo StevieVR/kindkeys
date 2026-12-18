@@ -49,6 +49,23 @@ struct FamilyTab: View {
             List {
                 if let error = model.loadError, model.family == nil {
                     Section { ErrorText(message: error) }
+                } else if model.family == nil {
+                    // While the family loads: rows shaped like the children's, a light passing over them.
+                    Section {
+                        ForEach(0..<2, id: \.self) { i in
+                            HStack(spacing: 14) {
+                                Circle().fill(Color(uiColor: .systemGray5)).frame(width: 48, height: 48)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(i == 0 ? "Child's name" : "Name").font(.headline)
+                                    Text(i == 0 ? "1 phone · 2 hr today" : "1 phone · 45 min today").font(.subheadline)
+                                }
+                                Spacer()
+                            }
+                            .padding(.vertical, 4)
+                            .placeholderLook()
+                        }
+                    }
+                    .accessibilityLabel("Loading")
                 }
                 let sos = model.alerts.filter { $0.isSOS && $0.receivedAt > (Date().timeIntervalSince1970 - 86400) * 1000 }
                 if !sos.isEmpty {
@@ -1051,41 +1068,250 @@ struct AlertsTab: View {
     }
 }
 
+/// What an alert is about (the server sends it as category): its name, its symbol, and what a parent can do,
+/// for a message the child sent, one they got, or a search. The same words as on Android and the website.
+struct AlertType {
+    let title: String
+    let symbol: String
+    let tips: [String: [String]]
+
+    static let order = ["bullying", "mental_health", "eating", "sexual", "drugs", "violence", "grooming", "nudity", "sos", "places", "notice"]
+    static let all: [String: AlertType] = [
+        "bullying": AlertType(title: "Bullying", symbol: "exclamationmark.bubble.fill", tips: [
+            "sent": ["Talk with them calmly, in private. Ask what was going on before they sent it.",
+                     "Help them think about how it felt for the person who read it.",
+                     "Agree together on how to put it right, like saying sorry.",
+                     "If it keeps happening, their school may be able to help."],
+            "received": ["Tell them they're not in trouble, and that you're glad you know.",
+                         "They shouldn't reply. Keep the messages in case they're needed.",
+                         "Block and report the person in the app.",
+                         "If it's someone from school, let the school know."]]),
+        "mental_health": AlertType(title: "Mental Health", symbol: "heart.fill", tips: ["any": [
+            "Find a quiet time to check in. Ask how they've been feeling, and listen without judging.",
+            "Take it seriously, even if it seems small or like a joke.",
+            "If you think they may be in danger, call 112 or 999 now.",
+            "Their doctor can help, and so can Samaritans, any time, on 116 123."]]),
+        "eating": AlertType(title: "Eating & Body Image", symbol: "fork.knife", tips: ["any": [
+            "Ask gently how they feel about food and their body. Try not to comment on weight or looks.",
+            "Keep talk of diets, and of good and bad foods, out of home.",
+            "If you're worried, talk to their doctor. Eating disorders are easier to treat early."]]),
+        "sexual": AlertType(title: "Sexual Content", symbol: "eye.slash.fill", tips: [
+            "sent": ["Talk calmly about what's OK to share, and that messages and pictures can be saved and passed on.",
+                     "Ask who they were talking to, and whether they know them in real life.",
+                     "Stay calm, so they'll come to you next time."],
+            "received": ["Ask whether they know the person, and how the message made them feel.",
+                         "Remind them they never have to reply, or send anything back.",
+                         "Block and report anyone who sends sexual messages to a child."],
+            "search": ["Talk openly about what they were looking for, and answer their questions honestly for their age.",
+                       "The Website Filter can block adult sites."]]),
+        "drugs": AlertType(title: "Drugs & Alcohol", symbol: "pills.fill", tips: ["any": [
+            "Ask what they know and what they've heard from friends, without lecturing.",
+            "Be honest about the risks, and let them know they can always call you for a lift, no questions asked.",
+            "Look out for other changes, in friends, sleep, mood or money."]]),
+        "violence": AlertType(title: "Violence", symbol: "bolt.fill", tips: ["any": [
+            "Ask what was said, and whether anyone could be hurt.",
+            "If someone was threatened or a weapon was mentioned, take it seriously: tell the school, or the police.",
+            "Help them find other ways to deal with anger, like walking away or talking to you."]]),
+        "grooming": AlertType(title: "Predators", symbol: "person.fill.xmark", tips: ["any": [
+            "Ask how they know this person. An adult who flatters them, asks for secrets or pictures, or wants to talk somewhere private is a warning sign.",
+            "Make sure they know they're not in trouble for telling you.",
+            "Keep the messages, block the person, and report them to the app and to the police."]]),
+        "nudity": AlertType(title: "Nudity", symbol: "photo.fill", tips: ["any": [
+            "The picture stayed on their phone. ReThink only tells you it may show nudity.",
+            "Talk calmly about why sharing pictures like this is risky, even with someone they trust.",
+            "If an adult asked for it, or it's being passed around, tell the police."]]),
+        "sos": AlertType(title: "SOS", symbol: "sos", tips: ["any": [
+            "Call them now.",
+            "If you can't reach them and you're worried, call 112 or 999.",
+            "Where they were when they pressed it is on the map."]]),
+        "places": AlertType(title: "Places", symbol: "mappin.and.ellipse", tips: [:]),
+        "notice": AlertType(title: "Notice", symbol: "shield.fill", tips: [:]),
+    ]
+
+    static func of(_ a: AlertItem) -> AlertType { all[a.category ?? ""] ?? all["bullying"]! }
+    /// Which way it went: something the child sent, something they got, or a search.
+    static func way(_ a: AlertItem) -> String { a.kind == "incoming" ? "received" : a.kind == "search" ? "search" : "sent" }
+    static func tips(_ a: AlertItem) -> [String] { let t = of(a).tips; return t[way(a)] ?? t["any"] ?? t["sent"] ?? [] }
+
+    /// Where it happened and who with, in words: "Message to Sam in WhatsApp", "Search in Chrome".
+    static func whereText(_ a: AlertItem) -> String {
+        let app = a.appName.flatMap { $0.isEmpty ? nil : " in \($0)" } ?? ""
+        let who = a.recipient.flatMap { $0.isEmpty ? nil : $0 }
+        if a.isSOS { return "Pressed SOS" }
+        switch a.kind {
+        case "place": return "Places"
+        case "search": return "Search" + app
+        case "incoming": return "Message" + (who.map { " from \($0)" } ?? "") + app
+        case "photo": return "Photo" + app
+        default: return a.isInfo ? (a.deviceName ?? "Notice") : "Message" + (who.map { " to \($0)" } ?? "") + app
+        }
+    }
+
+    static func subtitle(_ a: AlertItem) -> String { [a.childName, whereText(a)].compactMap { $0 }.joined(separator: " · ") }
+}
+
+/// An alert's picture, as Bark shows it: the app it happened in (its own icon, sent by the child's phone), with
+/// the child's picture on its corner. With no app's icon, the alert type's symbol on a tile.
+struct AlertMark: View {
+    let alert: AlertItem
+    var size: CGFloat = 44
+    var ring = Color(uiColor: .secondarySystemGroupedBackground)
+    @State private var icon: UIImage?
+
+    var body: some View {
+        let shown = icon ?? alert.appPackage.flatMap { PhotoCache.cachedIcon($0) }
+        ZStack(alignment: .bottomTrailing) {
+            Group {
+                if let shown {
+                    Image(uiImage: shown).resizable().scaledToFit().transition(.opacity)
+                } else {
+                    RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
+                        .fill(alert.isSOS ? Color.red : Color(uiColor: .systemGray))
+                        .overlay(Image(systemName: AlertType.of(alert).symbol).font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white))
+                }
+            }
+            .frame(width: size, height: size)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            if let name = alert.childName {
+                Avatar(name: name, size: size * 0.48, photo: alert.childPhoto)
+                    .padding(2)
+                    .background(Circle().fill(ring))
+            }
+        }
+        .frame(width: size + 6, height: size + 6)
+        .accessibilityHidden(true)
+        .task(id: alert.appPackage) {
+            guard alert.appIcon == true, let p = alert.appPackage, PhotoCache.cachedIcon(p) == nil else { return }
+            if let got = await PhotoCache.loadIcon(p) { withAnimation(.easeOut(duration: 0.2)) { icon = got } }
+        }
+    }
+}
+
 struct AlertsList: View {
     let childId: String?
     let title: String
     @EnvironmentObject private var model: AppModel
+    /// Which alerts show, of which type, and newest or oldest first. Kept while the app is open.
+    @AppStorage("alerts.show") private var show = "all"
+    @State private var type: String?
+    @AppStorage("alerts.oldest") private var oldest = false
+    /// The one just opened from Unread: it stays in that list until the list is shown afresh.
+    @State private var justRead: Int?
 
-    private var items: [AlertItem] { model.alerts.filter { childId == nil || $0.childId == childId } }
+    private var mine: [AlertItem] { model.alerts.filter { childId == nil || $0.childId == childId } }
+    private var unread: Int { mine.filter { $0.seen != true }.count }
+    /// Nothing's come yet: the family is still loading.
+    private var loading: Bool { mine.isEmpty && model.family == nil && model.loadError == nil }
+    private var types: [String] { AlertType.order.filter { k in mine.contains { $0.category == k } } }
+    private var items: [AlertItem] {
+        mine.filter { a in
+            (show == "unread" ? (a.seen != true || a.id == justRead) : show == "saved" ? a.saved == true : true) && (type == nil || a.category == type)
+        }
+        .sorted { oldest ? when($0) < when($1) : when($0) > when($1) }
+    }
 
     var body: some View {
+        let shown = items
+        let ids = shown.map(\.id)
         List {
-            ForEach(groups) { group in
+            if loading {
+                // While the family loads: the picker and alerts shaped like the ones to come, a light passing over them.
+                Section {
+                    Capsule().fill(Color(uiColor: .systemGray5)).frame(height: 32).placeholderLook()
+                        .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                }
+                Section("Today") {
+                    ForEach(0..<4, id: \.self) { i in
+                        HStack(alignment: .top, spacing: 12) {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(uiColor: .systemGray5)).frame(width: 40, height: 40)
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack { Text(i % 2 == 0 ? "Bullying" : "Mental Health").font(.headline); Spacer(); Text("3:11 PM").font(.footnote) }
+                                Text("Name · Message in an app").font(.footnote)
+                                Text(i % 2 == 0 ? "A message that was sent today" : "A search from this afternoon").font(.subheadline)
+                            }
+                        }
+                        .padding(.vertical, 3)
+                        .placeholderLook()
+                    }
+                }
+                .accessibilityLabel("Loading")
+            }
+            if !mine.isEmpty {
+                Section {
+                    Picker("Show", selection: $show) {
+                        Text("All").tag("all")
+                        Text(unread > 0 ? "Unread (\(unread))" : "Unread").tag("unread")
+                        Text("Saved").tag("saved")
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .accessibilityIdentifier("alerts.show")
+                }
+            }
+            ForEach(groups(shown)) { group in
                 Section(group.id) {
                     ForEach(group.alerts) { a in
-                        NavigationLink { AlertDetailView(alert: a) } label: { AlertRow(alert: a) }
+                        NavigationLink { AlertDetailView(alertId: a.id, first: a, ids: ids) } label: { AlertRow(alert: a) }
+                            .simultaneousGesture(TapGesture().onEnded { if show == "unread" { justRead = a.id } })
                             .swipeActions { Button("Delete", role: .destructive) { Task { await model.deleteAlert(a) } } }
+                            .swipeActions(edge: .leading) {
+                                Button { Task { await model.reviewAlert(a.id, ["seen": a.seen != true]) } } label: {
+                                    Label(a.seen == true ? "Unread" : "Read", systemImage: a.seen == true ? "envelope.badge" : "envelope.open")
+                                }
+                                .tint(.blue)
+                            }
                     }
                 }
             }
         }
         .overlay {
-            if items.isEmpty {
+            if mine.isEmpty && !loading {
                 ContentUnavailableView("No Alerts", systemImage: "bell.slash",
-                                       description: Text("Alerts about hurtful messages and SOS show up here."))
+                                       description: Text("Alerts about hurtful messages, searches, SOS and places show up here."))
+            } else if !mine.isEmpty && shown.isEmpty {
+                ContentUnavailableView(show == "unread" ? "No New Alerts" : show == "saved" ? "No Saved Alerts" : "No Alerts Like This",
+                                       systemImage: show == "saved" ? "bookmark" : "bell.slash",
+                                       description: Text(show == "saved" ? "Alerts you save show up here." : ""))
             }
         }
+        .toolbar {
+            if !mine.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { Task { await model.readAllAlerts(childId: childId) } } label: { Label("Mark All as Read", systemImage: "envelope.open") }
+                            .disabled(unread == 0)
+                        if types.count > 1 {
+                            Picker("Type", selection: $type) {
+                                Text("All Types").tag(String?.none)
+                                ForEach(types, id: \.self) { k in Label(AlertType.all[k]!.title, systemImage: AlertType.all[k]!.symbol).tag(String?.some(k)) }
+                            }
+                        }
+                        Picker("Order", selection: $oldest) {
+                            Label("Newest First", systemImage: "arrow.down").tag(false)
+                            Label("Oldest First", systemImage: "arrow.up").tag(true)
+                        }
+                    } label: {
+                        Label("Filter", systemImage: type == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    }
+                    .accessibilityIdentifier("alerts.filter")
+                }
+            }
+        }
+        .onChange(of: show) { justRead = nil }
         .navigationTitle(title)
         .refreshable { await model.refreshAlerts() }
     }
 
+    private func when(_ a: AlertItem) -> Double { a.occurredAt ?? a.receivedAt }
+
     struct DayGroup: Identifiable { let id: String; var alerts: [AlertItem] }
 
-    private var groups: [DayGroup] {
+    private func groups(_ list: [AlertItem]) -> [DayGroup] {
         let cal = Calendar.current
         var out: [DayGroup] = []
-        for a in items {
-            let d = dateFrom(ms: a.receivedAt)
+        for a in list {
+            let d = dateFrom(ms: when(a))
             let label = cal.isDateInToday(d) ? "Today" : cal.isDateInYesterday(d) ? "Yesterday" : d.formatted(date: .complete, time: .omitted)
             if out.last?.id == label { out[out.count - 1].alerts.append(a) } else { out.append(DayGroup(id: label, alerts: [a])) }
         }
@@ -1093,124 +1319,195 @@ struct AlertsList: View {
     }
 }
 
+/// One alert in a list, as Bark shows them: the app it happened in with the child on its corner, what it's
+/// about, the child and where, and the start of the message. A new one has a blue dot, as in Mail.
 struct AlertRow: View {
     let alert: AlertItem
     var body: some View {
+        let type = AlertType.of(alert)
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: Self.symbol(alert))
-                .font(.title3)
-                .foregroundStyle(alert.isSOS ? Color.red : alert.isInfo ? Color.secondary : Color.ink)
-                .frame(width: 26)
+            AlertMark(alert: alert)
             VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text(alert.childName ?? "ReThink").font(.headline)
-                    Spacer()
-                    Text(dateFrom(ms: alert.receivedAt).formatted(date: .omitted, time: .shortened)).font(.footnote).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    if alert.seen != true { Circle().fill(Color.blue).frame(width: 9, height: 9).accessibilityLabel("New") }
+                    Text(type.title).font(.headline).foregroundStyle(alert.isSOS ? Color.red : Color.ink)
+                    Spacer(minLength: 4)
+                    if alert.saved == true { Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Saved") }
+                    Text(dateFrom(ms: alert.occurredAt ?? alert.receivedAt).formatted(date: .omitted, time: .shortened)).font(.footnote).foregroundStyle(.secondary)
                 }
-                if let what = Self.what(alert) { Text(what).font(.footnote).foregroundStyle(.secondary) }
-                Text(alert.message).font(.subheadline).lineLimit(3)
+                Text(AlertType.subtitle(alert)).font(.footnote).foregroundStyle(.secondary)
+                if !alert.message.isEmpty {
+                    Text(alert.kind == "photo" ? "A picture that may show nudity" : alert.message).font(.subheadline).lineLimit(2)
+                }
             }
         }
         .padding(.vertical, 3)
-    }
-
-    static func symbol(_ a: AlertItem) -> String {
-        if a.isSOS { return "sos.circle.fill" }
-        switch a.kind {
-        case "place": return "mappin.and.ellipse"
-        case "search": return "magnifyingglass"
-        case "incoming": return "tray.and.arrow.down"
-        default: return a.isWellbeing ? "heart" : a.isInfo ? "info.circle" : "exclamationmark.bubble"
-        }
-    }
-
-    /// What kind of alert, when it isn't a message the child sent.
-    static func what(_ a: AlertItem) -> String? {
-        if a.isSOS { return "SOS: needs help now" }
-        switch a.kind {
-        case "search": return "Searched" + (a.appName.flatMap { $0.isEmpty ? nil : " in \($0)" } ?? "")
-        case "incoming": return "Received" + (a.recipient.flatMap { $0.isEmpty ? nil : " from \($0)" } ?? "")
-        default: return nil
-        }
+        .accessibilityElement(children: .combine)
     }
 }
 
+/// One alert's own page: what it's about, which child, which app, who it was to or from, when, the message,
+/// where on the map, what a parent can do, and whether it helped. Opening it marks it read.
 struct AlertDetailView: View {
-    let alert: AlertItem
+    let alertId: Int
+    /// The alert as the list had it, for if it's deleted while the page is open.
+    let first: AlertItem
+    /// The list it was opened from, for Next Alert.
+    var ids: [Int] = []
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmDelete = false
+
+    init(alertId: Int, first: AlertItem, ids: [Int] = []) { self.alertId = alertId; self.first = first; self.ids = ids }
+    init(alert: AlertItem) { self.init(alertId: alert.id, first: alert, ids: [alert.id]) }
+
+    private var alert: AlertItem { model.alerts.first { $0.id == alertId } ?? first }
 
     var body: some View {
-        let who = alert.childName ?? "your child"
+        let a = alert
+        let type = AlertType.of(a)
+        let way = AlertType.way(a)
+        let next = ids.firstIndex(of: alertId).flatMap { i in i + 1 < ids.count ? ids[i + 1] : nil }
         List {
             Section {
-                Text(alert.message).font(.body).textSelection(.enabled)
-                if let lat = alert.lat, let lon = alert.lon {
+                HStack(spacing: 14) {
+                    AlertMark(alert: a, size: 60, ring: Color(uiColor: .systemGroupedBackground))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(type.title).font(.title2.bold()).foregroundStyle(a.isSOS ? Color.red : Color.ink)
+                        Text(AlertType.subtitle(a)).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+            }
+            if !a.message.isEmpty {
+                Section {
+                    bubble(a, way: way)
+                } header: {
+                    Text(a.kind == "photo" ? "Picture" : way == "search" ? "What They Searched For" : way == "received" ? "Message They Got" : a.kind == "place" ? "What Happened" : "Message They Sent")
+                } footer: {
+                    if a.level == "alert" && way == "sent" && a.kind != "photo" { Text("They were warned it may be hurtful, and sent it anyway.") }
+                    else if a.isWellbeing { Text("This can be a sign they're struggling.") }
+                }
+            }
+            if let lat = a.lat, let lon = a.lon {
+                Section {
                     let pin = CLLocationCoordinate2D(latitude: lat, longitude: lon)
                     Map(initialPosition: .region(MKCoordinateRegion(center: pin, latitudinalMeters: 800, longitudinalMeters: 800))) {
-                        Marker(alert.childName ?? "Here", coordinate: pin).tint(alert.isSOS ? Color.red : Color.ink)
+                        Marker(a.childName ?? "Here", coordinate: pin).tint(a.isSOS ? Color.red : Color.ink)
                     }
                     .frame(height: 180)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                     NavigationLink {
-                        LiveMapView(pin: MapPin(lat: lat, lon: lon, title: alert.message,
-                                                note: alert.isSOS ? "Where they pressed SOS" : "Where it happened",
-                                                at: alert.occurredAt ?? alert.receivedAt, sos: alert.isSOS))
-                            .navigationTitle(alert.isSOS ? "SOS" : "Map").navigationBarTitleDisplayMode(.inline)
+                        LiveMapView(pin: MapPin(lat: lat, lon: lon, title: a.message,
+                                                note: a.isSOS ? "Where they pressed SOS" : "Where it happened",
+                                                at: a.occurredAt ?? a.receivedAt, sos: a.isSOS))
+                            .navigationTitle(a.isSOS ? "SOS" : "Map").navigationBarTitleDisplayMode(.inline)
                     } label: {
                         Label("Show on Map", systemImage: "map")
                     }
                     .accessibilityIdentifier("alert.showOnMap")
                 }
-            } header: {
-                Text(title)
-            } footer: {
-                if let text = about(who) { Text(text) }
+            }
+            Section("Details") {
+                if let c = a.childName { LabeledContent("Child", value: c) }
+                if let app = a.appName, !app.isEmpty { LabeledContent("App", value: app) }
+                if way != "search", let r = a.recipient, !r.isEmpty { LabeledContent(way == "received" ? "From" : "To", value: r) }
+                LabeledContent("When", value: dateFrom(ms: a.occurredAt ?? a.receivedAt).formatted(date: .complete, time: .shortened))
+                if let d = a.deviceName { LabeledContent("Phone", value: d) }
+            }
+            let tips = AlertType.tips(a)
+            if !tips.isEmpty {
+                Section("What You Can Do") {
+                    ForEach(Array(tips.enumerated()), id: \.offset) { i, tip in
+                        Label { Text(tip) } icon: { Image(systemName: "\(i + 1).circle.fill").foregroundStyle(.blue) }
+                    }
+                }
             }
             Section {
-                if let c = alert.childName { LabeledContent("Child", value: c) }
-                if let d = alert.deviceName { LabeledContent("Phone", value: d) }
-                if let app = alert.appName, !app.isEmpty { LabeledContent("App", value: app) }
-                if let r = alert.recipient, !r.isEmpty { LabeledContent(alert.kind == "incoming" ? "From" : "Sent To", value: r) }
-                LabeledContent("When", value: dateFrom(ms: alert.occurredAt ?? alert.receivedAt).formatted(date: .abbreviated, time: .shortened))
-                if let reason = alert.reason, !reason.isEmpty, !alert.isInfo, !alert.isSOS { LabeledContent("Why", value: reason) }
+                HStack(spacing: 12) {
+                    helpfulButton(a, yes: true)
+                    helpfulButton(a, yes: false)
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            } header: {
+                Text("Was This Alert Helpful?")
+            } footer: {
+                Text(a.helpful == nil ? "It helps ReThink tell you about the right things." : "Thanks for letting us know.")
             }
-            if let text = help(who) {
-                Section("What You Can Do") { Text(text) }
+            if let next, let following = model.alerts.first(where: { $0.id == next }) {
+                Section {
+                    NavigationLink { AlertDetailView(alertId: next, first: following, ids: ids) } label: { Label("Next Alert", systemImage: "chevron.forward.circle") }
+                }
             }
         }
-        .navigationTitle(alert.childName ?? "Alert")
+        .navigationTitle(type.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { Task { await model.reviewAlert(a.id, ["saved": a.saved != true]) } } label: {
+                    Label(a.saved == true ? "Saved" : "Save", systemImage: a.saved == true ? "bookmark.fill" : "bookmark")
+                }
+                .accessibilityIdentifier("alert.save")
+                ShareLink(item: shareText(a)) { Label("Share", systemImage: "square.and.arrow.up") }
+                Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
+                    .accessibilityIdentifier("alert.delete")
+            }
+        }
+        .confirmationDialog("Delete This Alert?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { Task { await model.deleteAlert(a); dismiss() } }
+        } message: {
+            Text("It will be deleted for every parent in your family. This can't be undone.")
+        }
+        .onAppear { model.markSeen(a) }
     }
 
-    private var title: String {
-        if alert.isSOS { return "SOS" }
-        switch alert.kind {
-        case "place": return "Places"
-        case "search": return "Search"
-        case "incoming": return "Received Message"
-        default: return alert.isWellbeing ? "May Be Struggling" : alert.isInfo ? "Notice" : "Sent After a Warning"
+    /// The message as a bubble, as in Messages: blue on the right for one they sent, grey on the left for one
+    /// they got. The words that were caught are picked out.
+    private func bubble(_ a: AlertItem, way: String) -> some View {
+        let mine = way == "sent" && a.kind != "photo"
+        let words = a.kind == "photo" ? "The picture stayed on their phone. ReThink checked it there, and only tells you it may show nudity." : a.message
+        var text = AttributedString(words)
+        if a.kind != "photo", let reason = a.reason?.trimmingCharacters(in: .whitespaces), reason.count >= 3,
+           let range = text.range(of: reason, options: .caseInsensitive) {
+            text[range].backgroundColor = mine ? Color.white.opacity(0.28) : Color.red.opacity(0.2)
+            text[range].font = .body.bold()
+        }
+        return HStack {
+            if mine { Spacer(minLength: 40) }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if way == "search" { Image(systemName: "magnifyingglass").foregroundStyle(.secondary) }
+                Text(text).textSelection(.enabled)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .foregroundStyle(mine ? Color.white : Color.ink)
+            .background(mine ? Color.blue : Color(uiColor: .systemGray5), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            if !mine { Spacer(minLength: 40) }
         }
     }
 
-    private func about(_ who: String) -> String? {
-        if alert.isSOS { return "\(who) pressed SOS on their phone." }
-        switch alert.kind {
-        case "search": return "\(who) searched for this. Only worrying searches are sent to you."
-        case "incoming": return "Someone sent \(who) this message. ReThink found it may be hurtful or worrying."
-        default: return nil
+    private func helpfulButton(_ a: AlertItem, yes: Bool) -> some View {
+        let picked = a.helpful == yes
+        return Button {
+            let answer: Any = picked ? NSNull() : yes // the same again takes the answer back
+            Task { await model.reviewAlert(a.id, ["helpful": answer]) }
+        } label: {
+            Label(yes ? "Yes" : "No", systemImage: picked ? (yes ? "hand.thumbsup.fill" : "hand.thumbsdown.fill") : (yes ? "hand.thumbsup" : "hand.thumbsdown"))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
         }
+        .buttonStyle(.borderedProminent)
+        .tint(picked ? Color.blue : Color(uiColor: .tertiarySystemFill))
+        .foregroundStyle(picked ? Color.white : Color.blue)
+        .buttonBorderShape(.capsule)
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
-    private func help(_ who: String) -> String? {
-        if alert.isSOS { return "Call or message \(who) now. If they may be in danger, call the emergency services (112 or 999)." }
-        if alert.isInfo { return nil }
-        if alert.isWellbeing {
-            return "Check in with them gently and listen. In the US you can call or text 988 any time for advice; elsewhere, your local helpline can help."
-        }
-        switch alert.kind {
-        case "incoming": return "Ask how they're doing, and keep a screenshot if it's bullying. Most apps let them block and report the sender."
-        case "search": return "A calm talk about what they were looking for usually helps more than a telling-off."
-        default: return "Talk about how the message might feel to the person who got it. ReThink asked them to think again first, so they already know it was flagged."
-        }
+    private func shareText(_ a: AlertItem) -> String {
+        let at = dateFrom(ms: a.occurredAt ?? a.receivedAt).formatted(date: .abbreviated, time: .shortened)
+        return ["ReThink alert: \(AlertType.of(a).title)", AlertType.subtitle(a), at,
+                a.kind == "photo" || a.message.isEmpty ? nil : "\u{201C}\(a.message)\u{201D}"].compactMap { $0 }.joined(separator: "\n")
     }
 }

@@ -157,10 +157,22 @@ class Prefs(context: Context) {
     var lastCheckin: Long
         get() = sp.getLong("last_checkin", 0)
         set(v) = sp.edit().putLong("last_checkin", v).apply()
-    /** The apps last sent to the server (new ones may need a parent's OK). */
+    /** Every app the phone has had since it was linked (an app not among them is new, and may need a parent's OK). */
     var knownApps: Set<String>
         get() = sp.getStringSet("known_apps", emptySet())?.toSet() ?: emptySet()
         set(v) = sp.edit().putStringSet("known_apps", HashSet(v)).apply()
+    /** The apps last sent to the server: sent again when they change. */
+    var uploadedApps: Set<String>
+        get() = sp.getStringSet("uploaded_apps", null)?.toSet() ?: knownApps
+        set(v) = sp.edit().putStringSet("uploaded_apps", HashSet(v)).apply()
+    /** Has the server said which app icons it needs yet? */
+    var iconsAsked: Boolean
+        get() = sp.getBoolean("icons_asked", false)
+        set(v) = sp.edit().putBoolean("icons_asked", v).apply()
+    /** Apps whose icon the server doesn't have yet. */
+    var needIcons: Set<String>
+        get() = sp.getStringSet("need_icons", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("need_icons", HashSet(v)).apply()
     var lastAppsUpload: Long
         get() = sp.getLong("last_apps_upload", 0)
         set(v) = sp.edit().putLong("last_apps_upload", v).apply()
