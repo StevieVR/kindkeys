@@ -1,0 +1,80 @@
+/* ReThink for Computers, in the parent website's look: off-white page, white cards with a fine edge, Inter, black
+   and white (white on black in dark mode), red only for what can't be undone. */
+@font-face { font-family: "Inter"; src: url("fonts/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+
+:root {
+  --bg: #f4f5f7; --cell: #fff; --label: #111111; --label2: #5e6573; --label3: #a3a9b4; --sep: #eceef2;
+  --edge: rgba(17, 17, 17, .07); --fill: rgba(17, 17, 17, .06); --fill2: rgba(17, 17, 17, .1); --tint: #111111;
+  --tint-soft: rgba(17, 17, 17, .06); --on-tint: #fff; --red: #e5484d; --switch-off: #d6dae1; --thumb-on: #fff;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .04);
+  font-family: "Inter", "Segoe UI", -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiased; color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e0e0e; --cell: #171717; --label: #f3f4f6; --label2: #9aa1ad; --label3: #5e6571; --sep: #24272d;
+    --edge: rgba(255, 255, 255, .06); --fill: rgba(255, 255, 255, .07); --fill2: rgba(255, 255, 255, .12); --tint: #f3f4f6;
+    --tint-soft: rgba(255, 255, 255, .1); --on-tint: #0e0e0e; --red: #ff6369; --switch-off: #3a3f48; --thumb-on: #171717;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--label); font-size: 15px; line-height: 1.45; letter-spacing: -.011em; }
+body { user-select: none; -webkit-user-select: none; cursor: default; }
+main { max-width: 560px; margin: 0 auto; padding: 28px 20px 40px; animation: rise .35s cubic-bezier(.2, .8, .2, 1); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+button, input { font: inherit; color: inherit; letter-spacing: inherit; }
+:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+
+h1 { font-size: 30px; line-height: 1.15; font-weight: 700; letter-spacing: -.025em; margin: 8px 4px 10px; }
+.subtitle { color: var(--label2); margin: 0 4px 24px; }
+.mark { width: 56px; height: 56px; border-radius: 14px; background: var(--cell); border: 1px solid var(--edge); box-shadow: var(--shadow);
+  display: grid; place-items: center; margin: 0 4px 16px; color: var(--label); }
+.section { margin: 0 0 24px; }
+.section > .header { color: var(--label2); font-size: 13px; font-weight: 600; margin: 0 4px 8px; }
+.section > .footer { color: var(--label2); font-size: 13px; margin: 8px 4px 0; }
+.list { background: var(--cell); border-radius: 16px; overflow: hidden; border: 1px solid var(--edge); box-shadow: var(--shadow); }
+.row { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 12px 16px; position: relative; }
+.row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--sep); }
+.row .grow { flex: 1; min-width: 0; }
+.row .sub { color: var(--label2); font-size: 13.5px; margin-top: 1px; }
+.row .value { color: var(--label2); text-align: right; }
+.row svg { flex: none; color: var(--label); }
+.row.button { cursor: pointer; font-weight: 500; transition: background .12s; }
+.row.button:hover { background: var(--fill); }
+.row.button:active { background: var(--fill2); }
+.row.button.destructive { color: var(--red); }
+.step { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: var(--tint-soft); font-size: 13px; font-weight: 600; }
+.step.done { background: var(--tint); color: var(--on-tint); }
+
+.code { width: 100%; border: 0; background: transparent; outline: none; font-size: 28px; font-weight: 600; letter-spacing: .3em;
+  text-align: center; padding: 14px 0; font-variant-numeric: tabular-nums; user-select: text; }
+.field { width: 100%; border: 0; background: transparent; outline: none; padding: 4px 0; user-select: text; }
+
+.btn { display: block; width: 100%; border: 0; border-radius: 12px; padding: 13px 18px; font-weight: 600; cursor: pointer;
+  background: var(--tint); color: var(--on-tint); box-shadow: var(--shadow); transition: transform .15s, opacity .15s; }
+.btn:active:not(:disabled) { transform: scale(.98); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.secondary { background: var(--tint-soft); color: var(--tint); box-shadow: none; }
+.btn + .btn { margin-top: 10px; }
+.error { color: var(--red); font-size: 14px; margin: 10px 4px 0; min-height: 1em; }
+.note { color: var(--label2); font-size: 14px; margin: 12px 4px 0; text-align: center; }
+
+.spinner { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--fill2); border-top-color: var(--tint);
+  animation: spin .8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.bar { height: 6px; border-radius: 3px; background: var(--fill2); overflow: hidden; margin-top: 8px; }
+.bar > div { height: 100%; background: var(--tint); border-radius: 3px; transition: width .4s; }
+.bar.unknown > div { width: 30% !important; animation: slide 1.2s ease-in-out infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+
+/* A plain switch, like the website's: black when on, no tick. */
+.switch { position: relative; width: 44px; height: 26px; flex: none; cursor: pointer; }
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.switch span { position: absolute; inset: 0; border-radius: 13px; background: var(--switch-off); transition: background .2s; }
+.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .2); transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+.switch input:checked + span { background: var(--tint); }
+.switch input:checked + span::after { transform: translateX(18px); background: var(--thumb-on); }

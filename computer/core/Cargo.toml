@@ -1,0 +1,38 @@
+[package]
+name = "rethink-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Every library here allows a closed app: MIT, Apache 2.0 or BSD (SQLite is public domain). No GPL or LGPL.
+[dependencies]
+# Talking to the iPhone: pairing, Wi-Fi, backups (MIT, github.com/jkcoxson/idevice). ring for TLS, which builds everywhere.
+idevice = { version = "0.1.68", default-features = false, features = ["ring", "usbmuxd", "tcp", "pair", "mobilebackup2"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "fs", "sync", "net"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+plist = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+# Encrypted backups: AES, PBKDF2, SHA (RustCrypto).
+aes = "0.8"
+aes-gcm = "0.10"
+pbkdf2 = "0.12"
+sha1 = "0.10"
+sha2 = "0.10"
+crc32fast = "1"
+regex = "1"
+rand = "0.8"
+mdns-sd = "0.11"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+dirs = "5"
+tempfile = "3"
+thiserror = "1"
+log = "0.4"
+gethostname = "0.5"
+# Photo Checks for pictures in messages: the same open model as the phones (ONNX), run by tract (MIT/Apache).
+tract-onnx = "0.21"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+[dev-dependencies]
+tempfile = "3"

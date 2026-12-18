@@ -1,0 +1,335 @@
+//! ReThink for Computers: the window and the menu-bar or tray icon. The work is in rethink-core.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use rethink_core::api::{Api, ApiError, ClaimStatus};
+use rethink_core::backup::BackupError;
+use rethink_core::check::{self, Checker, Stage};
+use rethink_core::iphone::PhoneError;
+use rethink_core::store::{Iphone, Store, StoreError};
+use rethink_core::CheckError;
+use serde::Serialize;
+use tauri::menu::{Menu, MenuItem};
+use tauri::path::BaseDirectory;
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+
+/// How often the iPhone is checked, when it can be reached.
+const CHECK_EVERY: i64 = 4 * 3600;
+/// After a check that couldn't reach it, when to try again.
+const RETRY_AFTER: i64 = 20 * 60;
+
+struct Shared {
+    checker: Arc<Checker>,
+    busy: Arc<tokio::sync::Mutex<()>>,
+    live: Mutex<Live>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Live {
+    checking: bool,
+    stage: String,
+    progress: f64,
+}
+
+#[derive(Debug, Serialize)]
+struct UiError {
+    code: &'static str,
+    message: String,
+}
+
+impl UiError {
+    fn new(code: &'static str, message: impl Into<String>) -> UiError {
+        UiError { code, message: message.into() }
+    }
+}
+
+impl From<CheckError> for UiError {
+    fn from(e: CheckError) -> UiError {
+        let code = match &e {
+            CheckError::Phone(PhoneError::NoService) => "no-service",
+            CheckError::Phone(PhoneError::HasBackupPassword) => "backup-password",
+            CheckError::Phone(PhoneError::NotTrusted) => "not-trusted",
+            CheckError::Phone(PhoneError::NotFound) => "not-found",
+            CheckError::Backup(BackupError::WrongPassword) | CheckError::Backup(BackupError::NeedsPassword) => "wrong-password",
+            CheckError::Api(ApiError::Unlinked) => "unlinked",
+            CheckError::Api(ApiError::Offline(_)) => "offline",
+            CheckError::Store(StoreError::Locked) => "locked",
+            _ => "error",
+        };
+        UiError::new(code, sentence(&e.to_string()))
+    }
+}
+
+/// "the iPhone isn't…" as a sentence for the window.
+fn sentence(s: &str) -> String {
+    let mut c = s.chars();
+    let mut out = match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    };
+    if !out.ends_with(['.', '!', '?']) {
+        out.push('.');
+    }
+    out
+}
+
+/// Runs work with the iPhone on its own thread and runtime (the iPhone library's futures can stay on one thread).
+async fn on_own_thread<T, F, Fut>(f: F) -> Result<T, UiError>
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: Future<Output = T>,
+    T: Send + 'static,
+{
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
+        let _ = tx.send(rt.block_on(f()));
+    });
+    rx.await.map_err(|_| UiError::new("error", "Something went wrong. Try again."))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StatusView {
+    /// link, approve, connect, backups or home.
+    screen: &'static str,
+    child_name: Option<String>,
+    iphone: Option<Iphone>,
+    last_check: Option<i64>,
+    last_error: Option<String>,
+    next_check: Option<i64>,
+    computer_name: String,
+    os: &'static str,
+    photos: bool,
+    autostart: bool,
+    live: Live,
+}
+
+#[tauri::command]
+fn status(app: AppHandle, s: State<'_, Arc<Shared>>) -> StatusView {
+    let store = &s.checker.store;
+    let st = store.state();
+    let secrets = store.secrets().unwrap_or_default();
+    let screen = if secrets.device_token.is_none() {
+        if st.claim_id.is_some() { "approve" } else { "link" }
+    } else if st.iphone.is_none() || secrets.pairing.is_none() {
+        "connect"
+    } else if secrets.backup_password.is_none() {
+        "backups"
+    } else {
+        "home"
+    };
+    StatusView {
+        screen,
+        child_name: st.child_name.clone(),
+        iphone: st.iphone.clone(),
+        last_check: st.last_check,
+        last_error: st.last_error.clone().map(|e| sentence(&e)),
+        next_check: next_check(&st),
+        computer_name: check::this_computer().0,
+        os: std::env::consts::OS,
+        photos: s.checker.photos_available(),
+        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        live: s.live.lock().unwrap().clone(),
+    }
+}
+
+fn next_check(st: &rethink_core::store::State) -> Option<i64> {
+    let after_success = st.last_check.map(|t| t + CHECK_EVERY).unwrap_or(0);
+    let after_attempt = st.last_attempt.map(|t| t + RETRY_AFTER).unwrap_or(0);
+    Some(after_success.max(after_attempt).max(check::now()))
+}
+
+#[tauri::command]
+async fn claim(code: String, s: State<'_, Arc<Shared>>) -> Result<String, UiError> {
+    let digits: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.len() != 6 {
+        return Err(UiError::new("code", "Type the 6-digit code from ReThink."));
+    }
+    Ok(s.checker.claim(&digits).await?)
+}
+
+#[tauri::command]
+async fn claim_status(s: State<'_, Arc<Shared>>) -> Result<String, UiError> {
+    Ok(match s.checker.claim_status().await? {
+        ClaimStatus::Waiting => "waiting".into(),
+        ClaimStatus::Approved { .. } => "approved".into(),
+        ClaimStatus::Ended(why) => format!("ended:{why}"),
+    })
+}
+
+#[tauri::command]
+fn cancel_claim(s: State<'_, Arc<Shared>>) -> Result<(), UiError> {
+    let store = &s.checker.store;
+    let mut st = store.state();
+    st.claim_id = None;
+    store.save_state(&st).map_err(CheckError::from)?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn pair(app: AppHandle, s: State<'_, Arc<Shared>>) -> Result<Iphone, UiError> {
+    let checker = s.checker.clone();
+    let _busy = s.busy.clone().try_lock_owned().map_err(|_| UiError::new("busy", "ReThink is checking the iPhone. Try again when it's done."))?;
+    on_own_thread(move || async move {
+        checker.pair(move |what| {
+            let _ = app.emit("pair-waiting", what.to_string());
+        })
+        .await
+    })
+    .await?
+    .map_err(UiError::from)
+}
+
+#[tauri::command]
+async fn prepare_backups(password: Option<String>, s: State<'_, Arc<Shared>>) -> Result<(), UiError> {
+    let checker = s.checker.clone();
+    let _busy = s.busy.clone().try_lock_owned().map_err(|_| UiError::new("busy", "ReThink is checking the iPhone. Try again when it's done."))?;
+    on_own_thread(move || async move { checker.prepare_backups(password).await }).await?.map_err(UiError::from)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReportView {
+    messages: usize,
+    pictures: usize,
+    alerts: usize,
+}
+
+#[tauri::command]
+async fn check_now(app: AppHandle, s: State<'_, Arc<Shared>>) -> Result<ReportView, UiError> {
+    run_check(app, s.inner().clone()).await
+}
+
+async fn run_check(app: AppHandle, s: Arc<Shared>) -> Result<ReportView, UiError> {
+    let busy = s.busy.clone().try_lock_owned().map_err(|_| UiError::new("busy", "ReThink is already checking the iPhone."))?;
+    let set = {
+        let (app, s) = (app.clone(), s.clone());
+        move |checking: bool, stage: &str, progress: f64| {
+            let live = Live { checking, stage: stage.into(), progress };
+            *s.live.lock().unwrap() = live.clone();
+            let _ = app.emit("live", live);
+        }
+    };
+    set(true, "finding", 0.0);
+    let stage = {
+        let set = set.clone();
+        Arc::new(move |st: Stage| match st {
+            Stage::Finding => set(true, "finding", 0.0),
+            Stage::BackingUp(p) => set(true, "backing-up", p),
+            Stage::Reading => set(true, "reading", 100.0),
+            Stage::Sending => set(true, "sending", 100.0),
+        }) as Arc<dyn Fn(Stage) + Send + Sync>
+    };
+    let checker = s.checker.clone();
+    let result = on_own_thread(move || async move {
+        let _busy = busy;
+        checker.check(stage).await
+    })
+    .await;
+    set(false, "", 0.0);
+    let report = result?.map_err(UiError::from);
+    if matches!(&report, Err(e) if e.code == "unlinked") {
+        // The parent removed this computer: start again from the beginning.
+        let _ = s.checker.store.erase();
+    }
+    let _ = app.emit("changed", ());
+    report.map(|r| ReportView { messages: r.messages, pictures: r.pictures, alerts: r.alerts })
+}
+
+#[tauri::command]
+async fn unlink(s: State<'_, Arc<Shared>>) -> Result<(), UiError> {
+    let _busy = s.busy.clone().try_lock_owned().map_err(|_| UiError::new("busy", "ReThink is checking the iPhone. Try again when it's done."))?;
+    Ok(s.checker.unlink().await?)
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, on: bool) -> Result<bool, UiError> {
+    let a = app.autolaunch();
+    let r = if on { a.enable() } else { a.disable() };
+    r.map_err(|e| UiError::new("error", e.to_string()))?;
+    Ok(a.is_enabled().unwrap_or(on))
+}
+
+fn show(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// Checks when one is due, in the background, for as long as the app runs.
+fn schedule(app: AppHandle, s: Arc<Shared>) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        loop {
+            let st = s.checker.store.state();
+            let ready = {
+                let secrets = s.checker.store.secrets().unwrap_or_default();
+                secrets.device_token.is_some() && secrets.pairing.is_some() && secrets.backup_password.is_some() && st.iphone.is_some()
+            };
+            if ready && next_check(&st).is_some_and(|t| t <= check::now()) {
+                let _ = run_check(app.clone(), s.clone()).await;
+            }
+            tokio::time::sleep(Duration::from_secs(5 * 60)).await;
+        }
+    });
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .setup(|app| {
+            let store = Store::open(&Store::default_dir())?;
+            let model = app.path().resolve("resources/photo_check.onnx", BaseDirectory::Resource).ok();
+            let checker = Arc::new(Checker::new(store, Api::new(), model.as_deref()));
+            let shared = Arc::new(Shared { checker, busy: Arc::new(tokio::sync::Mutex::new(())), live: Mutex::new(Live::default()) });
+            app.manage(shared.clone());
+
+            let open = MenuItem::with_id(app, "open", "Open ReThink", true, None::<&str>)?;
+            let check_now_item = MenuItem::with_id(app, "check", "Check Now", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit ReThink", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &check_now_item, &quit])?;
+            let mut tray = TrayIconBuilder::with_id("main").tooltip("ReThink").menu(&menu).on_menu_event(|app, event| match event.id.as_ref() {
+                "open" => show(app),
+                "check" => {
+                    let app = app.clone();
+                    let s = app.state::<Arc<Shared>>().inner().clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = run_check(app, s).await;
+                    });
+                }
+                "quit" => app.exit(0),
+                _ => {}
+            });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
+
+            // Opened at login, it stays in the menu bar or tray; opened by the person, it shows its window.
+            if !std::env::args().any(|a| a == "--hidden") {
+                show(app.handle());
+            }
+            schedule(app.handle().clone(), shared);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the window keeps ReThink checking in the background.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![status, claim, claim_status, cancel_claim, pair, prepare_backups, check_now, unlink, set_autostart])
+        .run(tauri::generate_context!())
+        .expect("ReThink couldn't start");
+}

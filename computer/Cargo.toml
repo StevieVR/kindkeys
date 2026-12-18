@@ -1,0 +1,16 @@
+# ReThink for Computers: checks a child's iPhone from its backups, like the phones check messages.
+# core: everything that can be tested without a window (the message check, reading backups, talking to the iPhone and
+# the server). app: the window and the menu-bar or tray icon (Tauri).
+[workspace]
+members = ["core", "app"]
+resolver = "2"
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
