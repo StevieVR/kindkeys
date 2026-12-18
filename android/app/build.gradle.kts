@@ -56,7 +56,7 @@ android {
     }
 
     androidResources {
-        noCompress += "bin"
+        noCompress += listOf("bin", "tflite")
     }
 }
 
@@ -73,6 +73,8 @@ dependencies {
     // Firebase Cloud Messaging only (no analytics): wake-ups from the server that say "check in now".
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-messaging")
+    // Google's LiteRT (Apache 2.0): runs the photo check model on the phone.
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
 }

@@ -1306,6 +1306,7 @@ const PROTECTIONS: Record<string, (device: string) => string> = {
   location: (d) => `Location access for ReThink was turned off on ${d}.`,
   webFilter: (d) => `ReThink's website filter was turned off on ${d}.`,
   incoming: (d) => `ReThink's check of incoming messages was turned off on ${d}.`,
+  photos: (d) => `ReThink's access to pictures was turned off on ${d}, so new photos can't be checked.`,
   // Android: things ReThink can't stop, only notice.
   autoTime: (d) => `Automatic date and time was turned off on ${d}. Changing the clock can get around time limits.`,
   noDebugging: (d) => `Developer options were turned on on ${d}. They can be used to get around ReThink.`,
@@ -1358,10 +1359,13 @@ async function postAlert(c: Ctx, dev: Row): Promise<Result> {
   const policy = readPolicy(ch?.policy ?? null);
   if (a.level === "wellbeing" && !policy.keyboard.wellbeing) return [202, { ignored: true }];
   if (kind === "incoming" && !policy.keyboard.incoming) return [202, { ignored: true }];
+  if (kind === "photo" && !policy.keyboard.photos) return [202, { ignored: true }];
   if (kind === "search" && !policy.web.searchAlerts) return [202, { ignored: true }];
   if (kind === "sent" && a.level !== "wellbeing" && a.level !== "info" && !policy.keyboard.alerts) return [202, { ignored: true }];
   // A search is what the alert is about, so it's always shown; messages follow "Include the Message".
-  const message = policy.keyboard.shareText || a.level === "info" || kind === "search" ? a.message.slice(0, 2000) : "(The message itself isn't shared.)";
+  // A picture never leaves the phone: only that one may show nudity is kept.
+  const message = kind === "photo" ? "A picture that may show nudity"
+    : policy.keyboard.shareText || a.level === "info" || kind === "search" ? a.message.slice(0, 2000) : "(The message itself isn't shared.)";
   const score = num(a.score);
   const reason = text(a.reason, 100) || null;
   const r = await c.db.run(

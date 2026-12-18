@@ -799,18 +799,22 @@ class Page(
 
     /** Scrolls to [y] once the page is laid out, before it's first drawn, so a redrawn page never shows its top first. */
     fun scrollTo(y: Int) {
+        pendingY = y
         scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 scroll.viewTreeObserver.removeOnPreDrawListener(this)
                 scroll.scrollTo(0, y)
+                pendingY = null
                 return true
             }
         })
     }
+    /** Where [scrollTo] will go, until it has: a page redrawn again before then keeps the place too. */
+    private var pendingY: Int? = null
 
     /** Keeps the bar's title hidden until [v] (a name under a picture, say) scrolls up under the bar, as iOS does. */
     fun titleAfter(v: View) { titleAnchor = v; smallTitle.alpha = 0f }
-    val scrollY get() = scroll.scrollY
+    val scrollY get() = pendingY ?: scroll.scrollY
 
     fun text(
         t: CharSequence, size: Float = 17f, color: Int = R.color.ink, weight: Int = 400, center: Boolean = false,

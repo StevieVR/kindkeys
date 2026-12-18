@@ -394,6 +394,7 @@ class ParentActivity : IosActivity() {
             toggle("Hurtful Message Alerts", kb.optBoolean("alerts", true), icon("exclamationmark.triangle"), sub = "Tells you when one is sent anyway") { kb.put("alerts", it) }
             toggle("Wellbeing Alerts", kb.optBoolean("wellbeing", true), icon("heart"), sub = "Tells you if $name seems to be struggling") { kb.put("wellbeing", it) }
             toggle("Incoming Messages", kb.optBoolean("incoming"), icon("tray"), sub = "Android: checks messages $name receives for bullying") { kb.put("incoming", it) }
+            toggle("Photo Checks", kb.optBoolean("photos"), icon("photo"), sub = "Tells you if a new picture on $name's phone may show nudity. The picture never leaves the phone.") { kb.put("photos", it) }
         }
         p.section("Screen Time") {
             toggle("Daily Limits", st.optBoolean("enabled"), icon("hourglass"), sub = "2 hours on school days, 3 at weekends") { on -> st.put("enabled", on); if (on) startingLimits(st) }
@@ -607,6 +608,7 @@ class ParentActivity : IosActivity() {
             toggle("Include the Message", kb.optBoolean("shareText"), icon("bubble"), sub = "Show it in the alert") { kb.put("shareText", it); save() }
             toggle("Wellbeing Alerts", kb.optBoolean("wellbeing"), icon("heart"), sub = "If $name seems to be struggling") { kb.put("wellbeing", it); save() }
             toggle("Incoming Messages", kb.optBoolean("incoming"), icon("tray"), sub = "Checks messages $name gets · Android") { kb.put("incoming", it); save() }
+            toggle("Photo Checks", kb.optBoolean("photos"), icon("photo"), sub = "New pictures, checked on $name's phone") { kb.put("photos", it); save() }
         }
 
         val loc = policy.getJSONObject("location")
@@ -1957,7 +1959,7 @@ class ParentActivity : IosActivity() {
         val PROTECTION_NAMES = mapOf(
             "keyboard" to "ReThink Keyboard", "keyboardInUse" to "Keyboard In Use", "fullAccess" to "Full Access", "guard" to "ReThink Protection",
             "usageAccess" to "Screen Time Access", "deviceAdmin" to "Uninstall Protection", "location" to "Location",
-            "notifications" to "Notifications", "webFilter" to "Website Filter", "incoming" to "Incoming Message Check",
+            "notifications" to "Notifications", "webFilter" to "Website Filter", "incoming" to "Incoming Message Check", "photos" to "Photo Checks",
             "autoTime" to "Automatic Date & Time", "noDebugging" to "Developer Options Off",
         )
     }

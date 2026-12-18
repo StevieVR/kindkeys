@@ -99,7 +99,8 @@ struct Schedule: Codable, Hashable { var enabled: Bool; var start: String; var e
 /// server or app still read; left out (nil) when saving, the server keeps what it has.
 struct Policy: Codable, Hashable {
     /// warn: ask "Are you sure?" before a hurtful message is sent. incoming: check messages the child receives (Android).
-    struct Keyboard: Codable, Hashable { var warn: Bool?; var alerts: Bool; var shareText: Bool; var wellbeing: Bool; var incoming: Bool? }
+    /// photos: check new pictures on the child's phone for nudity, on the phone; the parent only gets an alert.
+    struct Keyboard: Codable, Hashable { var warn: Bool?; var alerts: Bool; var shareText: Bool; var wellbeing: Bool; var incoming: Bool?; var photos: Bool? }
     struct ScreenTime: Codable, Hashable { var enabled: Bool; var dailyMinutes: [Int?]; var downtime: Schedule; var schoolTime: Schedule; var routines: [Routine]? }
     /// The parent's own times, like homework or dinner (Android): kinds of apps paused (block), or every app when it's empty.
     struct Routine: Codable, Hashable, Identifiable {
@@ -136,6 +137,7 @@ struct Policy: Codable, Hashable {
 extension Policy {
     var warns: Bool { get { keyboard.warn ?? true } set { keyboard.warn = newValue } }
     var incomingOn: Bool { get { keyboard.incoming ?? false } set { keyboard.incoming = newValue } }
+    var photosOn: Bool { get { keyboard.photos ?? false } set { keyboard.photos = newValue } }
     var searchAlertsOn: Bool { get { web.searchAlerts ?? true } set { web.searchAlerts = newValue } }
     var placeAlertsOn: Bool { get { location.placeAlerts ?? true } set { location.placeAlerts = newValue } }
     var sosButton: Bool { get { phone?.sos ?? true } set { var p = phone ?? Phone(); p.sos = newValue; phone = p } }

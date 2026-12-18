@@ -22,6 +22,7 @@ import android.widget.ImageView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.kindkeys.app.ml.PhotoCheck
 import com.kindkeys.app.R
 import com.kindkeys.app.data.Api
 import com.kindkeys.app.data.ApiException
@@ -464,6 +465,8 @@ class MainActivity : IosActivity() {
             }
             if (rules.incomingOn) step(this, Protections.incoming(this@MainActivity), "Incoming Messages",
                 "Your parent turned on checks of messages you receive, to catch bullying. Android calls this notification access.", "tray") { incomingDisclosure() }
+            if (rules.photosOn) step(this, PhotoCheck.allowed(this@MainActivity), "Photo Checks",
+                "Your parent turned on checks of new pictures. Android calls this access to photos.", "photo") { photoDisclosure() }
         }
         if (FilterVpn.wanted(rules) && Protections.privateDnsBypass(this)) {
             p.section(footer = "Private DNS is set to another service, so the website filter can't work. In Settings › Network & internet › Private DNS, choose Automatic.") {
@@ -536,6 +539,21 @@ class MainActivity : IosActivity() {
         )
     }
 
+    private var photosAskedAt = 0L
+
+    private fun photoDisclosure() {
+        iosAlert(
+            "Check New Pictures?",
+            "Your parent turned on photo checks. ReThink looks at each new picture on this phone and checks it here, on the phone.\n\n" +
+                "If one may show nudity, your parent is told that, and which app saved it. The picture itself is never sent, and nothing is kept about the others.\n\n" +
+                "Next, choose “Allow all”.",
+            listOf(AlertButton("Not Now", AlertButton.CANCEL), AlertButton("Continue") {
+                photosAskedAt = System.currentTimeMillis()
+                requestPermissions(arrayOf(PhotoCheck.permission), 6)
+            }),
+        )
+    }
+
     @Deprecated("Android's VPN prompt answers here.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
@@ -564,6 +582,11 @@ class MainActivity : IosActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 1) Notifier.showProtectionOn(this)
+        // Asked before and told not to ask again, Android answers at once without asking: picture access is in App Info.
+        if (requestCode == 6 && grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED && System.currentTimeMillis() - photosAskedAt < 400) {
+            runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+        }
+        if (requestCode == 6) com.kindkeys.app.guard.GuardService.rulesChanged()
         if (requestCode == 2 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && Build.VERSION.SDK_INT >= 29) {
             requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 3)
         }
@@ -641,6 +664,7 @@ class MainActivity : IosActivity() {
             if (rules.searchAlerts) row("Searches", sub = "Your parent is told about worrying ones", icon = icon("magnifyingglass"))
             if (rules.historyOn) row("History", sub = "Your parent can see the websites, YouTube videos and searches on this phone", icon = icon("clock.arrow"))
             if (rules.incomingOn) row("Messages You Get", sub = "Checked for bullying", icon = icon("tray"))
+            if (rules.photosOn) row("New Pictures", sub = "Checked on this phone. Your parent is told if one may show nudity, but never sent it.", icon = icon("photo"))
             row("Location", value = if (rules.locationOn) "Shared with your parent" else "Not shared", icon = icon("location"))
             row("Messages", value = when {
                 rules.warnings && rules.keyboardAlerts -> "Parent told after a warning"

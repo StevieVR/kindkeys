@@ -21,11 +21,18 @@ targets:
         excludes:
           - "AppIcon.icon"
           - "AppIcon.icon/**"
+          - "PhotoCheck.mlmodelc"
+          - "PhotoCheck.mlmodelc/**"
       # The app's icon in Liquid Glass, made the way Icon Composer saves one (icon.json and its layers). Xcode makes
       # the flat pictures older iOS versions need from it. Listed on its own so it's one file, not a folder of them.
       - path: KindKeys/AppIcon.icon
         type: file
         buildPhase: resources
+      # Photo Checks' model (GantMan's nsfw_model, MIT), compiled by .github/workflows/photo-model.yml. Copied as it is.
+      - path: KindKeys/PhotoCheck.mlmodelc
+        type: folder
+        buildPhase: resources
+        optional: true
       - path: Shared
         excludes:
           - "Resources/emoji.json"
@@ -57,6 +64,7 @@ targets:
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: ReThink connects to a test server on your Wi-Fi when you set one up.
         NSCameraUsageDescription: ReThink uses the camera to scan the code on your parent's phone.
+        NSPhotoLibraryUsageDescription: Your parent turned on photo checks. ReThink checks new pictures on this iPhone and tells your parent if one may show nudity. Pictures never leave this iPhone.
         NSFaceIDUsageDescription: ReThink can use Face ID to open instead of asking for your passcode, if you turn it on.
         NSLocationWhenInUseUsageDescription: On a parent's iPhone, this shows you on the family map, only to you. On a child's iPhone, it lets your parent see where it is when they've turned on location sharing.
         NSLocationAlwaysAndWhenInUseUsageDescription: Your parent turned on location sharing in ReThink. Allowing it all the time lets them see where this iPhone is even when ReThink is closed.

@@ -18,6 +18,9 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- Staying awake between live-map locations (15 seconds apart) while a parent has the map open. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Photo Checks, only when the parent turns them on: new pictures are checked on the phone and never sent. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Lets ReThink list the apps on the phone, so a parent can set limits for them. -->
     <queries>

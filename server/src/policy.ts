@@ -10,6 +10,7 @@ export type Policy = {
     shareText: boolean;     // include the message itself (off: only that one was sent, and where)
     wellbeing: boolean;     // tell the parent when a message suggests the child is struggling
     incoming: boolean;      // Android: also check messages the child receives (from notifications)
+    photos: boolean;        // check new pictures on the child's phone for nudity, on the phone; the parent only gets an alert
   };
   screenTime: {
     enabled: boolean;
@@ -59,7 +60,7 @@ export const CATEGORIES = ["game", "social", "video", "audio", "image", "news"];
 
 export function defaultPolicy(): Policy {
   return {
-    keyboard: { warn: true, alerts: true, shareText: true, wellbeing: true, incoming: false },
+    keyboard: { warn: true, alerts: true, shareText: true, wellbeing: true, incoming: false, photos: false },
     screenTime: {
       enabled: false,
       dailyMinutes: [null, null, null, null, null, null, null],
@@ -178,6 +179,7 @@ export function mergePolicy(input: unknown, base: Policy): Policy {
       shareText: bool(k.shareText, base.keyboard.shareText),
       wellbeing: bool(k.wellbeing, base.keyboard.wellbeing),
       incoming: bool(k.incoming, base.keyboard.incoming),
+      photos: bool(k.photos, base.keyboard.photos),
     },
     screenTime: {
       enabled: bool(st.enabled, base.screenTime.enabled),

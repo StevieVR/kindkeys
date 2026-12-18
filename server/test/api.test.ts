@@ -745,6 +745,13 @@ test("incoming messages and searches follow their own switches", async () => {
   await s.call("PUT", `/v1/children/${childId}/policy`, { web: { searchAlerts: false } }, token);
   assert.equal((await s.call("POST", "/v1/device/alerts", { kind: "search", level: "alert", message: "x", clientId: "s2" }, deviceToken)).body.ignored, true);
   assert.equal((await s.call("POST", "/v1/device/alerts", { kind: "sos", level: "alert", message: "x" }, deviceToken)).status, 400);
+  // Photo checks are off until the parent turns them on, and only "may show nudity" is ever kept.
+  assert.equal((await s.call("POST", "/v1/device/alerts", { kind: "photo", level: "alert", message: "x", clientId: "p1" }, deviceToken)).body.ignored, true);
+  await s.call("PUT", `/v1/children/${childId}/policy`, { keyboard: { photos: true, shareText: true } }, token);
+  assert.equal((await s.call("GET", `/v1/children/${childId}/policy`, undefined, token)).body.policy.keyboard.photos, true);
+  await s.call("POST", "/v1/device/alerts", { kind: "photo", level: "alert", message: "IMG_0042.jpg", appName: "Photos", clientId: "p2" }, deviceToken);
+  const photo = (await s.call("GET", "/v1/alerts", undefined, token)).body.alerts.find((a: any) => a.kind === "photo");
+  assert.equal(photo.message, "A picture that may show nudity");
 });
 
 test("SOS tells every parent at once, with where the phone is", async () => {

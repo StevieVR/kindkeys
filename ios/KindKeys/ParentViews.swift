@@ -280,10 +280,11 @@ struct ChooseFeaturesView: View {
                     Toggle(isOn: p.keyboard.alerts) { SettingsRow(symbol: "exclamationmark.bubble.fill", title: "Hurtful Message Alerts") }
                     Toggle(isOn: p.keyboard.wellbeing) { SettingsRow(symbol: "heart.fill", title: "Wellbeing Alerts") }
                     Toggle(isOn: p.incomingOn) { SettingsRow(symbol: "tray.and.arrow.down.fill", title: "Incoming Messages", value: "Android") }
+                    Toggle(isOn: p.photosOn) { SettingsRow(symbol: "photo.fill", title: "Photo Checks") }
                 } header: {
                     Text("Messages")
                 } footer: {
-                    Text("Wellbeing Alerts tell you if \(child.name) seems to be struggling.")
+                    Text("Wellbeing Alerts tell you if \(child.name) seems to be struggling. Photo Checks tell you if a new picture on their phone may show nudity; the picture never leaves the phone.")
                 }
                 Section {
                     Toggle(isOn: p.dailyLimitsOn) { SettingsRow(symbol: "hourglass", title: "Daily Limits") }
@@ -785,10 +786,13 @@ struct ChildDetailView: View {
             Toggle(isOn: Binding(get: { policy.wrappedValue.keyboard.incoming ?? false }, set: { policy.wrappedValue.keyboard.incoming = $0 })) {
                 SettingsRow(symbol: "tray.and.arrow.down.fill", title: "Incoming Messages", value: "Android")
             }
+            Toggle(isOn: Binding(get: { policy.wrappedValue.keyboard.photos ?? false }, set: { policy.wrappedValue.keyboard.photos = $0 })) {
+                SettingsRow(symbol: "photo.fill", title: "Photo Checks")
+            }
         } header: {
             Text("Messages")
         } footer: {
-            Text("Wellbeing Alerts tell you if your child seems to be struggling. Incoming Messages checks messages they get, for bullying.")
+            Text("Wellbeing Alerts tell you if your child seems to be struggling. Incoming Messages checks messages they get, for bullying. Photo Checks tell you if a new picture on their phone may show nudity; the picture never leaves the phone.")
         }
     }
 
@@ -987,7 +991,7 @@ struct DeviceDetailView: View {
     private let labels: [String: String] = [
         "keyboard": "ReThink Keyboard", "keyboardInUse": "Keyboard In Use", "fullAccess": "Keyboard Full Access", "guard": "Message Check",
         "usageAccess": "Screen Time Access", "deviceAdmin": "Uninstall Protection", "location": "Location Access",
-        "notifications": "Notifications", "webFilter": "Website Filter", "incoming": "Incoming Message Check",
+        "notifications": "Notifications", "webFilter": "Website Filter", "incoming": "Incoming Message Check", "photos": "Photo Checks",
         "autoTime": "Automatic Date & Time", "noDebugging": "Developer Options Off",
     ]
 

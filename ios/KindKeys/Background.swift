@@ -110,8 +110,11 @@ final class ChildSync: NSObject, CLLocationManagerDelegate {
         defer { running = false }
         UIDevice.current.isBatteryMonitoringEnabled = true
         let auth = location.authorizationStatus
+        var protections: [String: Bool] = (store.policy?.location.enabled ?? false) ? ["location": auth == .authorizedAlways || auth == .authorizedWhenInUse] : [:]
+        if PhotoCheck.wanted { protections["photos"] = PhotoCheck.allowed }
+        await PhotoCheck.run()
         let body = store.checkinBody(
-            protections: (store.policy?.location.enabled ?? false) ? ["location": auth == .authorizedAlways || auth == .authorizedWhenInUse] : [:],
+            protections: protections,
             battery: Double(UIDevice.current.batteryLevel),
             charging: UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full)
         await store.flushQueue()

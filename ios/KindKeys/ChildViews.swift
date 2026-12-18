@@ -397,7 +397,9 @@ struct ChildHomeView: View {
     @State private var sosError: String?
     @State private var editingProfile = false
     @State private var asked = false
+    @State private var photosAllowed = PhotoCheck.allowed
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
     enum AskKind: String, Identifiable { case time, site; var id: String { rawValue } }
 
     var body: some View {
@@ -434,6 +436,14 @@ struct ChildHomeView: View {
                 } footer: {
                     Text("Tells your parents where you are. In an emergency, call 112 or 999.")
                 } }
+                if policy?.keyboard.photos ?? false, !photosAllowed {
+                    Section {
+                        Button { Task { await allowPhotos() } } label: { SettingsRow(symbol: "photo.fill", title: "Allow Photo Checks") }
+                            .accessibilityIdentifier("child.allowPhotos")
+                    } footer: {
+                        Text("Your parent turned on photo checks. ReThink checks new pictures here, on this iPhone, and tells your parent only if one may show nudity. Pictures never leave this iPhone. Choose “Allow Full Access”.")
+                    }
+                }
                 Section("ReThink Keyboard") {
                     statusRow("Keyboard turned on", ok: keyboard.on)
                     NavigationLink { KeyboardSetupView() } label: { Text("Keyboard Setup") }
@@ -449,6 +459,9 @@ struct ChildHomeView: View {
                         }
                         SettingsRow(symbol: "location.fill", title: "Location Sharing",
                                     value: policy.location.enabled ? "On" : "Off")
+                        if policy.keyboard.photos ?? false {
+                            SettingsRow(symbol: "photo.fill", title: "New Pictures Checked", value: "On")
+                        }
                         SettingsRow(symbol: "exclamationmark.bubble.fill", title: "Message Warnings",
                                     value: policy.keyboard.warn ?? true ? "On" : "Off")
                         SettingsRow(symbol: "bell.fill", title: "Parent Told About Flagged Messages",
@@ -470,6 +483,7 @@ struct ChildHomeView: View {
             }
             .navigationTitle("ReThink")
             .refreshable { await ChildSync.shared.run(force: true) }
+            .onChange(of: phase) { p in if p == .active { photosAllowed = PhotoCheck.allowed } }
             .sheet(item: $asking) { kind in AskView(kind: kind) }
             .navigationDestination(isPresented: $editingProfile) {
                 ProfileEditor(title: "Your Profile", name: store.childName ?? "", photo: store.childPhoto, maxName: 40,
@@ -530,6 +544,19 @@ struct ChildHomeView: View {
 
 /// Unlinking this iPhone: only with an unlink code from the parent's phone or computer, so ReThink can't just
 /// be switched off. A wrong code shakes and fades away; the right one shows a tick, then the welcome screen.
+extension ChildHomeView {
+    /// Asks iOS for photo access the first time; after that, iOS only lets the child change it in Settings.
+    func allowPhotos() async {
+        if PhotoCheck.undecided {
+            await PhotoCheck.ask()
+            photosAllowed = PhotoCheck.allowed
+            await ChildSync.shared.run(force: true)
+        } else if let url = URL(string: UIApplication.openSettingsURLString) {
+            openURL(url)
+        }
+    }
+}
+
 struct UnlinkView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss

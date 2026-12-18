@@ -233,6 +233,7 @@ const ICONS = {
   "pill": '<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z" /><path d="m8.5 8.5 7 7" />',
   "utensils": '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" /><path d="M7 2v20" /><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" />',
   "eye-off": '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" /><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" /><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" /><path d="m2 2 20 20" />',
+  image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />',
   "image-off": '<path d="m2 2 20 20" /><path d="M10.41 10.41a2 2 0 1 1-2.83-2.83" /><path d="M13.5 13.5 6 21" /><path d="m18 12 3 3" /><path d="M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59" /><path d="M21 15V5a2 2 0 0 0-2-2H9" />',
   "user-x": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="m17 8 5 5" /><path d="m22 8-5 5" />',
   "swords": '<path d="M14.5 17.5 3 6V3h3l11.5 11.5" /><path d="m13 19 6-6" /><path d="m16 16 4 4" /><path d="m19 21 2-2" /><path d="M14.5 6.5 18 3h3v3l-3.5 3.5" /><path d="m5 14 4 4" /><path d="m7 17-3 3" /><path d="m3 19 2 2" />',
@@ -267,7 +268,7 @@ const PROTECTION_OFF = {
   keyboard: "ReThink Keyboard off", keyboardInUse: "ReThink Keyboard not used for a day", fullAccess: "Full Access off",
   guard: "ReThink Protection off", usageAccess: "Screen Time Access off", deviceAdmin: "Uninstall Protection off",
   location: "Location off", notifications: "Notifications off", webFilter: "Website Filter off",
-  incoming: "Incoming Message Check off", autoTime: "Automatic date & time off", noDebugging: "Developer options on",
+  incoming: "Incoming Message Check off", photos: "Photo Checks off", autoTime: "Automatic date & time off", noDebugging: "Developer options on",
 };
 /** App categories a daily limit can be set for (Android's names), in the order they're shown. */
 const CATEGORIES = [["game", "Games"], ["social", "Social"], ["video", "Video & TV"], ["audio", "Music & Audio"], ["image", "Photos"], ["news", "News"]];
@@ -1596,6 +1597,7 @@ function choosePage(child) {
       sw("triangle-alert", "Hurtful Message Alerts", "Tells you when one is sent anyway", p.keyboard.alerts, (v) => { p.keyboard.alerts = v; }),
       sw("heart", "Wellbeing Alerts", `Tells you if ${n} seems to be struggling`, p.keyboard.wellbeing, (v) => { p.keyboard.wellbeing = v; }),
       sw("inbox", "Incoming Messages", `Android: checks messages ${n} receives for bullying`, p.keyboard.incoming, (v) => { p.keyboard.incoming = v; }),
+      sw("image", "Photo Checks", `Tells you if a new picture on ${n}'s phone may show nudity. The picture never leaves the phone.`, p.keyboard.photos, (v) => { p.keyboard.photos = v; }),
     ]),
     section("Screen Time", [
       sw("hourglass", "Daily Limits", null, p.screenTime.enabled, (v) => {
@@ -1838,6 +1840,7 @@ async function childPage(id) {
         row(icon("message-square"), h("div", { class: "grow" }, h("div", {}, "Include the Message"), h("div", { class: "sub" }, "Show it in the alert")), toggle(p.keyboard.shareText, set((v) => { p.keyboard.shareText = v; }))),
         row(icon("heart"), h("div", { class: "grow" }, h("div", {}, "Wellbeing Alerts"), h("div", { class: "sub" }, `If ${c.name} seems to be struggling`)), toggle(p.keyboard.wellbeing, set((v) => { p.keyboard.wellbeing = v; }))),
         row(icon("inbox"), h("div", { class: "grow" }, h("div", {}, "Incoming Messages"), h("div", { class: "sub" }, `Checks messages ${c.name} gets · Android`)), toggle(p.keyboard.incoming, set((v) => { p.keyboard.incoming = v; }))),
+        row(icon("image"), h("div", { class: "grow" }, h("div", {}, "Photo Checks"), h("div", { class: "sub" }, `New pictures, checked on ${c.name}'s phone`)), toggle(p.keyboard.photos, set((v) => { p.keyboard.photos = v; }))),
       ]),
       section("Location", [
         row(icon("navigation"), h("div", { class: "grow" }, "Share Location"), toggle(p.location.enabled, set((v) => { p.location.enabled = v; draw(); }))),

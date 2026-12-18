@@ -79,6 +79,7 @@ class Rules(json: JSONObject) {
     val keyboardAlerts = keyboard?.optBoolean("alerts", true) ?: true
     val wellbeingAlerts = keyboard?.optBoolean("wellbeing", true) ?: true
     val incomingOn = keyboard?.optBoolean("incoming", false) ?: false
+    val photosOn = keyboard?.optBoolean("photos", false) ?: false
     private val phone = json.optJSONObject("phone")
     val sosOn = phone?.optBoolean("sos", true) ?: true
     /** The child can ask for more time, an app or a website. */

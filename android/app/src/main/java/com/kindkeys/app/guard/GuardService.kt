@@ -33,6 +33,7 @@ import com.kindkeys.app.data.Sync
 import com.kindkeys.app.data.SyncWorker
 import com.kindkeys.app.data.Usage
 import com.kindkeys.app.ml.Level
+import com.kindkeys.app.ml.PhotoCheck
 import com.kindkeys.app.ml.ToxicityClassifier
 import com.kindkeys.app.ml.Verdict
 import org.json.JSONObject
@@ -148,6 +149,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         Quiet.follow(this, prefs.isLinkedChild && prefs.locked)
         if (prefs.isLinkedChild) Notifier.showProtectionOn(this)
         FilterVpn.ensure(this)
+        PhotoCheck.follow(this, prefs.isLinkedChild && prefs.rules.photosOn)
         registerReceiver(screen, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
         })
@@ -161,6 +163,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         closing = null // its steps were just cancelled
         blockedApp = null
         runCatching { unregisterReceiver(screen) }
+        PhotoCheck.stop(this)
         if (::overlay.isInitialized) overlay.hide()
         if (::blocker.isInitialized) blocker.hide()
         if (::notice.isInitialized) notice.gone()
@@ -561,9 +564,11 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             blocker.hide()
             Quiet.off(this)
             Notifier.hideProtectionOn(this)
+            PhotoCheck.follow(this, false)
             return
         }
         Quiet.follow(this, prefs.locked)
+        PhotoCheck.follow(this, prefs.rules.photosOn)
         Notifier.showProtectionOn(this)
         // Locked or unlocked: the lock screen shows or goes at once, over whatever's in front (it no longer
         // just turns the screen off, which left a black screen with nothing saying why).
