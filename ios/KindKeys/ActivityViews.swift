@@ -178,7 +178,7 @@ struct HistoryView: View {
 }
 
 /// Timeline: a child's day in order. With placesOnly, Location History: only where they were.
-struct TimelineView: View {
+struct DayTimelineView: View {
     let child: Child
     var placesOnly = false
     @EnvironmentObject private var model: AppModel

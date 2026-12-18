@@ -87,7 +87,9 @@ def main():
 
     if kind == "tflite":
         conv = tf.lite.TFLiteConverter.from_concrete_functions([run.get_concrete_function()], keep)
-        conv.optimizations = [tf.lite.Optimize.DEFAULT]  # 8-bit weights: about a quarter of the size
+        # 16-bit weights: half the size, answers stay close to the original (8-bit weights moved them by up to 0.16).
+        conv.optimizations = [tf.lite.Optimize.DEFAULT]
+        conv.target_spec.supported_types = [tf.float16]
         data = conv.convert()
         path = os.path.join(out, "photo_check.tflite")
         open(path, "wb").write(data)
@@ -105,9 +107,8 @@ def main():
         import coremltools as ct
         ml = ct.convert([run.get_concrete_function()], source="tensorflow", convert_to="mlprogram",
                         minimum_deployment_target=ct.target.iOS17,
+                        compute_precision=ct.precision.FLOAT16,  # 16-bit weights, like Android's
                         inputs=[ct.ImageType(name="image", shape=(1, SIZE, SIZE, 3), scale=1 / 255.0, color_layout=ct.colorlayout.RGB)])
-        ml = ct.optimize.coreml.linear_quantize_weights(
-            ml, ct.optimize.coreml.OptimizationConfig(global_config=ct.optimize.coreml.OpLinearQuantizerConfig(mode="linear_symmetric")))
         ml.short_description = "May a picture show nudity? From GantMan's nsfw_model (MIT). Runs on the phone only."
         pkg = os.path.join(out, "PhotoCheck.mlpackage")
         ml.save(pkg)

@@ -758,7 +758,7 @@ struct ChildDetailView: View {
 
     private func activity(_ child: Child) -> some View {
         Section {
-            NavigationLink { TimelineView(child: child) } label: { SettingsRow(symbol: "chart.line.uptrend.xyaxis", title: "Timeline") }
+            NavigationLink { DayTimelineView(child: child) } label: { SettingsRow(symbol: "chart.line.uptrend.xyaxis", title: "Timeline") }
             NavigationLink { HistoryView(child: child) } label: { SettingsRow(symbol: "clock.arrow.circlepath", title: "Web & YouTube History") }
         } header: {
             Text("Activity")
@@ -824,7 +824,7 @@ struct ChildDetailView: View {
                     } label: {
                         Label("See on Map", systemImage: "map")
                     }
-                    NavigationLink { TimelineView(child: d.child, placesOnly: true) } label: {
+                    NavigationLink { DayTimelineView(child: d.child, placesOnly: true) } label: {
                         Label("Location History", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                     }
                 } else {
