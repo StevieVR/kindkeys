@@ -185,6 +185,16 @@ class Glyph(ctx: Context, name: String, private var color: Int, filled: Boolean 
             "bubble.warning" to R.drawable.ms_sms_failed,
             "person.slash" to R.drawable.ms_person_off,
             "pill" to R.drawable.ms_pill,
+            "clock.arrow" to R.drawable.ms_history,
+            "timeline" to R.drawable.ms_timeline,
+            "play.rectangle" to R.drawable.ms_smart_display,
+            "calendar.clock" to R.drawable.ms_date_range,
+            "car" to R.drawable.ms_directions_car,
+            "music.note" to R.drawable.ms_music_note,
+            "star" to R.drawable.ms_star,
+            "figure.run" to R.drawable.ms_directions_run,
+            "nosign" to R.drawable.ms_block,
+            "safari" to R.drawable.ms_explore,
         )
 
         fun resource(name: String, filled: Boolean = false) =

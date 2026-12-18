@@ -12,7 +12,9 @@ class Schedule(val enabled: Boolean, val start: Int, val end: Int, val days: Set
         else (day in days && minute >= start) || (((day + 6) % 7) in days && minute < end)
     }
 
-    val endText get() = clock(end)
+    /** When it ends, the way the phone's language writes times (5:00 PM, or 17:00). */
+    val endText: String get() = java.time.LocalTime.of((end / 60) % 24, end % 60)
+        .format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
 
     companion object {
         fun parse(o: JSONObject?, start: String, end: String, days: Set<Int>) = Schedule(
@@ -32,7 +34,10 @@ class Schedule(val enabled: Boolean, val start: Int, val end: Int, val days: Set
     }
 }
 
-enum class BlockKind { LOCKED, DOWNTIME, SCHOOL, BLOCKED_APP, NEW_APP, DAILY_LIMIT, APP_LIMIT, CATEGORY_LIMIT, WEBSITE, SAFE_SEARCH }
+/** A parent's own time (homework, dinner): [block] is the kinds of apps paused (Usage.App.category), or every app if empty. */
+class Routine(val name: String, val schedule: Schedule, val block: Set<String>, val icon: String = "star")
+
+enum class BlockKind { LOCKED, DOWNTIME, SCHOOL, ROUTINE, BLOCKED_APP, NEW_APP, DAILY_LIMIT, APP_LIMIT, CATEGORY_LIMIT, WEBSITE, SAFE_SEARCH }
 
 /** Why something can't be used right now, in the words the child sees. */
 data class Block(val kind: BlockKind, val title: String, val message: String, val ask: String? = null)
@@ -48,6 +53,12 @@ class Rules(json: JSONObject) {
     val dailyMinutes: List<Int?> = st?.optJSONArray("dailyMinutes").let { a -> (0 until 7).map { i -> a?.takeIf { !it.isNull(i) }?.optInt(i) } }
     val downtime = Schedule.parse(st?.optJSONObject("downtime"), "21:00", "07:00", (0..6).toSet())
     val schoolTime = Schedule.parse(st?.optJSONObject("schoolTime"), "08:30", "15:00", (1..5).toSet())
+    val routines: List<Routine> = st?.optJSONArray("routines")?.let { a ->
+        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { o ->
+            Routine(o.optString("name").ifBlank { "Routine" }, Schedule.parse(o, "16:00", "18:00", (1..5).toSet()), set(o.optJSONArray("block")),
+                o.optString("icon").ifBlank { "star" })
+        }
+    } ?: emptyList()
     val appLimits: Map<String, Int> = apps?.optJSONObject("limits")?.let { o -> o.keys().asSequence().associateWith { o.optInt(it) } } ?: emptyMap()
     val blockedApps = set(apps?.optJSONArray("blocked"))
     val alwaysAllowed = set(apps?.optJSONArray("alwaysAllowed"))
@@ -60,6 +71,8 @@ class Rules(json: JSONObject) {
     val allowedSites = set(web?.optJSONArray("allowed"))
     val blockedSites = set(web?.optJSONArray("blocked"))
     val searchAlerts = web?.optBoolean("searchAlerts", true) ?: true
+    /** Keep the websites, YouTube videos and searches for the parent (Web & YouTube History). */
+    val historyOn = web?.optBoolean("history", true) ?: true
     val locationOn = json.optJSONObject("location")?.optBoolean("enabled", false) ?: false
     /** The "Are you sure?" warning before a hurtful message is sent. */
     val warnings = keyboard?.optBoolean("warn", true) ?: true
@@ -108,6 +121,11 @@ class Rules(json: JSONObject) {
         }
         if (schoolTime.activeAt(day, minute)) {
             return Block(BlockKind.SCHOOL, "School Time", "$name is paused until ${schoolTime.endText}.", ask("Ask for More Time"))
+        }
+        for (r in routines) {
+            if (!r.schedule.activeAt(day, minute)) continue
+            if (r.block.isEmpty()) return Block(BlockKind.ROUTINE, r.name, "It's ${r.name} until ${r.schedule.endText}. Calls and always-allowed apps still work.", ask("Ask for More Time"))
+            if (categoryOf(pkg) in r.block) return Block(BlockKind.ROUTINE, r.name, "$name is paused for ${r.name} until ${r.schedule.endText}.", ask("Ask for More Time"))
         }
         if (pkg in blockedApps) return Block(BlockKind.BLOCKED_APP, "$name Isn't Allowed", "Your parent turned off $name.", ask("Ask to Use It"))
         if (approveNew && pkg in waiting) return Block(BlockKind.NEW_APP, "Ask to Use $name?", "New apps need a parent's OK first. Your parent has been asked.")

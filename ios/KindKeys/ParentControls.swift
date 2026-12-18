@@ -328,8 +328,11 @@ struct WebEditor: View {
                 Toggle(isOn: Binding(get: { policy.web.searchAlerts ?? true }, set: { policy.web.searchAlerts = $0 })) {
                     SettingsRow(symbol: "magnifyingglass", title: "Worrying Searches")
                 }
+                Toggle(isOn: Binding(get: { policy.web.history ?? true }, set: { policy.web.history = $0 })) {
+                    SettingsRow(symbol: "clock.arrow.circlepath", title: "Keep History")
+                }
             } footer: {
-                Text("You're told about worrying searches, never everything searched.")
+                Text("You're told about worrying searches straight away. Keep History saves the websites, YouTube videos and searches on an Android phone for 30 days.")
             }
             HostList(title: policy.web.allowListOnly ? "Allowed Websites" : "Always Allow", hosts: $policy.web.allowed, adding: $newAllowed)
             if !policy.web.allowListOnly {
@@ -428,6 +431,8 @@ struct ParentSettingsTab: View {
     @State private var exporting = false
     @State private var exportError: String?
     @State private var editingMe = false
+    @State private var emailError: String?
+    @State private var emailChoice: [String: Bool] = [:]
 
     var body: some View {
         NavigationStack {
@@ -479,6 +484,21 @@ struct ParentSettingsTab: View {
                         else { SharedStore.shared.parentNotifications = false }
                     }
                 }
+                if let me = model.family?.me {
+                    Section {
+                        Toggle(isOn: emailBinding(me, \.emailAlerts, "emailAlerts")) {
+                            SettingsRow(symbol: "envelope.fill", title: "Email Me Each Alert")
+                        }
+                        Toggle(isOn: emailBinding(me, \.weeklyEmail, "weeklyEmail")) {
+                            SettingsRow(symbol: "calendar", title: "Weekly Email")
+                        }
+                    } header: {
+                        Text("Emails")
+                    } footer: {
+                        if let emailError { ErrorText(message: emailError) }
+                        else { Text("Sent to \(me.email). Alert emails say what an alert is about, never the message. The weekly one comes on Sundays.") }
+                    }
+                }
                 Section {
                     if let policyURL = URL(string: model.api.base + "/privacy.html"), policyURL.scheme?.hasPrefix("http") == true {
                         Link(destination: policyURL) { SettingsRow(symbol: "hand.raised.fill", title: "Privacy Policy") }
@@ -516,6 +536,25 @@ struct ParentSettingsTab: View {
             .fileExporter(isPresented: $exporting, document: export, contentType: .json,
                           defaultFilename: "rethink-data-\(Date().formatted(.iso8601.year().month().day()))") { _ in export = nil }
         }
+    }
+
+    /// One of the parent's email choices: shown straight away, saved to the server, put back if that fails.
+    private func emailBinding(_ me: Me, _ key: KeyPath<Me, Bool?>, _ name: String) -> Binding<Bool> {
+        Binding(
+            get: { emailChoice[name] ?? me[keyPath: key] ?? false },
+            set: { on in
+                emailChoice[name] = on
+                emailError = nil
+                Task {
+                    do {
+                        try await model.api.call("PATCH", "/v1/me", token: model.token, json: [name: on])
+                        await model.refreshFamily()
+                    } catch {
+                        emailChoice[name] = !on
+                        emailError = error.localizedDescription
+                    }
+                }
+            })
     }
 
     private func download() async {

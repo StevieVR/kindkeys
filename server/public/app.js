@@ -181,6 +181,15 @@ const ICONS = {
   "message-square": '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" />',
   "heart": '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5" />',
   "navigation": '<path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z" />',
+  "ban": '<circle cx="12" cy="12" r="10" /><path d="m4.9 4.9 14.2 14.2" />',
+  "history": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" />',
+  "activity": '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />',
+  "calendar-clock": '<path d="M16 14v2.2l1.6 1" /><path d="M16 2v4" /><path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5" /><path d="M3 10h5" /><path d="M8 2v4" /><circle cx="16" cy="16" r="6" />',
+  "tv": '<path d="m17 2-5 5-5-5" /><rect width="20" height="15" x="2" y="7" rx="2" />',
+  "car": '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" /><circle cx="7" cy="17" r="2" /><path d="M9 17h6" /><circle cx="17" cy="17" r="2" />',
+  "music": '<path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />',
+  "star": '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z" />',
+  "footprints": '<path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z" /><path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0Z" /><path d="M16 17h4" /><path d="M4 13h4" />',
   "moon": '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" />',
   "book-open": '<path d="M12 5v16" /><path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z" />',
   "shield": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />',
@@ -1600,7 +1609,7 @@ function choosePage(child) {
     section("Websites", [
       sw("shield", "Block Adult Websites", null, p.web.blockAdult, (v) => { p.web.blockAdult = v; }),
       sw("globe", "SafeSearch", null, p.web.safeSearch, (v) => { p.web.safeSearch = v; }),
-      sw("search", "Worrying Searches", "Tells you about worrying ones, never everything searched", p.web.searchAlerts, (v) => { p.web.searchAlerts = v; }),
+      sw("search", "Worrying Searches", "Tells you about worrying ones straight away", p.web.searchAlerts, (v) => { p.web.searchAlerts = v; }),
     ]),
     section("Location", [
       sw("navigation", "Share Location", null, p.location.enabled, (v) => { p.location.enabled = v; }),
@@ -1794,7 +1803,16 @@ async function childPage(id) {
             { say: minutes, mark: (m) => (m % 60 ? null : short(m)), none: "No limit", start: 120, gap: 12 }))) : []),
       ]),
       scheduleSection("Downtime", "moon", st.downtime, save, draw),
-      scheduleSection("School Time", "book-open", st.schoolTime, save, draw)),
+      scheduleSection("School Time", "book-open", st.schoolTime, save, draw),
+      section(null, [linkRow(() => open(() => routinesPage(c, p, save)), icon("calendar-clock"), h("div", { class: "grow" }, h("div", {}, "Routines"),
+        h("div", { class: "sub" }, "Your own times, like homework or dinner")),
+        h("div", { class: "value" }, st.routines?.length ? String(st.routines.filter((r) => r.enabled).length) + " on" : "None"))]),
+      section("Activity", [
+        linkRow(() => open(() => timelinePage(c)), icon("activity"), h("div", { class: "grow" }, h("div", {}, "Timeline"),
+          h("div", { class: "sub" }, "Their day in order: places, websites, videos, alerts"))),
+        linkRow(() => open(() => historyPage(c)), icon("history"), h("div", { class: "grow" }, h("div", {}, "Web & YouTube History"),
+          h("div", { class: "sub" }, "Websites, videos and searches · Android"))),
+      ])),
       h("div", { class: "col" },
       section("Apps", [
         row(icon("badge-check"), h("div", { class: "grow" }, "Approve New Apps"), toggle(p.apps.approveNew, set((v) => { p.apps.approveNew = v; }))),
@@ -1812,6 +1830,7 @@ async function childPage(id) {
         hostRow(p.web.allowListOnly ? "Allowed" : "Always Allow", p.web.allowed, save, draw, p.web.blocked, "Never Allow"),
         p.web.allowListOnly ? null : hostRow("Never Allow", p.web.blocked, save, draw, p.web.allowed, "Always Allow"),
         row(icon("search"), h("div", { class: "grow" }, "Worrying Searches"), toggle(p.web.searchAlerts, set((v) => { p.web.searchAlerts = v; }))),
+        row(icon("history"), h("div", { class: "grow" }, h("div", {}, "Keep History"), h("div", { class: "sub" }, "Websites, YouTube videos and searches")), toggle(p.web.history !== false, set((v) => { p.web.history = v; }))),
       ].filter(Boolean)),
       section("Messages", [
         row(icon("hand"), h("div", { class: "grow" }, "Message Warnings"), toggle(p.keyboard.warn !== false, set((v) => { p.keyboard.warn = v; }))),
@@ -1827,6 +1846,8 @@ async function childPage(id) {
             h("div", { class: "sub" }, `${d.location.deviceName || "Phone"} · ${ago(d.location.at)} · within ${Math.round(d.location.accuracy || 0)} m`)))
           : row(h("div", { class: "notice" }, `No location yet. ${c.name}'s phone will ask them to allow it.`))) : null,
         ...(p.location.enabled ? [
+          linkRow(() => open(() => timelinePage(c, true)), icon("footprints"), h("div", { class: "grow" }, h("div", {}, "Location History"),
+            h("div", { class: "sub" }, "Where they've been, the last 7 days"))),
           row(icon("map-pin"), h("div", { class: "grow" }, "Arrive & Leave Alerts"), toggle(p.location.placeAlerts, set((v) => { p.location.placeAlerts = v; }))),
           ...p.location.places.map((pl) => row(icon(/home/i.test(pl.name) ? "house" : "map-pin"),
             h("div", { class: "grow" }, h("div", {}, pl.name), h("div", { class: "sub" }, `Within ${pl.radius < 1000 ? pl.radius + " m" : pl.radius / 1000 + " km"}`)),
@@ -2177,6 +2198,170 @@ async function shareAlert(a) {
 
 const THEME_ICON = { light: "sun", dark: "moon", system: "monitor" };
 
+/** Turns one of the parent's emails on or off (Settings › Emails). */
+const emailSetting = (key) => attempt("Couldn't Change Your Emails", async (on) => {
+  const r = await api("PATCH", "/v1/me", { [key]: on });
+  if (state.family) state.family.me = { ...state.family.me, ...r.me };
+});
+
+/** The seven days kept, as chips: Today, Yesterday, then the weekday. */
+function dayChips(chosen, pick) {
+  const out = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(Date.now() - i * 86_400_000);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const label = i === 0 ? "Today" : i === 1 ? "Yesterday" : DAYS[d.getDay()];
+    out.push(h("button", { type: "button", class: "chip" + (key === chosen ? " on" : ""), "aria-pressed": String(key === chosen), onclick: () => pick(key) }, label));
+  }
+  return h("div", { class: "chips" }, out);
+}
+const hm = (at) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** A history item's picture: the app's icon if the family has it, or a symbol for the kind. */
+function activityMark(item, symbol) {
+  const tile = h("div", { class: "app-tile small" }, glyph(symbol, 18, 2.1));
+  if (item.appPackage) {
+    const put = (src) => { tile.replaceChildren(h("img", { src, alt: "" })); tile.classList.add("has-icon"); };
+    if (iconReady.has(item.appPackage)) put(iconReady.get(item.appPackage));
+    else iconUrl(item.appPackage).then((u) => u && put(u));
+  }
+  return tile;
+}
+const ACTIVITY = { site: ["globe", "Websites"], video: ["tv", "Videos"], search: ["search", "Searches"] };
+function activityRow(item, time) {
+  const [symbol] = ACTIVITY[item.kind] || ["globe"];
+  const title = item.kind === "search" ? `“${item.title}”` : item.title;
+  const sub = [item.detail, item.appName].filter(Boolean).join(" · ");
+  return row(activityMark(item, symbol), h("div", { class: "grow" }, h("div", { class: "clip" }, title), sub ? h("div", { class: "sub clip" }, sub) : null),
+    h("span", { class: "notice" }, time));
+}
+
+/** A day's rows under Morning, Afternoon and Evening, by when each happened. */
+function partsOfDay(items, rows) {
+  const part = (at) => { const hr = new Date(at).getHours(); return hr < 12 ? "Morning" : hr < 17 ? "Afternoon" : "Evening"; };
+  const out = [];
+  items.forEach((it, k) => {
+    const label = part(it.at);
+    if (!out.length || out.at(-1).label !== label) out.push({ label, rows: [] });
+    out.at(-1).rows.push(rows[k]);
+  });
+  return out.map((g) => section(g.label, g.rows));
+}
+
+/** Web & YouTube History: what the child opened on Android, newest first, a day at a time. */
+function historyPage(c, kind = "site") {
+  const back = () => open(() => childPage(c.id));
+  let items = [], more = false, loading = true;
+  const draw = () => {
+    const groups = [];
+    for (const it of items) {
+      const d = new Date(it.at), label = d.toDateString() === new Date().toDateString() ? "Today"
+        : d.toDateString() === new Date(Date.now() - 86_400_000).toDateString() ? "Yesterday" : d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+      if (!groups.length || groups.at(-1).label !== label) groups.push({ label, items: [] });
+      groups.at(-1).items.push(it);
+    }
+    show(nav("", back), h("h1", { class: "large" }, "History"),
+      h("div", { class: "chips" }, Object.entries(ACTIVITY).map(([k, [symbol, label]]) => h("button", { type: "button", class: "chip" + (k === kind ? " on" : ""),
+        "aria-pressed": String(k === kind), onclick: () => { if (k !== kind) historyPage(c, k); } }, glyph(symbol, 16, 2.2), label))),
+      loading ? h("div", { class: "skeleton", role: "status", "aria-label": "Loading" }, boneSection(5, 0, "tile"))
+        : groups.length ? groups.map((g) => section(g.label, g.items.map((it) => activityRow(it, hm(it.at)))))
+        : section(null, [row(h("div", { class: "notice" }, `No ${ACTIVITY[kind][1].toLowerCase()} yet. They show here from ${c.name}'s Android phone, for 30 days.`))]),
+      more ? section(null, [buttonRow("Show More", attempt("Couldn't Load More", async () => {
+        const r = await api("GET", `/v1/children/${c.id}/activity?kind=${kind}&before=${items.at(-1).at}`);
+        items = items.concat(r.items); more = r.more; draw();
+      }), false, "history")]) : null);
+  };
+  draw();
+  api("GET", `/v1/children/${c.id}/activity?kind=${kind}`).then((r) => { items = r.items; more = r.more; loading = false; draw(); })
+    .catch((e) => { loading = false; draw(); toast(e.message || "Couldn't load the history"); });
+}
+
+/**
+ * Timeline: a child's day in order: where they were, websites, videos, searches, alerts and what they asked for.
+ * With [placesOnly], Location History: only where they were.
+ */
+function timelinePage(c, placesOnly = false, day = null) {
+  const back = () => open(() => childPage(c.id));
+  let data = null;
+  const title = placesOnly ? "Location History" : "Timeline";
+  const draw = () => {
+    const items = (data?.items || []).filter((i) => !placesOnly || i.type === "place");
+    const rows = items.map((i) => {
+      if (i.type === "alert") return alertRow({ ...i.alert, childName: c.name, childPhoto: c.photo }, () => open(() => alertPage(i.alert.id, [i.alert.id], () => timelinePage(c, placesOnly, data.day))));
+      if (i.type === "place") return row(icon(i.place ? "map-pin" : "navigation"),
+        h("div", { class: "grow" }, h("div", {}, i.place ? `At ${i.place}` : "Somewhere else"),
+          h("div", { class: "sub" }, i.until > i.at + 60_000 ? `${hm(i.at)} – ${hm(i.until)}` : hm(i.at))),
+        mapLink(i.lat, i.lon, i.place || c.name, i.at));
+      if (i.type === "request") {
+        const r = i.request, d = r.detail || {};
+        const what = r.kind === "time" ? `More time${d.minutes ? ` (${minutes(d.minutes)})` : ""}` : r.kind === "app" ? (d.name || d.package || "An app") : (d.host || "A website");
+        return row(icon("message-square"), h("div", { class: "grow" }, h("div", {}, `Asked for ${what}`),
+          h("div", { class: "sub" }, r.status === "approved" ? "You said yes" : r.status === "denied" ? "You said no" : "Waiting for you")), h("span", { class: "notice" }, hm(i.at)));
+      }
+      return activityRow(i, hm(i.at));
+    });
+    show(nav("", back), h("h1", { class: "large" }, title), dayChips(data?.day ?? day, (k) => timelinePage(c, placesOnly, k)),
+      !data ? h("div", { class: "skeleton", role: "status", "aria-label": "Loading" }, boneSection(5, 0, "tile"))
+        : rows.length ? partsOfDay(items, rows)
+        : section(null, [row(h("div", { class: "notice" }, placesOnly
+          ? (c.policy?.location?.enabled === false ? `Turn on Share Location to see where ${c.name} has been.` : `No places on this day. Location is kept for 7 days.`)
+          : "Nothing on this day yet."))]));
+  };
+  draw();
+  api("GET", `/v1/children/${c.id}/timeline${day ? `?day=${day}` : ""}`).then((r) => { data = r; draw(); })
+    .catch((e) => { data = { items: [], day }; draw(); toast(e.message || "Couldn't load the day"); });
+}
+
+const ROUTINE_ICONS = [["book", "book-open"], ["fork.knife", "utensils"], ["moon", "moon"], ["figure.run", "footprints"], ["house", "house"], ["car", "car"], ["music.note", "music"], ["star", "star"]];
+const routineGlyph = (r) => (ROUTINE_ICONS.find(([k]) => k === r.icon) || ROUTINE_ICONS.at(-1))[1];
+/** What a routine blocks, in words. */
+const routineBlocks = (r) => (r.block?.length ? r.block.map((k) => (CATEGORIES.find(([c]) => c === k) || [k, k])[1]).join(", ") : "All apps but Always Allowed");
+const routineWhen = (r) => `${clock(r.start)} to ${clock(r.end)}${r.days.length === 7 ? ", every day" : r.days.length ? ", " + r.days.map((d) => DAYS[d].slice(0, 3)).join(" ") : ""}`;
+
+/** Routines: the parent's own times (homework, dinner), each blocking chosen kinds of apps, or everything. */
+function routinesPage(c, p, save) {
+  const back = () => open(() => childPage(c.id));
+  p.screenTime.routines = p.screenTime.routines || [];
+  const list = p.screenTime.routines;
+  show(nav("", back), h("h1", { class: "large" }, "Routines"),
+    list.length ? section(null, list.map((r, i) => linkRow(() => open(() => routinePage(c, p, save, i)), icon(routineGlyph(r)),
+      h("div", { class: "grow" }, h("div", {}, r.name), h("div", { class: "sub" }, routineWhen(r)), h("div", { class: "sub" }, routineBlocks(r))),
+      // Its switch turns it on or off where it is, without opening it.
+      h("span", { onclick: (e) => e.stopPropagation(), onkeydown: (e) => e.stopPropagation() }, toggle(r.enabled, (v) => { r.enabled = v; save(); }))))) : null,
+    section(null, [buttonRow("Add Routine", () => {
+      list.push({ id: "r" + Date.now().toString(36), name: "Homework", icon: "book", enabled: true, start: "16:00", end: "18:00", days: [1, 2, 3, 4, 5], block: ["game", "social", "video"] });
+      open(() => routinePage(c, p, save, list.length - 1, true));
+    }, false, "plus")], `During a routine, ${c.name}'s Android phone blocks the apps it's set to. Always Allowed apps still work. An iPhone can't block apps yet.`));
+}
+
+function routinePage(c, p, save, i, isNew = false) {
+  const r = p.screenTime.routines[i];
+  const back = () => open(() => routinesPage(c, p, save));
+  const name = h("input", { type: "text", value: r.name, maxlength: 40, "aria-label": "Name", placeholder: "Name, like Homework",
+    oninput: () => { r.name = name.value; }, onchange: () => { if (name.value.trim()) save(); } });
+  const time = (key) => ruler(times(r[key]), r[key], (t) => { r[key] = t; save(); }, { say: clock, mark: hour, gap: 12 });
+  const draw = () => show(nav("", () => { if (!r.name.trim()) r.name = "Routine"; save(); back(); },
+    h("button", { class: "action", type: "button", onclick: () => { save(); back(); } }, "Done")),
+    h("h1", { class: "large" }, isNew ? "New Routine" : r.name || "Routine"),
+    section(null, [row(name),
+      row(h("div", { class: "chips icons" }, ROUTINE_ICONS.map(([k, g]) => h("button", { type: "button", class: "chip" + (r.icon === k ? " on" : ""), "aria-label": k, "aria-pressed": String(r.icon === k),
+        onclick: () => { r.icon = k; save(); draw(); } }, glyph(g, 18, 2.2)))))]),
+    section("When", [
+      row(h("div", { class: "grow" }, "From"), time("start")),
+      row(h("div", { class: "grow" }, "To"), time("end")),
+      row(h("div", { class: "days" }, DAYS.map((d, k) => h("button", { class: r.days.includes(k) ? "on" : "", title: d, "aria-pressed": String(r.days.includes(k)),
+        onclick: () => { r.days = r.days.includes(k) ? r.days.filter((x) => x !== k) : [...r.days, k].sort(); save(); draw(); } }, d.slice(0, 1))))),
+    ]),
+    section("Block", [
+      row(icon("ban"), h("div", { class: "grow" }, h("div", {}, "All Apps"), h("div", { class: "sub" }, "Except Always Allowed")),
+        toggle(!r.block.length, (v) => { r.block = v ? [] : ["game", "social", "video"]; save(); draw(); })),
+      ...(r.block.length ? CATEGORIES.map(([k, label]) => row(h("div", { class: "grow" }, label),
+        toggle(r.block.includes(k), (v) => { r.block = v ? [...r.block, k] : r.block.filter((x) => x !== k); if (!r.block.length) r.block = [k]; save(); }))) : []),
+    ]),
+    section(null, [buttonRow("Delete Routine", () => { p.screenTime.routines.splice(i, 1); save(); back(); }, true)]));
+  draw();
+}
+
 function settingsPage() {
   const f = state.family;
   const err = errorBox();
@@ -2196,6 +2381,12 @@ function settingsPage() {
       inviteBox,
       buttonRow("Join a Family", joinDialog, false, "users"),
     ]),
+    f ? section("Emails", [
+      row(icon("mail"), h("div", { class: "grow" }, h("div", {}, "Email Me Each Alert"), h("div", { class: "sub" }, "What it's about and where, not the message")),
+        toggle(!!f.me.emailAlerts, emailSetting("emailAlerts"))),
+      row(icon("calendar-clock"), h("div", { class: "grow" }, h("div", {}, "Weekly Email"), h("div", { class: "sub" }, "Each child's week, on Sundays")),
+        toggle(!!f.me.weeklyEmail, emailSetting("weeklyEmail"))),
+    ], `Sent to ${f.me.email}.`) : null,
     section("Appearance", [row(themeIcon, h("div", { class: "grow" }, "Theme"),
       picker([["light", "Light"], ["dark", "Dark"], ["system", "Automatic"]], window.theme.get(), (t) => {
         setTimeout(async () => { await window.theme.set(t); swapIcon(themeIcon, THEME_ICON[t]); }, CLOSE + 20);

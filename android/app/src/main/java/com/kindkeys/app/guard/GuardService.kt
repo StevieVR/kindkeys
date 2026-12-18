@@ -24,6 +24,7 @@ import android.view.inputmethod.InputMethodManager
 import com.kindkeys.app.data.AlertQueue
 import com.kindkeys.app.data.Block
 import com.kindkeys.app.data.BlockKind
+import com.kindkeys.app.data.History
 import com.kindkeys.app.data.Notifier
 import com.kindkeys.app.data.Prefs
 import com.kindkeys.app.data.Rules
@@ -84,6 +85,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
     private var usage: Usage.Day? = null
     private var usageAt = 0L
     private var lastUrlCheck = 0L
+    private var lastVideoCheck = 0L
     private var wasLocked = false
     private var categories: Map<String, String?> = emptyMap()
     private var categoriesAt = 0L
@@ -189,6 +191,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> if (fieldNode == null) { refreshOverlay(); settle() }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 if (pkg in BROWSERS && pkg == foreground) checkWebsite(pkg)
+                if (pkg == YOUTUBE && pkg == foreground) checkVideo(pkg)
                 if (pkg == fieldPkg && (overlay.showing || keyboardClosed)) { handler.removeCallbacks(reposition); handler.postDelayed(reposition, 60) }
                 if (pkg in SettingsLock.PACKAGES) checkSettings(force = false)
             }
@@ -326,13 +329,30 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         val bar = BROWSERS[pkg]?.let { id -> root.findAccessibilityNodeInfosByViewId(id)?.firstOrNull() } ?: return
         if (bar.isFocused) return // still typing
         val address = bar.text?.toString()?.trim().orEmpty()
-        if (address.contains(' ')) { worrying(address)?.let { v -> reportSearch(address, pkg, v) }; return } // the search, shown in the bar
+        if (address.contains(' ')) { // the search, shown in the bar
+            History.add(this, "search", address, null, pkg, Usage.label(this, pkg))
+            worrying(address)?.let { v -> reportSearch(address, pkg, v) }
+            return
+        }
         if (address.isEmpty()) return
         if (address.startsWith("about:") || address.contains("://newtab")) return // the browser's own blank pages
         val host = address.removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore(':').lowercase()
         val rules = prefs.rules
-        rules.searchQuery(address)?.let { q -> worrying(q)?.let { v -> reportSearch(q, pkg, v) } }
+        val query = rules.searchQuery(address)
+        query?.let { q -> worrying(q)?.let { v -> reportSearch(q, pkg, v) } }
         val block = rules.siteBlock(host)
+        // For the parent's history: the search, or the website with its page's title.
+        if (block == null && host.contains('.')) {
+            val path = address.substringAfter(host, "").substringBefore('?')
+            val title = pageTitle(root)
+            when {
+                query != null -> History.add(this, "search", query, null, pkg, Usage.label(this, pkg))
+                // YouTube in the browser: the video, as YouTube's own app would show it.
+                host.removePrefix("www.").removePrefix("m.") == "youtube.com" && (path.startsWith("/watch") || path.startsWith("/shorts/")) ->
+                    title?.removeSuffix(" - YouTube")?.trim()?.takeIf { it.isNotEmpty() && it != "YouTube" }?.let { History.add(this, "video", it, null, pkg, Usage.label(this, pkg)) }
+                else -> History.add(this, "site", host.removePrefix("www.").removePrefix("m."), title, pkg, Usage.label(this, pkg))
+            }
+        }
         val safe = if (block == null) rules.safeSearchUrl(address) else null
         when {
             block != null -> {
@@ -346,6 +366,39 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             )
             blocker.showing && blocker.target != pkg && blocker.target != siteHold -> blocker.hide()
         }
+    }
+
+    /** The open page's title, as the browser tells accessibility services (the web page's own top node). */
+    private fun pageTitle(root: AccessibilityNodeInfo): String? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        var seen = 0
+        while (queue.isNotEmpty() && seen++ < 400) {
+            val n = queue.removeFirst()
+            if (n.className?.toString() == "android.webkit.WebView") {
+                return (n.text ?: n.contentDescription)?.toString()?.trim()?.takeIf { it.isNotEmpty() && !it.contains("://") }
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+        }
+        return null
+    }
+
+    /**
+     * The YouTube video playing, for the parent's history: its title and channel, read from the watch page while
+     * it's open (YouTube names these parts of its screen), at most every few seconds.
+     */
+    private fun checkVideo(pkg: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastVideoCheck < 3000 || !prefs.isLinkedChild) return
+        lastVideoCheck = now
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() != pkg) return
+        fun byId(id: String) = root.findAccessibilityNodeInfosByViewId("$pkg:id/$id")?.firstOrNull()
+        // The watch page: the player is on screen, with the video's details under it.
+        if (byId("watch_player") == null && byId("player_view") == null) return
+        val title = (byId("title") ?: byId("video_title"))?.let { (it.text ?: it.contentDescription)?.toString() }?.trim()
+        if (title.isNullOrEmpty() || title.length < 2) return
+        val channel = (byId("channel_name") ?: byId("owner_name") ?: byId("channel_title"))?.let { (it.text ?: it.contentDescription)?.toString() }
+        History.add(this, "video", title, channel, pkg, Usage.label(this, pkg))
     }
 
     /**
@@ -852,6 +905,7 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
         )
 
         /** Browsers, and the id of their address bar. */
+        const val YOUTUBE = "com.google.android.youtube"
         val BROWSERS = mapOf(
             "com.android.chrome" to "com.android.chrome:id/url_bar",
             "com.chrome.beta" to "com.chrome.beta:id/url_bar",

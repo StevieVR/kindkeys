@@ -15,7 +15,11 @@ enum RobotCheck {
 
 // MARK: - What the server sends (see server/src/app.ts). Times are milliseconds since 1970.
 
-struct Me: Codable, Hashable { let id: String; let email: String; let name: String; let role: String?; let photo: String? }
+/// emailAlerts: an email for each alert; weeklyEmail: each child's week on Sundays (nil from an older server).
+struct Me: Codable, Hashable {
+    let id: String; let email: String; let name: String; let role: String?; let photo: String?
+    var emailAlerts: Bool?; var weeklyEmail: Bool?
+}
 struct AuthReply: Codable { let token: String; let me: Me }
 
 struct FamilyReply: Codable {
@@ -96,7 +100,15 @@ struct Schedule: Codable, Hashable { var enabled: Bool; var start: String; var e
 struct Policy: Codable, Hashable {
     /// warn: ask "Are you sure?" before a hurtful message is sent. incoming: check messages the child receives (Android).
     struct Keyboard: Codable, Hashable { var warn: Bool?; var alerts: Bool; var shareText: Bool; var wellbeing: Bool; var incoming: Bool? }
-    struct ScreenTime: Codable, Hashable { var enabled: Bool; var dailyMinutes: [Int?]; var downtime: Schedule; var schoolTime: Schedule }
+    struct ScreenTime: Codable, Hashable { var enabled: Bool; var dailyMinutes: [Int?]; var downtime: Schedule; var schoolTime: Schedule; var routines: [Routine]? }
+    /// The parent's own times, like homework or dinner (Android): kinds of apps paused (block), or every app when it's empty.
+    struct Routine: Codable, Hashable, Identifiable {
+        var id: String; var name: String; var icon: String; var enabled: Bool; var start: String; var end: String; var days: [Int]; var block: [String]
+        var schedule: Schedule {
+            get { Schedule(enabled: enabled, start: start, end: end, days: days) }
+            set { enabled = newValue.enabled; start = newValue.start; end = newValue.end; days = newValue.days }
+        }
+    }
     /// categoryLimits: minutes a day for all the apps in a category together, like "game" (Android).
     struct Apps: Codable, Hashable {
         var limits: [String: Int]; var blocked: [String]; var alwaysAllowed: [String]; var approveNew: Bool; var categoryLimits: [String: Int]?
@@ -104,6 +116,8 @@ struct Policy: Codable, Hashable {
     /// searchAlerts: the parent is told about worrying searches.
     struct Web: Codable, Hashable {
         var safeSearch: Bool; var blockAdult: Bool; var allowListOnly: Bool; var allowed: [String]; var blocked: [String]; var searchAlerts: Bool?
+        /// Android: keep the websites, YouTube videos and searches for the parent to see.
+        var history: Bool?
     }
     /// A place the parent is told about the child arriving at or leaving. radius is in metres.
     struct SavedPlace: Codable, Hashable, Identifiable { var id: String; var name: String; var lat: Double; var lon: Double; var radius: Double }

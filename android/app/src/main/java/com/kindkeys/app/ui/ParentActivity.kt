@@ -111,6 +111,9 @@ class ParentActivity : IosActivity() {
     private var loadError: String? = null
     private var tab = "family"
     private var pushed: (() -> Unit)? = null
+    /** A child's page as last drawn, and how far down it was when one of its own pages opened: coming back goes there again. */
+    private var childShown: Page? = null
+    private var childY = 0
     private var page: Page? = null
     private var saveTask: Runnable? = null
     private var linkPoll: Runnable? = null
@@ -218,6 +221,7 @@ class ParentActivity : IosActivity() {
 
     /** Shows a page pushed on top of the tabs. */
     private fun open(view: () -> Unit) {
+        page?.let { if (it === childShown) childY = it.scrollY }
         stopLinkPoll()
         dropMap()
         hint(IosActivity.Move.PUSH)
@@ -400,7 +404,7 @@ class ParentActivity : IosActivity() {
         p.section("Websites") {
             toggle("Block Adult Websites", web.optBoolean("blockAdult", true), icon("shield")) { web.put("blockAdult", it) }
             toggle("SafeSearch", web.optBoolean("safeSearch", true), icon("globe")) { web.put("safeSearch", it) }
-            toggle("Worrying Searches", web.optBoolean("searchAlerts", true), icon("magnifyingglass"), sub = "Tells you about worrying ones, never everything searched") { web.put("searchAlerts", it) }
+            toggle("Worrying Searches", web.optBoolean("searchAlerts", true), icon("magnifyingglass"), sub = "Tells you about worrying ones straight away") { web.put("searchAlerts", it) }
         }
         p.section("Location") {
             toggle("Share Location", loc.optBoolean("enabled"), icon("location")) { loc.put("enabled", it) }
@@ -432,12 +436,12 @@ class ParentActivity : IosActivity() {
 
     // ---- one child ----------------------------------------------------------------------------------------
 
-    private fun childPage(id: String, keepScroll: Boolean = false) {
+    private fun childPage(id: String, keepScroll: Boolean = false, returning: Boolean = false) {
         val t = token ?: return
-        val y = if (keepScroll) page?.scrollY ?: 0 else 0
+        val y = if (keepScroll) page?.scrollY ?: 0 else if (returning) childY else 0
         if (!keepScroll) page(Page(this, null, back = { close() }, large = false)).loading(Bones.CHILD)
         bg({ api.get("/v1/children/$id", t) to api.get("/v1/children/$id/usage?days=7", t) }) { r ->
-            r.onSuccess { (d, week) -> if (pushed != null) { renderChild(d, week, rise = !keepScroll); if (y > 0) page?.scrollTo(y) } }
+            r.onSuccess { (d, week) -> if (pushed != null) { renderChild(d, week, rise = !keepScroll && !returning); if (y > 0) page?.scrollTo(y) } }
                 .onFailure { if (it is ApiException && it.code == 404) close() else page?.subtitle(friendly(it)) }
         }
     }
@@ -453,6 +457,7 @@ class ParentActivity : IosActivity() {
         val save: () -> Unit = { queueSave(id, policy) }
         val redraw: () -> Unit = { val y = page?.scrollY ?: 0; renderChild(d, week); page?.scrollTo(y) }
         val p = page(Page(this, name, back = { close() }, action = "Edit" to { open { editChild(c) } }, large = false))
+        childShown = p
 
         // Header: their picture, which opens their profile.
         p.add(avatar(name, 84, c.photo()).apply {
@@ -559,6 +564,17 @@ class ParentActivity : IosActivity() {
         }
         schedule(p, "Downtime", "moon", st.getJSONObject("downtime"), save, redraw)
         schedule(p, "School Time", "book", st.getJSONObject("schoolTime"), save, redraw)
+        val routines = st.optJSONArray("routines") ?: JSONArray().also { st.put("routines", it) }
+        p.section {
+            val on = (0 until routines.length()).count { routines.getJSONObject(it).optBoolean("enabled", true) }
+            row("Routines", sub = "Your own times, like homework or dinner", value = if (routines.length() == 0) "None" else "$on on",
+                icon = icon("calendar.clock"), chevron = true) { flushSave(); open { routinesPage(c, policy) } }
+        }
+
+        p.section("Activity") {
+            row("Timeline", sub = "Their day, hour by hour", icon = icon("timeline"), chevron = true) { open { timelinePage(c, false) } }
+            row("Web & YouTube History", sub = "Websites, videos and searches", icon = icon("clock.arrow"), chevron = true) { open { historyPage(c, "site") } }
+        }
 
         val apps = policy.getJSONObject("apps")
         p.section("Apps") {
@@ -581,6 +597,7 @@ class ParentActivity : IosActivity() {
             }
             if (!web.optBoolean("allowListOnly")) row("Never Allow", value = web.optJSONArray("blocked")?.length()?.toString(), chevron = true) { open { hostsPage(c, policy, "blocked") } }
             toggle("Worrying Searches", web.optBoolean("searchAlerts", true), icon("magnifyingglass")) { web.put("searchAlerts", it); save() }
+            toggle("Keep History", web.optBoolean("history", true), icon("clock.arrow"), sub = "Websites, YouTube videos and searches") { web.put("history", it); save() }
         }
 
         val kb = policy.getJSONObject("keyboard")
@@ -602,6 +619,7 @@ class ParentActivity : IosActivity() {
                     icon = icon("map"), chevron = true) {
                     showOnMap(JSONObject().put("focus", id))
                 }
+                row("Location History", sub = "Where they've been, the last 7 days", icon = icon("safari"), chevron = true) { open { timelinePage(c, true) } }
                 toggle("Arrive & Leave Alerts", loc.optBoolean("placeAlerts", true), icon("mappin")) { loc.put("placeAlerts", it); save() }
                 val places = loc.optJSONArray("places") ?: JSONArray().also { loc.put("places", it) }
                 for (i in 0 until places.length()) {
@@ -666,6 +684,217 @@ class ParentActivity : IosActivity() {
         }
     }
 
+    // ---- a child's day, history and routines -------------------------------------------------------------
+
+    /** A row of chips that scrolls sideways, out to the screen's edges. */
+    private fun chipRow(p: Page, build: LinearLayout.() -> Unit) {
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), 0, dp(16), 0) }
+        chips.build()
+        p.content.clipToPadding = false
+        p.content.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipToPadding = false; addView(chips) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = -dp(16); marginEnd = -dp(16); bottomMargin = dp(20) })
+    }
+
+    private fun hm(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+
+    /** A history item's picture: the app it was in, or a symbol for websites, videos and searches. */
+    private fun activityMark(item: JSONObject, symbol: String): View {
+        val box = FrameLayout(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        val img = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setImageDrawable(Glyph(this@ParentActivity, symbol, col(R.color.icon))); setPadding(dp(6), dp(6), dp(6), dp(6)) }
+        item.str("appPackage")?.let { pkg ->
+            Photos.cachedIcon(pkg)?.let { img.setPadding(0, 0, 0, 0); img.setImageBitmap(it) } ?: Photos.appIcon(this, pkg) { b -> if (b != null) { img.setPadding(0, 0, 0, 0); img.setImageBitmap(b) } }
+        }
+        box.addView(img, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
+        box.layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+        return box
+    }
+
+    private val ACTIVITY = listOf(Triple("site", "Websites", "globe"), Triple("video", "Videos", "play.rectangle"), Triple("search", "Searches", "magnifyingglass"))
+
+    private fun activityRow(s: Section, i: JSONObject) {
+        val symbol = ACTIVITY.firstOrNull { it.first == i.optString("kind", i.optString("type")) }?.third ?: "globe"
+        val title = if (i.optString("kind", i.optString("type")) == "search") "“${i.optString("title")}”" else i.optString("title")
+        val sub = listOfNotNull(i.str("detail"), i.str("appName")).joinToString(" · ").ifEmpty { null }
+        val r = s.row(title, value = hm(i.optLong("at")), sub = sub, icon = activityMark(i, symbol))
+        (r.getChildAt(1) as? LinearLayout)?.let { texts ->
+            (texts.getChildAt(0) as? TextView)?.apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+            (texts.getChildAt(1) as? TextView)?.apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        }
+    }
+
+    /** Web & YouTube History: what the child opened on Android, newest first, by day. */
+    private fun historyPage(child: JSONObject, kind: String, more: JSONArray? = null) {
+        val id = child.getString("id")
+        val p = page(Page(this, "History", back = { backTo { childPage(id, returning = true) } }))
+        chipRow(p) { for ((k, label, symbol) in ACTIVITY) addView(filterChip(label, k == kind, symbol) { if (k != kind) historyPage(child, k) }) }
+        p.loading(listOf(Bones.Rows(6, Bones.Lead.APP, header = false)))
+        call({ a, t -> a.get("/v1/children/$id/activity?kind=$kind", t) }) { j ->
+            if (pushed == null) return@call
+            val items = j.optJSONArray("items") ?: JSONArray()
+            val q = page(Page(this, "History", back = { backTo { childPage(id, returning = true) } }))
+            chipRow(q) { for ((k, label, symbol) in ACTIVITY) addView(filterChip(label, k == kind, symbol) { if (k != kind) historyPage(child, k) }) }
+            if (items.length() == 0) {
+                q.section { row("Nothing yet. ${ACTIVITY.first { it.first == kind }.second} show here from ${child.optString("name")}'s Android phone, for 30 days.", titleColor = R.color.muted) }
+                return@call
+            }
+            val zone = ZoneId.systemDefault()
+            val today = LocalDate.now(zone)
+            (0 until items.length()).map { items.getJSONObject(it) }.groupBy { Instant.ofEpochMilli(it.optLong("at")).atZone(zone).toLocalDate() }.forEach { (day, list) ->
+                val label = when (day) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> day.format(DateTimeFormatter.ofPattern("EEEE d MMMM")) }
+                q.section(label) { list.forEach { activityRow(this, it) } }
+            }
+        }
+    }
+
+    /** Timeline: a child's day in order. With [placesOnly], Location History: only where they were. */
+    private fun timelinePage(child: JSONObject, placesOnly: Boolean, day: LocalDate = LocalDate.now()) {
+        val id = child.getString("id")
+        val name = child.optString("name")
+        val title = if (placesOnly) "Location History" else "Timeline"
+        fun frame(): Page {
+            val p = page(Page(this, title, back = { backTo { childPage(id, returning = true) } }))
+            chipRow(p) {
+                for (k in 0..6) {
+                    val d = LocalDate.now().minusDays(k.toLong())
+                    addView(filterChip(when (k) { 0 -> "Today"; 1 -> "Yesterday"; else -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) }, d == day, null) {
+                        if (d != day) timelinePage(child, placesOnly, d)
+                    })
+                }
+            }
+            return p
+        }
+        frame().loading(listOf(Bones.Rows(6, header = false)))
+        call({ a, t -> a.get("/v1/children/$id/timeline?day=$day", t) }) { j ->
+            if (pushed == null) return@call
+            val items = (0 until (j.optJSONArray("items")?.length() ?: 0)).map { j.getJSONArray("items").getJSONObject(it) }.filter { !placesOnly || it.optString("type") == "place" }
+            val q = frame()
+            if (items.isEmpty()) {
+                q.section { row(if (placesOnly) "No places on this day. Location is kept for 7 days." else "Nothing on this day yet.", titleColor = R.color.muted) }
+                return@call
+            }
+            val zone = ZoneId.systemDefault()
+            items.groupBy { Instant.ofEpochMilli(it.optLong("at")).atZone(zone).hour.let { h -> if (h < 12) "Morning" else if (h < 17) "Afternoon" else "Evening" } }.forEach { (part, list) ->
+                q.section(part) {
+                    for (i in list) when (i.optString("type")) {
+                        "alert" -> {
+                            val a = i.getJSONObject("alert").put("childName", name).put("childPhoto", child.opt("photo") ?: JSONObject.NULL)
+                            alertRow(this, a) { open { alertDetail(a.optLong("id"), listOf(a.optLong("id")), id) } }
+                        }
+                        "place" -> {
+                            val at = i.optLong("at"); val until = i.optLong("until")
+                            row(i.str("place")?.let { "At $it" } ?: "Somewhere else", value = hm(at), sub = if (until > at + 60_000) "Until ${hm(until)}" else null,
+                                icon = icon(if (i.str("place") != null) "mappin" else "location"), chevron = true) {
+                                showOnMap(JSONObject().put("pin", JSONObject().put("lat", i.optDouble("lat")).put("lon", i.optDouble("lon")).put("title", i.str("place") ?: name)))
+                            }
+                        }
+                        "request" -> {
+                            val r = i.getJSONObject("request"); val d = r.optJSONObject("detail") ?: JSONObject()
+                            val what = when (r.optString("kind")) { "time" -> "More time"; "app" -> d.str("name") ?: d.str("package") ?: "An app"; else -> d.str("host") ?: "A website" }
+                            row("Asked for $what", value = hm(i.optLong("at")), sub = when (r.optString("status")) { "approved" -> "You said yes"; "denied" -> "You said no"; else -> "Waiting for you" }, icon = icon("bubble"))
+                        }
+                        else -> activityRow(this, i)
+                    }
+                }
+            }
+        }
+    }
+
+    private val ROUTINE_ICONS = listOf("book" to "book", "fork.knife" to "fork.knife", "moon" to "moon", "figure.run" to "figure.run",
+        "house" to "house", "car" to "car", "music.note" to "music.note", "star" to "star")
+
+    private val ROUTINE_NAMES = mapOf("book" to "Book", "fork.knife" to "Meal", "moon" to "Moon", "figure.run" to "Sport", "house" to "Home",
+        "car" to "Car", "music.note" to "Music", "star" to "Star")
+
+    private fun routineWhen(r: JSONObject): String {
+        val days = r.optJSONArray("days")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList()
+        return "${clockWords(r.optString("start"))}–${clockWords(r.optString("end"))}" + when {
+            days.size == 7 -> ", every day"
+            days.isEmpty() -> ""
+            days.sorted() == listOf(1, 2, 3, 4, 5) -> ", weekdays"
+            days.sorted() == listOf(0, 6) -> ", weekends"
+            else -> ", " + days.sorted().joinToString(" ") { DAYS[it].take(3) }
+        }
+    }
+    private fun routineBlocks(r: JSONObject): String {
+        val b = r.optJSONArray("block")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        return if (b.isEmpty()) "All apps but Always Allowed" else b.joinToString(", ") { k -> CATEGORIES.firstOrNull { it.first == k }?.second ?: k }
+    }
+
+    /** Routines: the parent's own times (homework, dinner), each pausing chosen kinds of apps, or every app. */
+    private fun routinesPage(child: JSONObject, policy: JSONObject) {
+        val id = child.getString("id")
+        val st = policy.getJSONObject("screenTime")
+        val list = st.optJSONArray("routines") ?: JSONArray().also { st.put("routines", it) }
+        val p = page(Page(this, "Routines", back = { flushSave(); backTo { childPage(id, returning = true) } }))
+        if (list.length() > 0) p.section {
+            for (i in 0 until list.length()) {
+                val r = list.getJSONObject(i)
+                val row = row(r.optString("name"), sub = routineWhen(r) + "\n" + routineBlocks(r), icon = icon(r.optString("icon", "star")), chevron = true) { open { routinePage(child, policy, i, false) } }
+                row.addView(ToggleSwitch(this@ParentActivity).apply {
+                    set(r.optBoolean("enabled", true)); contentDescription = r.optString("name")
+                    onChange = { on -> r.put("enabled", on); queueSave(id, policy) }
+                })
+            }
+        }
+        p.section(footer = "During a routine, ${child.optString("name")}'s Android phone pauses the apps it's set to. Always Allowed apps still work. An iPhone can't pause apps yet.") {
+            action("Add Routine", icon = icon("plus")) {
+                list.put(JSONObject().put("id", "r" + System.currentTimeMillis().toString(36)).put("name", "Homework").put("icon", "book").put("enabled", true)
+                    .put("start", "16:00").put("end", "18:00").put("days", JSONArray(listOf(1, 2, 3, 4, 5))).put("block", JSONArray(listOf("game", "social", "video"))))
+                queueSave(id, policy)
+                open { routinePage(child, policy, list.length() - 1, true) }
+            }
+        }
+    }
+
+    private fun routinePage(child: JSONObject, policy: JSONObject, i: Int, isNew: Boolean) {
+        val id = child.getString("id")
+        val list = policy.getJSONObject("screenTime").getJSONArray("routines")
+        val r = list.getJSONObject(i)
+        val save = { queueSave(id, policy) }
+        val redraw = { backTo { routinePage(child, policy, i, isNew) } }
+        val p = page(Page(this, if (isNew) "New Routine" else r.optString("name"), back = { flushSave(); backTo { routinesPage(child, policy) } }))
+        p.section {
+            row("Name", value = r.optString("name"), icon = icon(r.optString("icon", "star")), chevron = true) {
+                val field = outlinedField("Name, like Homework", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, r.optString("name"))
+                iosAlert("Name", null, listOf(AlertButton("Cancel", AlertButton.CANCEL), AlertButton("Save") {
+                    field.text.toString().trim().take(40).takeIf { it.isNotEmpty() }?.let { r.put("name", it); save(); redraw() }
+                }), listOf(field))
+            }
+            // The routine's symbol: round buttons spread across, the chosen one filled.
+            val icons = LinearLayout(this@ParentActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            for ((k, symbol) in ROUTINE_ICONS) {
+                val on = r.optString("icon") == k
+                val ink = col(if (on) R.color.accent_ink else R.color.ink)
+                icons.addView(FrameLayout(this@ParentActivity).apply {
+                    background = ripple(col(if (on) R.color.accent else R.color.card), dpf(20f)).apply {
+                        if (!on) (getDrawable(0) as android.graphics.drawable.GradientDrawable).setStroke(dp(1), col(R.color.outline))
+                    }
+                    addView(glyphView(symbol, ink, 20), FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+                    isClickable = true; isSelected = on
+                    contentDescription = ROUTINE_NAMES[k] ?: k
+                    setOnClickListener { if (!on) { r.put("icon", k); save(); redraw() } }
+                }, LinearLayout.LayoutParams(dp(40), dp(40)))
+                if (k != ROUTINE_ICONS.last().first) icons.addView(View(this@ParentActivity), LinearLayout.LayoutParams(0, 1, 1f))
+            }
+            view(icons)
+        }
+        schedule(p, r.optString("name"), r.optString("icon", "star"), r.put("enabled", r.optBoolean("enabled", true)), save, redraw)
+        val block = r.optJSONArray("block") ?: JSONArray().also { r.put("block", it) }
+        val chosen = (0 until block.length()).map { block.optString(it) }.toMutableSet()
+        p.section("Pause") {
+            toggle("All Apps", chosen.isEmpty(), icon("nosign"), sub = "Except Always Allowed") { all ->
+                r.put("block", JSONArray(if (all) emptyList() else listOf("game", "social", "video"))); save(); redraw()
+            }
+            if (chosen.isNotEmpty()) for ((k, label) in CATEGORIES) toggle(label, k in chosen) { on ->
+                if (on) chosen.add(k) else if (chosen.size > 1) chosen.remove(k)
+                r.put("block", JSONArray(CATEGORIES.map { it.first }.filter { it in chosen })); save()
+            }
+        }
+        p.section {
+            action("Delete Routine", destructive = true) { list.remove(i); save(); flushSave(); backTo { routinesPage(child, policy) } }
+        }
+    }
+
     /** Saves a child's rules shortly after the last change. */
     private fun queueSave(id: String, policy: JSONObject) {
         saveTask?.let { main.removeCallbacks(it) }
@@ -686,7 +915,7 @@ class ParentActivity : IosActivity() {
 
     private fun appsPage(child: JSONObject, policy: JSONObject) {
         val id = child.getString("id")
-        val p = page(Page(this, "Apps", back = { flushSave(); backTo { childPage(id) } }))
+        val p = page(Page(this, "Apps", back = { flushSave(); backTo { childPage(id, returning = true) } }))
         p.loading(Bones.APPS)
         call({ a, t -> a.get("/v1/children/$id/apps", t) }) { j -> if (pushed != null) renderApps(child, policy, j.optJSONArray("apps") ?: JSONArray()) }
     }
@@ -700,7 +929,7 @@ class ParentActivity : IosActivity() {
         fun has(k: String, pkg: String) = arr(k).let { a -> (0 until a.length()).any { a.optString(it) == pkg } }
         fun drop(k: String, pkg: String) { val a = arr(k); apps.put(k, JSONArray((0 until a.length()).map { a.optString(it) }.filter { it != pkg })) }
         fun rule(pkg: String) = when { has("blocked", pkg) -> "Blocked"; has("alwaysAllowed", pkg) -> "Always Allowed"; limits.has(pkg) -> Rules.duration(limits.optInt(pkg)) + " a day"; else -> "Allowed" }
-        val p = page(Page(this, "Apps", back = { flushSave(); backTo { childPage(id) } }))
+        val p = page(Page(this, "Apps", back = { flushSave(); backTo { childPage(id, returning = true) } }))
         if (list.length() == 0) {
             p.subtitle("Apps show here once an Android phone is linked.")
             return
@@ -740,7 +969,7 @@ class ParentActivity : IosActivity() {
 
     private fun categoryPage(child: JSONObject, policy: JSONObject) {
         val id = child.getString("id")
-        val p = page(Page(this, "Category Limits", back = { flushSave(); backTo { childPage(id) } }))
+        val p = page(Page(this, "Category Limits", back = { flushSave(); backTo { childPage(id, returning = true) } }))
         p.loading()
         call({ a, t -> a.get("/v1/children/$id/apps", t) }) { j -> if (pushed != null) renderCategories(child, policy, j.optJSONArray("apps") ?: JSONArray()) }
     }
@@ -749,7 +978,7 @@ class ParentActivity : IosActivity() {
         val id = child.getString("id")
         val apps = policy.getJSONObject("apps")
         val limits = apps.optJSONObject("categoryLimits") ?: JSONObject().also { apps.put("categoryLimits", it) }
-        val p = page(Page(this, "Category Limits", back = { flushSave(); backTo { childPage(id) } }))
+        val p = page(Page(this, "Category Limits", back = { flushSave(); backTo { childPage(id, returning = true) } }))
         p.section {
             for ((cat, title) in CATEGORIES) {
                 val inIt = (0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("category") == cat }.map { it.optString("name") }
@@ -974,7 +1203,7 @@ class ParentActivity : IosActivity() {
         val web = policy.getJSONObject("web")
         val list = web.optJSONArray(key) ?: JSONArray().also { web.put(key, it) }
         val title = if (key == "allowed") (if (web.optBoolean("allowListOnly")) "Allowed Websites" else "Always Allow") else "Never Allow"
-        val p = page(Page(this, title, back = { flushSave(); backTo { childPage(id) } }))
+        val p = page(Page(this, title, back = { flushSave(); backTo { childPage(id, returning = true) } }))
         if (list.length() > 0) p.section {
             for (i in 0 until list.length()) {
                 val host = list.optString(i)
@@ -998,7 +1227,7 @@ class ParentActivity : IosActivity() {
     }
 
     private fun iphoneGuide(child: JSONObject) {
-        val p = page(Page(this, "Limits on iPhone", back = { backTo { childPage(child.getString("id")) } }))
+        val p = page(Page(this, "Limits on iPhone", back = { backTo { childPage(child.getString("id"), returning = true) } }))
         p.subtitle("On an iPhone, limits are set with Apple's Screen Time. Set these up on your iPhone, with ${child.optString("name")} in your Family Sharing group:")
         p.section(footer = "You're told if ${child.optString("name")} stops using ReThink Keyboard.") {
             row("Downtime", sub = "Settings › Screen Time › ${child.optString("name")} › Downtime", icon = icon("moon"))
@@ -1016,7 +1245,7 @@ class ParentActivity : IosActivity() {
         val id = dev.getString("id")
         val android = dev.optString("platform") != "ios"
         val status = dev.optJSONObject("status") ?: JSONObject()
-        val p = page(Page(this, dev.optString("name"), back = { backTo { childPage(childId) } }))
+        val p = page(Page(this, dev.optString("name"), back = { backTo { childPage(childId, returning = true) } }))
         p.section("About") {
             row("Type", value = if (android) "Android" else "iPhone")
             if (!dev.isNull("model")) row("Model", value = dev.optString("model"))
@@ -1063,7 +1292,7 @@ class ParentActivity : IosActivity() {
     private fun linkPhone(child: JSONObject) {
         val id = child.getString("id")
         val name = child.optString("name")
-        val back = { backTo { childPage(id) } }
+        val back = { backTo { childPage(id, returning = true) } }
         var offer: JSONObject? = null
         var shown = ""
         var countdown: TextView? = null
@@ -1159,7 +1388,7 @@ class ParentActivity : IosActivity() {
     }
 
     private fun alertsPage(childId: String) {
-        val p = page(Page(this, "Alerts", back = { backTo { childPage(childId) } },
+        val p = page(Page(this, "Alerts", back = { backTo { childPage(childId, returning = true) } },
             action = if (unreadCount(childId) > 0) "Read All" to { readAll(childId) } else null))
         alertList(p, childId)
     }
@@ -1515,6 +1744,21 @@ class ParentActivity : IosActivity() {
         p.section("Notifications") {
             toggle("Alerts and Requests", prefs.parentNotifications, icon("bell")) { setNotifications(it) }
         }
+        if (me != null) p.section("Emails", "Sent to ${me.optString("email")}.") {
+            for ((key, title, sub, symbol) in listOf(
+                arrayOf("emailAlerts", "Email Me Each Alert", "What it's about, never the message", "envelope"),
+                arrayOf("weeklyEmail", "Weekly Email", "Each child's week, on Sundays", "calendar.clock"),
+            )) {
+                lateinit var sw: ToggleSwitch
+                sw = toggle(title, me.optBoolean(key), icon(symbol), sub = sub) { on ->
+                    me.put(key, on)
+                    val t = token ?: return@toggle
+                    bg({ api.patch("/v1/me", t, JSONObject().put(key, on)) }) { r ->
+                        r.onFailure { me.put(key, !on); sw.set(!on, animate = true); iosAlert("Couldn't Change Your Emails", friendly(it), listOf(AlertButton("OK"))) }
+                    }
+                }
+            }
+        }
         p.section("Appearance") {
             picker("Theme", listOf("Light" to "light", "Dark" to "dark", "Automatic" to "system"), prefs.theme, icon("moon")) { t ->
                 if (t != prefs.theme) {
@@ -1585,7 +1829,7 @@ class ParentActivity : IosActivity() {
     /** A child's picture and name, changed by their parent straight away. (A child's own changes come as requests.) */
     private fun editChild(c: JSONObject) {
         val id = c.getString("id")
-        val p = page(Page(this, "${c.optString("name")}'s Profile", back = { backTo { childPage(id) } }))
+        val p = page(Page(this, "${c.optString("name")}'s Profile", back = { backTo { childPage(id, returning = true) } }))
         profileEditor(p, c.optString("name"), c.photo(), null, 40, null, "Save", withBirth = true, birthDate = c.birthDate()) { ch, done ->
             val t = token ?: return@profileEditor signOut()
             val a = api
@@ -1603,7 +1847,7 @@ class ParentActivity : IosActivity() {
                 r.onSuccess {
                     done(null)
                     toast("Profile saved", "checkmark")
-                    backTo { childPage(id) }
+                    backTo { childPage(id, returning = true) }
                     refresh()
                 }.onFailure { if (it is ApiException && it.code == 401) signOut() else done(friendly(it)) }
             }

@@ -8,7 +8,7 @@ import type { Pusher } from "./push.ts";
 
 export const VERSION = "2.0.0";
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
-export const KEEP = { alerts: 30 * DAY, locations: 7 * DAY, usage: 35 * DAY, sessions: 90 * DAY, requests: 30 * DAY };
+export const KEEP = { alerts: 30 * DAY, locations: 7 * DAY, usage: 35 * DAY, sessions: 90 * DAY, requests: 30 * DAY, activity: 30 * DAY };
 const LINK_TTL = 10 * MIN, APPROVE_TTL = 15 * MIN, INVITE_TTL = 7 * DAY, UNLINK_TTL = 10 * MIN;
 /** How long a phone can go without checking in before the parent is told: iPhones check in less often. */
 const QUIET = { android: 12 * HOUR, ios: 3 * DAY };
@@ -82,7 +82,7 @@ type Ctx = {
   db: Db; now: number; ip: string; origin: string; req: Request; p: string[]; q: URLSearchParams; body: any; captcha: Captcha; mail: Mailer | null;
   push: Pusher | null; later: (p: Promise<unknown>) => void;
 };
-type Parent = { id: string; email: string; name: string; familyId: string; role: string; photo: string | null };
+type Parent = { id: string; email: string; name: string; familyId: string; role: string; photo: string | null; emailAlerts: boolean; weeklyEmail: boolean };
 type Result = [number, unknown];
 type Route = [string, RegExp, "none" | "parent" | "device" | "either", (c: Ctx, who: any) => Promise<Result>];
 
@@ -249,11 +249,12 @@ async function newSession(c: Ctx, parentId: string): Promise<string> {
 async function parentFor(c: Ctx): Promise<Parent> {
   const hash = await sha256(bearer(c.req));
   const r = await c.db.first(
-    `SELECT p.id, p.email, p.name, p.photo, m.family_id, m.role, s.last_used FROM sessions s
+    `SELECT p.id, p.email, p.name, p.photo, p.email_alerts, p.weekly_email, m.family_id, m.role, s.last_used FROM sessions s
      JOIN parents p ON p.id = s.parent_id JOIN members m ON m.parent_id = p.id WHERE s.token_hash = ?`, hash);
   if (!r || r.last_used < c.now - KEEP.sessions) throw new HttpError(401, "Please sign in again.");
   if (c.now - r.last_used > HOUR) await c.db.run("UPDATE sessions SET last_used = ? WHERE token_hash = ?", c.now, hash);
-  return { id: r.id, email: r.email, name: r.name, familyId: r.family_id, role: r.role, photo: r.photo ?? null };
+  return { id: r.id, email: r.email, name: r.name, familyId: r.family_id, role: r.role, photo: r.photo ?? null,
+    emailAlerts: !!r.email_alerts, weeklyEmail: !!r.weekly_email };
 }
 
 async function deviceFor(c: Ctx): Promise<Row> {
@@ -648,7 +649,8 @@ async function signOut(c: Ctx): Promise<Result> {
   return ok;
 }
 
-const meJson = (who: Parent) => ({ id: who.id, email: who.email, name: who.name, role: who.role, photo: who.photo });
+const meJson = (who: Parent) => ({ id: who.id, email: who.email, name: who.name, role: who.role, photo: who.photo,
+  emailAlerts: who.emailAlerts, weeklyEmail: who.weeklyEmail });
 
 async function me(c: Ctx, who: Parent): Promise<Result> {
   return [200, { me: meJson(who) }];
@@ -677,7 +679,11 @@ async function updateMe(c: Ctx, who: Parent): Promise<Result> {
     await passwordAgain(c, who, c.body.password, "Enter your current password to change your email.");
     if (await c.db.first("SELECT id FROM parents WHERE email = ? AND id != ?", email, who.id)) throw new HttpError(409, "Another account already uses that email.");
   }
-  await c.db.run("UPDATE parents SET name = ?, email = ? WHERE id = ?", name, email, who.id);
+  // The emails they get: one for each worrying alert, and the week on Sundays.
+  const emailAlerts = typeof c.body.emailAlerts === "boolean" ? c.body.emailAlerts : who.emailAlerts;
+  const weeklyEmail = typeof c.body.weeklyEmail === "boolean" ? c.body.weeklyEmail : who.weeklyEmail;
+  await c.db.run("UPDATE parents SET name = ?, email = ?, email_alerts = ?, weekly_email = ? WHERE id = ?",
+    name, email, emailAlerts ? 1 : 0, weeklyEmail ? 1 : 0, who.id);
   // The family's name is made from the first name of the parent who set it up ("Sam's Family"): it follows theirs
   // whenever they save it, so it catches up even if it was left behind before. One the family chose stays.
   if (who.role === "organiser") {
@@ -687,7 +693,7 @@ async function updateMe(c: Ctx, who: Parent): Promise<Result> {
       await c.db.run("UPDATE families SET name = ? WHERE id = ?", made, who.familyId);
     }
   }
-  return [200, { me: meJson({ ...who, name, email }) }];
+  return [200, { me: meJson({ ...who, name, email, emailAlerts, weeklyEmail }) }];
 }
 
 /**
@@ -1367,6 +1373,10 @@ async function postAlert(c: Ctx, dev: Row): Promise<Result> {
     text(a.recipient, 100) || null, Math.min(c.now, num(a.occurredAt) ?? c.now), c.now, kind === "sent" ? null : kind,
     categoryOf(a.level, kind, reason, a.category));
   if (r.changes && urgent(a.level)) await tellParents(c, dev.family_id);
+  if (r.changes && (a.level === "alert" || a.level === "wellbeing")) {
+    await mailParents(c, dev, { category: categoryOf(a.level, kind, reason, a.category), kind, appName: text(a.appName ?? a.app_name, 100) || null,
+      recipient: text(a.recipient, 100) || null, at: Math.min(c.now, num(a.occurredAt) ?? c.now) });
+  }
   return [201, { id: r.changes ? r.lastId : null, duplicate: !r.changes }];
 }
 
@@ -1379,6 +1389,7 @@ async function postSos(c: Ctx, dev: Row): Promise<Result> {
   const id = await addAlert(c, dev, "sos", `${ch?.name ?? "Your child"} pressed SOS on ${dev.name}.`,
     { kind: "sos", reason: "sos", lat: where ? lat : null, lon: where ? lon : null });
   await tellParents(c, dev.family_id);
+  await mailParents(c, dev, { category: "sos", kind: "sos", appName: null, recipient: null, at: c.now });
   return [201, { id }];
 }
 
@@ -1568,6 +1579,201 @@ async function noticeQuietPhones(c: Ctx, familyId: string): Promise<void> {
 // ---- routing ---------------------------------------------------------------------------------------
 
 const ID = "([0-9a-f]{18})";
+// ---- emails to parents -----------------------------------------------------------------------------
+
+/** What each kind of alert is called, as the apps and website call it. */
+export const ALERT_NAMES: Record<string, string> = {
+  bullying: "Bullying", mental_health: "Mental Health", eating: "Eating & Body Image", sexual: "Sexual Content",
+  drugs: "Drugs & Alcohol", violence: "Violence", grooming: "Predators", nudity: "Nudity", sos: "SOS", places: "Places", notice: "Notice",
+};
+/** The most alert emails a parent gets in a day (an SOS always goes). */
+export const MAIL_PER_DAY = 20;
+const SITE = "https://rethink-family.pages.dev";
+const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+/** An email in ReThink's plain black and white: a heading, some lines, and a button to open ReThink. */
+function mailHtml(heading: string, lines: string[], button: { label: string; href: string }, foot: string, extra = ""): string {
+  return `<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f4f5f7;font-family:-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#111">
+<div style="max-width:480px;margin:0 auto;background:#fff;border-radius:24px;padding:32px">
+<p style="margin:0 0 16px;font-size:22px;font-weight:600;line-height:1.3">${esc(heading)}</p>
+${lines.map((l) => `<p style="margin:0 0 12px;font-size:16px;line-height:1.5">${esc(l)}</p>`).join("\n")}
+${extra}
+<p style="margin:24px 0"><a href="${esc(button.href)}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;font-weight:600;padding:14px 22px;border-radius:999px">${esc(button.label)}</a></p>
+<p style="margin:0;font-size:13px;line-height:1.5;color:#5e6573">${esc(foot)}</p>
+</div></body></html>`;
+}
+
+/** A time as the child's phone shows it, e.g. "3:11 PM". */
+function clock(tz: string | null | undefined, at: number): string {
+  try { return new Date(at).toLocaleTimeString("en-US", { timeZone: tz || "UTC", hour: "numeric", minute: "2-digit" }); } catch { return new Date(at).toISOString().slice(11, 16); }
+}
+
+/**
+ * Emails each parent in the family who turned on alert emails, about an alert that just came: its type, the child,
+ * the app and who it was to, and when. Never the message itself: that stays in ReThink.
+ */
+async function mailParents(c: Ctx, dev: Row, a: { category: string; kind: string; appName: string | null; recipient: string | null; at: number }) {
+  const mail = c.mail;
+  if (!mail) return;
+  const parents = await c.db.all(
+    `SELECT p.id, p.email, p.name, p.mail_day, p.mail_count FROM parents p JOIN members m ON m.parent_id = p.id
+     WHERE m.family_id = ? AND p.email_alerts = 1`, dev.family_id);
+  if (!parents.length) return;
+  const ch = await c.db.first("SELECT name FROM children WHERE id = ?", dev.child_id);
+  const child = ch?.name ?? "Your child";
+  const type = ALERT_NAMES[a.category] ?? "Alert";
+  const sos = a.category === "sos";
+  const where = [a.recipient ? (a.kind === "incoming" ? `from ${a.recipient}` : `to ${a.recipient}`) : null, a.appName ? `in ${a.appName}` : null].filter(Boolean).join(" ");
+  const what = sos ? `${child} pressed SOS on ${dev.name}.`
+    : a.kind === "search" ? `${child} searched for something about ${type.toLowerCase()}${a.appName ? ` in ${a.appName}` : ""}.`
+    : a.kind === "incoming" ? `${child} got a message that may be about ${type.toLowerCase()}${where ? " " + where : ""}.`
+    : a.kind === "photo" ? `A picture on ${child}'s phone may show nudity.`
+    : `${child} sent a message that may be about ${type.toLowerCase()}${where ? " " + where : ""}.`;
+  const when = `${clock(dev.timezone, a.at)} on ${child}'s phone.`;
+  const subject = sos ? `SOS from ${child}` : `${type} alert for ${child}`;
+  const day = new Date(c.now).toISOString().slice(0, 10);
+  for (const p of parents) {
+    const today = p.mail_day === day ? p.mail_count : 0;
+    if (!sos && today >= MAIL_PER_DAY) continue;
+    await c.db.run("UPDATE parents SET mail_day = ?, mail_count = ? WHERE id = ?", day, today + 1, p.id);
+    const foot = "You get these because Email Me Each Alert is on in ReThink's Settings. The message itself is only in ReThink.";
+    c.later(mail.send(p.email, subject,
+      `${what}\n${when}\n\n${sos ? "If you think they're in danger, call 112 or 999 now.\n\n" : ""}Open ReThink to see it and what you can do: ${SITE}\n\n${foot}`,
+      mailHtml(subject, [what, when, ...(sos ? ["If you think they're in danger, call 112 or 999 now."] : [])], { label: "Open ReThink", href: SITE }, foot)));
+  }
+}
+
+/**
+ * Sunday's email for each parent who turned it on: each child's week, with their screen time against the week before,
+ * the apps they used most, the alerts by type and how many websites they opened. Run daily by the Worker (wrangler.toml);
+ * it sends only on Sundays, and only once a week.
+ */
+export async function weeklyEmails(db: Db, mail: Mailer | undefined, now = Date.now()): Promise<number> {
+  if (!mail || new Date(now).getUTCDay() !== 0) return 0;
+  const parents = await db.all(
+    `SELECT p.id, p.email, p.name, m.family_id FROM parents p JOIN members m ON m.parent_id = p.id
+     WHERE p.weekly_email = 1 AND (p.weekly_sent_at IS NULL OR p.weekly_sent_at < ?)`, now - 6 * DAY);
+  let sent = 0;
+  for (const p of parents) {
+    const kids = await db.all("SELECT id, name FROM children WHERE family_id = ? ORDER BY created_at", p.family_id);
+    if (!kids.length) continue;
+    const lines: string[] = [], blocks: string[] = [];
+    for (const k of kids) {
+      const days = (from: number, to: number) => [new Date(now - from * DAY).toISOString().slice(0, 10), new Date(now - to * DAY).toISOString().slice(0, 10)];
+      const [a1, b1] = days(7, 1), [a0, b0] = days(14, 8);
+      const sum = async (a: string, b: string) => (await db.first(
+        "SELECT COALESCE(SUM(u.minutes), 0) AS m FROM usage u JOIN devices d ON d.id = u.device_id WHERE d.child_id = ? AND u.day BETWEEN ? AND ?", k.id, a, b))?.m ?? 0;
+      const week = await sum(a1, b1), before = await sum(a0, b0);
+      const top = await db.all(
+        `SELECT COALESCE(MAX(u.name), u.package) AS name, SUM(u.minutes) AS m FROM usage u JOIN devices d ON d.id = u.device_id
+         WHERE d.child_id = ? AND u.day BETWEEN ? AND ? GROUP BY u.package ORDER BY m DESC LIMIT 3`, k.id, a1, b1);
+      const alerts = await db.all(
+        "SELECT category, COUNT(*) AS n FROM alerts WHERE child_id = ? AND level != 'info' AND received_at >= ? GROUP BY category ORDER BY n DESC", k.id, now - 7 * DAY);
+      const sites = (await db.first("SELECT COUNT(DISTINCT title) AS n FROM activity WHERE child_id = ? AND kind = 'site' AND at >= ?", k.id, now - 7 * DAY))?.n ?? 0;
+      const hm = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60 ? (m % 60) + " min" : ""}`.trim() : `${m} min`);
+      const change = before ? Math.round(((week - before) / before) * 100) : null;
+      const time = `Screen time: ${hm(week)} this week, about ${hm(Math.round(week / 7))} a day` +
+        (change === null ? "." : change === 0 ? ", the same as the week before." : `, ${Math.abs(change)}% ${change > 0 ? "more" : "less"} than the week before.`);
+      const apps = top.length ? `Most used: ${top.map((t) => `${t.name} (${hm(t.m)})`).join(", ")}.` : "";
+      const total = alerts.reduce((n, a) => n + a.n, 0);
+      const al = total ? `Alerts: ${total} — ${alerts.map((a) => `${ALERT_NAMES[a.category] ?? "Other"} ${a.n}`).join(", ")}.` : "Alerts: none this week.";
+      const web = sites ? `Websites: ${sites} opened.` : "";
+      const said = [time, apps, al, web].filter(Boolean);
+      lines.push(k.name, ...said, "");
+      blocks.push(`<p style="margin:20px 0 8px;font-size:17px;font-weight:600">${esc(k.name)}</p>` +
+        said.map((l) => `<p style="margin:0 0 6px;font-size:15px;line-height:1.5;color:#333">${esc(l)}</p>`).join(""));
+    }
+    const first = String(p.name).split(/\s+/)[0];
+    const foot = "You get this because Weekly Email is on in ReThink's Settings.";
+    const ok = await mail.send(p.email, "Your family's week in ReThink",
+      `Hi ${first},\n\nHere's how the week went.\n\n${lines.join("\n")}\nSee more in ReThink: ${SITE}\n\n${foot}`,
+      mailHtml(`Hi ${first}, here's your family's week`, [], { label: "Open ReThink", href: SITE }, foot, blocks.join("\n")));
+    if (ok) { await db.run("UPDATE parents SET weekly_sent_at = ? WHERE id = ?", now, p.id); sent++; }
+  }
+  return sent;
+}
+
+// ---- what the child's phone did: websites, videos, searches -----------------------------------------
+
+const ACTIVITY_KINDS = new Set(["site", "video", "search"]);
+
+/** A child's phone sending what it opened since it last sent: websites, YouTube videos and searches. */
+async function postActivity(c: Ctx, dev: Row): Promise<Result> {
+  if (!Array.isArray(c.body.items)) throw new HttpError(400, "items is required");
+  await deviceLimit(c, dev, "activity", 60);
+  const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
+  if (!readPolicy(ch?.policy ?? null).web.history) return [202, { ignored: true }];
+  let added = 0;
+  for (const it of c.body.items.slice(0, 100)) {
+    const kind = String(it?.kind ?? ""), title = text(it?.title, 300);
+    if (!ACTIVITY_KINDS.has(kind) || !title) continue;
+    const r = await c.db.run(
+      `INSERT OR IGNORE INTO activity (child_id, device_id, kind, at, title, detail, app_name, app_package, client_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      dev.child_id, dev.id, kind, Math.min(c.now, num(it.at) ?? c.now), title, text(it.detail, 300) || null,
+      text(it.appName, 100) || null, text(it.appPackage, 200) || null, text(it.clientId, 64) || null);
+    added += r.changes;
+  }
+  return [201, { added }];
+}
+
+const activityJson = (r: Row) => ({ id: r.id, kind: r.kind, at: r.at, title: r.title, detail: r.detail, appName: r.app_name, appPackage: r.app_package });
+
+/** A child's history, newest first: websites, videos or searches (kind), before a time (for the next page). */
+async function activity(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  const kind = c.q.get("kind");
+  const before = Number(c.q.get("before")) || c.now + 1;
+  const rows = await c.db.all(
+    `SELECT * FROM activity WHERE child_id = ? AND at < ? ${kind && ACTIVITY_KINDS.has(kind) ? "AND kind = ?" : ""} ORDER BY at DESC LIMIT 100`,
+    ...(kind && ACTIVITY_KINDS.has(kind) ? [ch.id, before, kind] : [ch.id, before]));
+  return [200, { items: rows.map(activityJson), more: rows.length === 100 }];
+}
+
+/**
+ * A child's day, in order: where they were (stays at a place, from the phone's locations), alerts, websites, videos and
+ * searches, and what they asked for. day is YYYY-MM-DD where the child is; today if not given.
+ */
+async function timeline(c: Ctx, who: Parent): Promise<Result> {
+  const ch = await childOf(c, who, c.p[0]);
+  const devs = await c.db.all("SELECT id, name, timezone FROM devices WHERE child_id = ?", ch.id);
+  const tz = devs.find((d) => d.timezone)?.timezone ?? null;
+  const asked = c.q.get("day");
+  let from = dayStart(tz, c.now);
+  if (asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked !== localDay(tz, c.now)) {
+    const back = Math.round((Date.parse(localDay(tz, c.now)) - Date.parse(asked)) / DAY);
+    if (back < 0 || back > 31) throw new HttpError(400, "That day isn't kept.");
+    from = dayStart(tz, from - back * DAY + 12 * HOUR);
+  }
+  const to = dayStart(tz, from + 36 * HOUR);
+  const items: Record<string, unknown>[] = [];
+  const alerts = await c.db.all(
+    "SELECT * FROM alerts WHERE child_id = ? AND COALESCE(occurred_at, received_at) >= ? AND COALESCE(occurred_at, received_at) < ? AND level != 'info'", ch.id, from, to);
+  for (const a of alerts) items.push({ type: "alert", at: a.occurred_at ?? a.received_at, alert: alertJson(a) });
+  const acts = await c.db.all("SELECT * FROM activity WHERE child_id = ? AND at >= ? AND at < ? ORDER BY at", ch.id, from, to);
+  for (const a of acts) items.push({ type: a.kind, at: a.at, ...activityJson(a) });
+  const reqs = await c.db.all("SELECT * FROM requests WHERE child_id = ? AND created_at >= ? AND created_at < ?", ch.id, from, to);
+  for (const r of reqs) if (r.kind !== "profile") items.push({ type: "request", at: r.created_at, request: requestJson(r) });
+  // Where they were: points close together make one stay, named by the parent's place it's in.
+  const places = readPolicy(ch.policy).location.places;
+  const pts = await c.db.all(
+    `SELECT l.at, l.lat, l.lon FROM locations l JOIN devices d ON d.id = l.device_id WHERE d.child_id = ? AND l.at >= ? AND l.at < ? ORDER BY l.at`, ch.id, from, to);
+  let stay: { start: number; end: number; lat: number; lon: number; n: number } | null = null;
+  const flush = () => {
+    if (!stay) return;
+    const place = placeAt(places, stay.lat, stay.lon);
+    items.push({ type: "place", at: stay.start, until: stay.end, lat: stay.lat, lon: stay.lon, place: place?.name ?? null });
+  };
+  for (const p of pts) {
+    if (stay && distance(stay.lat, stay.lon, p.lat, p.lon) <= 150) { stay.end = p.at; continue; }
+    flush();
+    stay = { start: p.at, end: p.at, lat: p.lat, lon: p.lon, n: 1 };
+  }
+  flush();
+  items.sort((a, b) => (a.at as number) - (b.at as number));
+  return [200, { day: localDay(tz, from + HOUR), from, to, items }];
+}
+
 const ROUTES: Route[] = [
   ["GET", /^\/healthz$/, "none", async () => [200, { ok: true, version: VERSION }]],
   ["POST", /^\/v1\/auth\/signup\/code$/, "none", signUpCode],
@@ -1603,6 +1809,8 @@ const ROUTES: Route[] = [
   ["GET", new RegExp(`^/v1/children/${ID}/usage$`), "parent", usage],
   ["GET", new RegExp(`^/v1/children/${ID}/apps$`), "parent", childApps],
   ["GET", new RegExp(`^/v1/children/${ID}/locations$`), "parent", locations],
+  ["GET", new RegExp(`^/v1/children/${ID}/activity$`), "parent", activity],
+  ["GET", new RegExp(`^/v1/children/${ID}/timeline$`), "parent", timeline],
   ["POST", /^\/v1\/family\/live$/, "parent", live],
   ["POST", new RegExp(`^/v1/children/${ID}/links$`), "parent", newLink],
   ["POST", new RegExp(`^/v1/children/${ID}/unlink-code$`), "parent", unlinkCode],
@@ -1628,6 +1836,7 @@ const ROUTES: Route[] = [
   ["POST", /^\/v1\/device\/usage$/, "device", postUsage],
   ["POST", /^\/v1\/device\/apps$/, "device", postApps],
   ["POST", /^\/v1\/device\/location$/, "device", postLocation],
+  ["POST", /^\/v1\/device\/activity$/, "device", postActivity],
   ["POST", /^\/v1\/device\/sos$/, "device", postSos],
   ["POST", /^\/v1\/device\/requests$/, "device", postRequest],
   ["GET", /^\/v1\/device\/requests$/, "device", myRequests],
@@ -1686,6 +1895,7 @@ export async function handle(req: Request, env: Env): Promise<Response | null> {
 export async function purge(db: Db, now = Date.now()): Promise<void> {
   await db.run("DELETE FROM alerts WHERE received_at < ? OR occurred_at < ?", now - KEEP.alerts, now - KEEP.alerts);
   await db.run("DELETE FROM locations WHERE at < ?", now - KEEP.locations);
+  await db.run("DELETE FROM activity WHERE at < ?", now - KEEP.activity);
   await db.run("DELETE FROM usage WHERE day < ?", new Date(now - KEEP.usage).toISOString().slice(0, 10));
   await db.run("DELETE FROM sessions WHERE last_used < ?", now - KEEP.sessions);
   await db.run("DELETE FROM requests WHERE status != 'pending' AND decided_at < ?", now - KEEP.requests);

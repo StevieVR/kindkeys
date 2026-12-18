@@ -16,6 +16,7 @@ export type Policy = {
     dailyMinutes: (number | null)[]; // Sunday..Saturday; null = no limit that day
     downtime: Schedule;              // bedtime: only always-allowed apps
     schoolTime: Schedule;            // school hours: only always-allowed apps
+    routines: Routine[];             // the parent's own times, like homework: blocks app types, or everything
   };
   apps: {
     limits: Record<string, number>; // package -> minutes a day
@@ -31,6 +32,7 @@ export type Policy = {
     allowed: string[];
     blocked: string[];
     searchAlerts: boolean;          // Android: tell the parent about worrying searches
+    history: boolean;               // Android: keep the websites, YouTube videos and searches for the parent to see
   };
   location: {
     enabled: boolean;
@@ -43,6 +45,12 @@ export type Policy = {
     uninstallProtection: boolean;   // Android: ReThink can't be removed without the parent being told
   };
 };
+
+/**
+ * A routine: a time of the parent's own (homework, dinner, family time) on some days, when chosen kinds of apps
+ * (CATEGORIES) are blocked, or every app but the always-allowed ones if none are chosen.
+ */
+export type Routine = Schedule & { id: string; name: string; icon: string; block: string[] };
 
 export type Place = { id: string; name: string; lat: number; lon: number; radius: number }; // radius in metres
 
@@ -57,9 +65,10 @@ export function defaultPolicy(): Policy {
       dailyMinutes: [null, null, null, null, null, null, null],
       downtime: { enabled: false, start: "21:00", end: "07:00", days: [0, 1, 2, 3, 4, 5, 6] },
       schoolTime: { enabled: false, start: "08:30", end: "15:00", days: [1, 2, 3, 4, 5] },
+      routines: [],
     },
     apps: { limits: {}, blocked: [], alwaysAllowed: [], approveNew: false, categoryLimits: {} },
-    web: { safeSearch: true, blockAdult: true, allowListOnly: false, allowed: [], blocked: [], searchAlerts: true },
+    web: { safeSearch: true, blockAdult: true, allowListOnly: false, allowed: [], blocked: [], searchAlerts: true, history: true },
     location: { enabled: false, places: [], placeAlerts: true },
     phone: { sos: true, requests: true, uninstallProtection: true },
   };
@@ -96,6 +105,24 @@ function schedule(v: unknown, d: Schedule): Schedule {
     end: typeof v.end === "string" && TIME.test(v.end) ? v.end : d.end,
     days,
   };
+}
+
+/** The symbols a routine can show (SF Symbols names; the website and Android draw their own of each). */
+export const ROUTINE_ICONS = ["book", "fork.knife", "moon", "figure.run", "house", "car", "music.note", "star"];
+
+function routines(v: unknown, d: Routine[]): Routine[] {
+  if (!Array.isArray(v)) return d;
+  const out: Routine[] = [];
+  for (const x of v.slice(0, 10)) {
+    if (!isObj(x)) continue;
+    const name = typeof x.name === "string" ? x.name.trim().slice(0, 40) : "";
+    if (!name) continue;
+    const id = typeof x.id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(x.id) ? x.id : `routine${out.length + 1}`;
+    const icon = typeof x.icon === "string" && ROUTINE_ICONS.includes(x.icon) ? x.icon : "star";
+    const block = Array.isArray(x.block) ? [...new Set(x.block.filter((c): c is string => typeof c === "string" && CATEGORIES.includes(c)))] : [];
+    out.push({ id, name, icon, block, ...schedule(x, { enabled: true, start: "16:00", end: "18:00", days: [1, 2, 3, 4, 5] }) });
+  }
+  return out;
 }
 
 function places(v: unknown, d: Place[]): Place[] {
@@ -157,6 +184,7 @@ export function mergePolicy(input: unknown, base: Policy): Policy {
       dailyMinutes: daily,
       downtime: schedule(st.downtime, base.screenTime.downtime),
       schoolTime: schedule(st.schoolTime, base.screenTime.schoolTime),
+      routines: routines(st.routines, base.screenTime.routines),
     },
     apps: {
       limits,
@@ -172,6 +200,7 @@ export function mergePolicy(input: unknown, base: Policy): Policy {
       allowed: list(w.allowed, base.web.allowed, HOST, true),
       blocked: list(w.blocked, base.web.blocked, HOST, true),
       searchAlerts: bool(w.searchAlerts, base.web.searchAlerts),
+      history: bool(w.history, base.web.history),
     },
     location: {
       enabled: bool(l.enabled, base.location.enabled),

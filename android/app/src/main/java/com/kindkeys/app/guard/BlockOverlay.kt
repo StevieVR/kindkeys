@@ -122,7 +122,7 @@ class BlockOverlay(private val service: AccessibilityService) {
         }
         val symbol = when (block.kind) {
             BlockKind.DOWNTIME -> "moon"
-            BlockKind.SCHOOL -> "book"
+            BlockKind.SCHOOL, BlockKind.ROUTINE -> "book"
             BlockKind.LOCKED -> "lock"
             BlockKind.WEBSITE, BlockKind.SAFE_SEARCH -> "globe"
             BlockKind.BLOCKED_APP, BlockKind.NEW_APP -> "lock"

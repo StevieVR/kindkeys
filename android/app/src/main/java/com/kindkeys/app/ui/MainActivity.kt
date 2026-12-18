@@ -288,7 +288,7 @@ class MainActivity : IosActivity() {
         p.section("What ReThink does on this phone") {
             row("Warns before hurtful messages are sent", sub = "Messages are checked on this phone, with its normal keyboard.", icon = icon("exclamationmark.triangle"))
             row("Tells your parent about those messages", sub = "Only ones sent after a warning, or that suggest you're struggling.", icon = icon("person"))
-            row("Checks searches and websites", sub = "Your parent is told about worrying searches, never everything. Adult websites are blocked.", icon = icon("magnifyingglass"))
+            row("Checks searches and websites", sub = "Your parent is told about worrying searches, and can see the websites and videos you open. Adult websites are blocked.", icon = icon("magnifyingglass"))
             row("Applies your family's screen time rules", sub = "Like downtime and app limits, if your parent sets them.", icon = icon("hourglass"))
             row("Shares location if your parent turns it on", sub = "You'll be asked first, and can always see that it's on.", icon = icon("location"))
             row("SOS, any time", sub = "One tap tells your parents you need help.", icon = icon("sos"))
@@ -613,6 +613,15 @@ class MainActivity : IosActivity() {
             if (rules.schoolTime.enabled && rules.schoolTime.days.contains(day)) {
                 row("School Time", value = "${clockWords(rules.schoolTime.start)}–${clockWords(rules.schoolTime.end)}", icon = icon("book"))
             }
+            // The parent's own routines today, like homework: when they are, and what they pause.
+            for (r in rules.routines) if (r.schedule.enabled && r.schedule.days.contains(day)) {
+                val now = r.schedule.activeAt(day, minute)
+                row(r.name, value = if (now) "Until ${clockWords(r.schedule.end)}" else "${clockWords(r.schedule.start)}–${clockWords(r.schedule.end)}",
+                    sub = if (r.block.isEmpty()) "Pauses apps but Always Allowed" else "Pauses " + r.block.joinToString(", ") { k ->
+                        mapOf("game" to "Games", "social" to "Social", "video" to "Video & TV", "audio" to "Music & Audio", "image" to "Photos", "news" to "News")[k] ?: k
+                    },
+                    icon = icon(r.icon))
+            }
         }
 
         if (rules.sosOn) p.section(footer = "Tells your parents where you are. In an emergency, call 112 or 999.") {
@@ -630,6 +639,7 @@ class MainActivity : IosActivity() {
             if (rules.approveNew) row("New Apps", value = "Need a parent's OK", icon = icon("checkmark.seal"))
             row("Websites", value = when { rules.allowListOnly -> "Only chosen sites"; rules.blockAdult -> "Adult sites blocked"; else -> "No filter" }, icon = icon("globe"))
             if (rules.searchAlerts) row("Searches", sub = "Your parent is told about worrying ones", icon = icon("magnifyingglass"))
+            if (rules.historyOn) row("History", sub = "Your parent can see the websites, YouTube videos and searches on this phone", icon = icon("clock.arrow"))
             if (rules.incomingOn) row("Messages You Get", sub = "Checked for bullying", icon = icon("tray"))
             row("Location", value = if (rules.locationOn) "Shared with your parent" else "Not shared", icon = icon("location"))
             row("Messages", value = when {

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { handle, ipKey, purge } from "../src/app.ts";
+import { handle, ipKey, MAIL_PER_DAY, purge, weeklyEmails } from "../src/app.ts";
 import { migrate, syncDb } from "../src/db.ts";
 
 const MIN = 60_000, DAY = 86_400_000;
@@ -1122,4 +1122,102 @@ test("the live map: looking makes phones send where they are, and stops a minute
   // Another family's child can't be watched.
   const other = await parentWithChild(s, "other@example.com");
   assert.equal((await s.call("POST", "/v1/family/live", { childId: other.childId }, token)).status, 404);
+});
+
+test("alert emails, a cap on them, and Sunday's weekly email", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId, "qr");
+  assert.equal((await s.call("GET", "/v1/me", undefined, token)).body.me.emailAlerts, false);
+  const hurtful = (n: number, extra: Record<string, unknown> = {}) => s.call("POST", "/v1/device/alerts",
+    { level: "alert", message: "you are so stupid", appName: "Messages", recipient: "555-1234", clientId: `m${n}`, ...extra }, deviceToken);
+  await hurtful(0);
+  await s.settle();
+  assert.equal(s.sent.length, 0); // off until the parent turns it on
+  const on = await s.call("PATCH", "/v1/me", { emailAlerts: true, weeklyEmail: true }, token);
+  assert.equal(on.status, 200);
+  assert.equal(on.body.me.emailAlerts, true);
+  assert.equal(on.body.me.weeklyEmail, true);
+  await hurtful(1, { category: "drugs" });
+  await s.settle();
+  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent[0].subject, "Drugs & Alcohol alert for Alex");
+  assert.match(s.sent[0].text, /Alex sent a message that may be about drugs & alcohol to 555-1234 in Messages\./);
+  assert.doesNotMatch(s.sent[0].text, /stupid/); // the message itself stays in ReThink
+  // Notices aren't emailed; a bad day stops at MAIL_PER_DAY; an SOS always goes.
+  await s.call("POST", "/v1/device/alerts", { level: "info", message: "ReThink was updated" }, deviceToken);
+  for (let i = 2; i < MAIL_PER_DAY + 6; i++) await hurtful(i);
+  await s.settle();
+  assert.equal(s.sent.length, MAIL_PER_DAY);
+  await s.call("POST", "/v1/device/sos", {}, deviceToken);
+  await s.settle();
+  assert.equal(s.sent.at(-1)!.subject, "SOS from Alex");
+  // The next day, they come again.
+  s.clock.now += 86_400_000;
+  await hurtful(99);
+  await s.settle();
+  assert.equal(s.sent.at(-1)!.subject, "Bullying alert for Alex");
+
+  // Sunday's email: this week's screen time against last week's, the apps used most, the alerts.
+  s.clock.now = Date.UTC(2026, 11, 13, 4); // a Sunday
+  await s.call("POST", "/v1/device/usage", { day: "2026-12-10", apps: [{ package: "com.google.android.youtube", name: "YouTube", minutes: 90 }] }, deviceToken);
+  await s.call("POST", "/v1/device/usage", { day: "2026-12-03", apps: [{ package: "com.google.android.youtube", name: "YouTube", minutes: 60 }] }, deviceToken);
+  const weekly: { to: string; subject: string; text: string }[] = [];
+  const mail = { send: async (to: string, subject: string, text: string) => { weekly.push({ to, subject, text }); return true } };
+  assert.equal(await weeklyEmails(s.db, mail, s.clock.now), 1);
+  assert.equal(weekly[0].subject, "Your family's week in ReThink");
+  assert.match(weekly[0].text, /Alex\nScreen time: 1 hr 30 min this week, about 13 min a day, 50% more than the week before\./);
+  assert.match(weekly[0].text, /Most used: YouTube \(1 hr 30 min\)\./);
+  assert.equal(await weeklyEmails(s.db, mail, s.clock.now + 3_600_000), 0); // once a week
+  assert.equal(await weeklyEmails(s.db, mail, s.clock.now + 86_400_000), 0); // Sundays only
+});
+
+test("websites, videos and searches, and the child's day in order", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId, "qr");
+  await s.call("POST", "/v1/device/checkin", { timezone: "Europe/London" }, deviceToken);
+  const at = s.clock.now - 3_600_000;
+  const sent = await s.call("POST", "/v1/device/activity", { items: [
+    { kind: "site", at, title: "bbc.co.uk", detail: "BBC News", appName: "Chrome", appPackage: "com.android.chrome", clientId: "a1" },
+    { kind: "video", at: at + 60_000, title: "How volcanoes work", detail: "Science Channel", appName: "YouTube", clientId: "a2" },
+    { kind: "search", at: at + 120_000, title: "volcano facts", appName: "Chrome", clientId: "a3" },
+    { kind: "site", at, title: "bbc.co.uk", clientId: "a1" }, // sent twice: kept once
+    { kind: "nonsense", title: "x" },
+  ] }, deviceToken);
+  assert.equal(sent.status, 201);
+  assert.equal(sent.body.added, 3);
+  const sites = await s.call("GET", `/v1/children/${childId}/activity?kind=site`, undefined, token);
+  assert.deepEqual(sites.body.items.map((i: any) => [i.title, i.detail, i.appName]), [["bbc.co.uk", "BBC News", "Chrome"]]);
+  assert.equal((await s.call("GET", `/v1/children/${childId}/activity`, undefined, token)).body.items.length, 3);
+
+  // Where they were: points close together are one stay, named by the parent's place.
+  await s.call("PUT", `/v1/children/${childId}/policy`, { location: { enabled: true, places: [{ name: "School", lat: 51.5, lon: -0.12, radius: 200 }] } }, token);
+  s.clock.now -= 2 * 3_600_000;
+  await s.call("POST", "/v1/device/location", { lat: 51.5, lon: -0.12, accuracy: 20 }, deviceToken);
+  s.clock.now += 30 * 60_000;
+  await s.call("POST", "/v1/device/location", { lat: 51.5003, lon: -0.1202, accuracy: 20 }, deviceToken);
+  s.clock.now += 60 * 60_000;
+  await s.call("POST", "/v1/device/location", { lat: 51.53, lon: -0.1, accuracy: 20 }, deviceToken);
+  s.clock.now += 30 * 60_000;
+  await s.call("POST", "/v1/device/alerts", { level: "alert", message: "you are so stupid", clientId: "x" }, deviceToken);
+  const day = await s.call("GET", `/v1/children/${childId}/timeline`, undefined, token);
+  assert.equal(day.status, 200);
+  assert.equal(day.body.day, "2026-12-06");
+  assert.deepEqual(day.body.items.map((i: any) => i.type), ["place", "site", "video", "search", "place", "alert"]);
+  assert.equal(day.body.items[0].place, "School");
+  assert.equal(day.body.items[0].until - day.body.items[0].at, 30 * 60_000);
+  assert.equal(day.body.items[4].place, null);
+  assert.equal((await s.call("GET", `/v1/children/${childId}/timeline?day=2026-12-05`, undefined, token)).body.items.length, 0);
+  assert.equal((await s.call("GET", `/v1/children/${childId}/timeline?day=2025-01-01`, undefined, token)).status, 400);
+
+  // A parent can turn history off: the phone's sends are then ignored.
+  await s.call("PUT", `/v1/children/${childId}/policy`, { web: { history: false } }, token);
+  assert.equal((await s.call("POST", "/v1/device/activity", { items: [{ kind: "site", title: "example.com" }] }, deviceToken)).body.ignored, true);
+  // Routines are kept, checked.
+  const saved = await s.call("PUT", `/v1/children/${childId}/policy`, { screenTime: { routines: [
+    { name: "Homework", icon: "book", start: "16:00", end: "18:00", days: [1, 2, 3, 4], block: ["game", "social", "bogus"] },
+    { name: "", start: "16:00" },
+  ] } }, token);
+  assert.deepEqual(saved.body.policy.screenTime.routines, [{ id: "routine1", name: "Homework", icon: "book", block: ["game", "social"], enabled: true, start: "16:00", end: "18:00", days: [1, 2, 3, 4] }]);
 });

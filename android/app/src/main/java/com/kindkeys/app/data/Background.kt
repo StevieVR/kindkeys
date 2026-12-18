@@ -74,6 +74,87 @@ object AlertQueue {
     fun clear(context: Context) = context.getSharedPreferences(FILE, 0).edit().clear().commit()
 }
 
+/**
+ * What the child opened, for the parent's Web & YouTube History and Timeline: websites, YouTube videos and searches.
+ * Kept here until the next check-in sends them (a few hundred at most), then dropped. Only while the parent has
+ * Keep History on.
+ */
+object History {
+    private const val FILE = "rethink_history_queue"
+    private const val MAX = 300
+    /**
+     * What was kept lately (kind, title and detail), so a page that keeps changing (scrolling, a video's comments) is kept
+     * once, even if the app starts again (after an update) while it's still open.
+     */
+    private var recent: HashMap<String, Long>? = null
+    /** The last thing kept of each kind, so the page's title can be added to it once the page has loaded. */
+    private val last = HashMap<String, Triple<String, String?, String>>() // title, detail, clientId
+    private val lastAt = HashMap<String, Long>()
+
+    /** Keeps [title] ([kind]: site, video or search) and [detail] (a page's title, a video's channel), unless it was kept lately. */
+    @Synchronized
+    fun add(c: Context, kind: String, title: String, detail: String?, pkg: String, appName: String) {
+        val t = title.trim().take(300)
+        if (t.isEmpty() || !Prefs(c).isLinkedChild || !Prefs(c).rules.historyOn) return
+        val d = detail?.trim()?.take(300)?.ifEmpty { null }
+        val now = System.currentTimeMillis()
+        val sp = c.getSharedPreferences(FILE, 0)
+        val recent = this.recent ?: HashMap<String, Long>().also { m ->
+            runCatching { JSONObject(sp.getString("recent", "{}")!!).let { j -> j.keys().forEach { k -> m[k] = j.optLong(k) } } }
+            this.recent = m
+        }
+        recent.entries.removeAll { now - it.value > 10 * 60_000L }
+        fun remember(key: String) { recent[key] = now; sp.edit().putString("recent", JSONObject(recent as Map<*, *>).toString()).apply() }
+        val before = last[kind]
+        if (before != null && before.first.equals(t, ignoreCase = true) && now - (lastAt[kind] ?: 0) < 60_000L) {
+            if (d == null || d.equals(before.second, ignoreCase = true)) return
+            if (before.second == null) {
+                // The same page, now with its title (it was still loading): put the title on what was kept.
+                val a = read(c)
+                for (i in 0 until a.length()) a.getJSONObject(i).takeIf { it.optString("clientId") == before.third }?.put("detail", d)
+                write(c, a)
+                last[kind] = Triple(t, d, before.third)
+                remember("$kind|$t|$d".lowercase())
+                return
+            }
+        }
+        val key = "$kind|$t|${d.orEmpty()}".lowercase()
+        if (recent.containsKey(key)) return
+        remember(key)
+        val id = java.util.UUID.randomUUID().toString()
+        last[kind] = Triple(t, d, id)
+        lastAt[kind] = now
+        val a = read(c)
+        a.put(JSONObject().put("clientId", id).put("kind", kind).put("at", now).put("title", t)
+            .put("detail", d ?: JSONObject.NULL).put("appPackage", pkg).put("appName", appName))
+        while (a.length() > MAX) a.remove(0)
+        write(c, a)
+        if (a.length() >= 20) Sync.soon(c)
+    }
+
+    private fun read(c: Context) = runCatching { JSONArray(c.getSharedPreferences(FILE, 0).getString("q", "[]")) }.getOrDefault(JSONArray())
+    private fun write(c: Context, a: JSONArray) = c.getSharedPreferences(FILE, 0).edit().putString("q", a.toString()).commit()
+
+    /** Sends what's kept (on a check-in); what the server took is dropped here. */
+    fun send(c: Context, api: Api, token: String) {
+        val a = synchronized(this) { read(c) }
+        if (a.length() == 0) return
+        val batch = JSONArray()
+        for (i in 0 until minOf(100, a.length())) batch.put(a.getJSONObject(i))
+        api.post("/v1/device/activity", token, JSONObject().put("items", batch))
+        synchronized(this) {
+            val now = read(c)
+            val sent = (0 until batch.length()).map { batch.getJSONObject(it).optString("clientId") }.toSet()
+            val keep = JSONArray()
+            for (i in 0 until now.length()) now.getJSONObject(i).let { if (it.optString("clientId") !in sent) keep.put(it) }
+            write(c, keep)
+        }
+    }
+
+    @Synchronized
+    fun clear(c: Context) { recent = null; last.clear(); c.getSharedPreferences(FILE, 0).edit().clear().commit() }
+}
+
 class AlertUploadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val prefs = Prefs(applicationContext)
@@ -162,6 +243,8 @@ object Sync {
             api.post("/v1/device/usage", token, JSONObject().put("day", LocalDate.now().toString()).put("apps", Usage.usageJson(day, c)))
             prefs.lastUsageUpload = System.currentTimeMillis()
         }
+        // Websites, videos and searches since the last check-in.
+        runCatching { History.send(c, api, token) }
         val apps = Usage.apps(c)
         val names = apps.map { it.pkg }.toSet()
         // Each app's icon goes up once, for the parent's alerts and screen time: a few at a time (a request can't be
@@ -255,6 +338,7 @@ object Sync {
         com.kindkeys.app.guard.Quiet.off(c) // the phone's own Do Not Disturb settings back, if it was locked
         Prefs(c).clear()
         AlertQueue.clear(c)
+        History.clear(c)
         // Nothing left to protect: ReThink stops being a device admin, so it can be removed like any other app.
         if (Protections.admin(c)) runCatching {
             c.getSystemService(android.app.admin.DevicePolicyManager::class.java)

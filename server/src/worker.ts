@@ -1,6 +1,6 @@
 // Cloudflare Workers entry point. The parent website in public/ is served by Cloudflare itself;
 // anything else comes here.
-import { handle, purge, resend, turnstile } from "./app.ts";
+import { handle, purge, resend, turnstile, weeklyEmails } from "./app.ts";
 import { d1Db } from "./db.ts";
 import { fcm } from "./push.ts";
 import type { D1Database } from "./db.ts";
@@ -31,8 +31,9 @@ export default {
     });
     return res ?? env.ASSETS.fetch(req);
   },
-  // Daily (see wrangler.toml): delete old alerts, locations and screen time.
+  // Daily (see wrangler.toml): delete old alerts, locations and screen time; on Sundays, the weekly emails.
   async scheduled(_event: unknown, env: Env): Promise<void> {
     await purge(d1Db(env.DB));
+    await weeklyEmails(d1Db(env.DB), resend(env.RESEND_API_KEY, env.MAIL_FROM));
   },
 };

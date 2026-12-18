@@ -302,7 +302,7 @@ struct ChooseFeaturesView: View {
                 } header: {
                     Text("Websites")
                 } footer: {
-                    Text("You're told about worrying searches, never everything searched.")
+                    Text("You're told about worrying searches straight away.")
                 }
                 Section {
                     Toggle(isOn: p.location.enabled) { SettingsRow(symbol: "location.fill", title: "Share Location") }
@@ -496,6 +496,7 @@ struct ChildDetailView: View {
                     Section("Requests") { ForEach(detail.requests) { RequestRow(request: $0) } }
                 }
                 limits(detail, policy: policy)
+                activity(detail.child)
                 keyboard(policy: policy)
                 location(detail, policy: policy)
                 phoneSection(detail.child.name, policy: policy)
@@ -725,6 +726,10 @@ struct ChildDetailView: View {
                 SettingsRow(symbol: "hourglass", title: "Daily Limits & Downtime",
                             value: policy.wrappedValue.screenTime.enabled || policy.wrappedValue.screenTime.downtime.enabled ? "On" : "Off")
             }
+            NavigationLink { RoutinesView(childName: d.child.name, policy: policy) } label: {
+                let r = policy.wrappedValue.screenTime.routines ?? []
+                SettingsRow(symbol: "calendar.badge.clock", title: "Routines", value: r.isEmpty ? "None" : "\(r.filter(\.enabled).count) on")
+            }
             NavigationLink { AppsEditor(childId: childId, policy: policy) } label: {
                 SettingsRow(symbol: "square.grid.2x2.fill", title: "Apps",
                             value: policy.wrappedValue.apps.blocked.isEmpty && policy.wrappedValue.apps.limits.isEmpty ? nil
@@ -748,6 +753,17 @@ struct ChildDetailView: View {
             }
         } header: {
             Text("Limits")
+        }
+    }
+
+    private func activity(_ child: Child) -> some View {
+        Section {
+            NavigationLink { TimelineView(child: child) } label: { SettingsRow(symbol: "chart.line.uptrend.xyaxis", title: "Timeline") }
+            NavigationLink { HistoryView(child: child) } label: { SettingsRow(symbol: "clock.arrow.circlepath", title: "Web & YouTube History") }
+        } header: {
+            Text("Activity")
+        } footer: {
+            Text("Their day in order, and the websites, videos and searches on their Android phone.")
         }
     }
 
@@ -807,6 +823,9 @@ struct ChildDetailView: View {
                         LiveMapView(focus: d.child.id).navigationTitle("Map").navigationBarTitleDisplayMode(.inline)
                     } label: {
                         Label("See on Map", systemImage: "map")
+                    }
+                    NavigationLink { TimelineView(child: d.child, placesOnly: true) } label: {
+                        Label("Location History", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                     }
                 } else {
                     Text("No location yet. \(d.child.name)'s phone will ask them to allow it.").foregroundStyle(.secondary)
