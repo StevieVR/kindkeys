@@ -132,8 +132,13 @@ struct ChildRow: View {
     }
 
     private var summary: String {
-        let phones = child.devices?.count ?? 0
-        var parts = [phones == 0 ? "No phone linked" : phones == 1 ? "1 phone" : "\(phones) phones"]
+        let all = child.devices ?? []
+        // ReThink for Computers checks an iPhone too: counted as a computer, not a phone.
+        let computers = all.filter(\.isComputer).count
+        let phones = all.count - computers
+        var parts: [String] = all.isEmpty ? ["No phone linked"] : []
+        if phones > 0 { parts.append(phones == 1 ? "1 phone" : "\(phones) phones") }
+        if computers > 0 { parts.append(computers == 1 ? "1 computer" : "\(computers) computers") }
         if let m = child.todayMinutes, m > 0 { parts.append("\(minutesText(m)) today") }
         if let a = child.alertsToday, a > 0 { parts.append(a == 1 ? "1 alert" : "\(a) alerts") }
         return parts.joined(separator: " · ")
@@ -716,7 +721,7 @@ struct ChildDetailView: View {
                 Button { Task { await makeUnlinkCode() } } label: { Label("Unlink Code", systemImage: "key.fill") }
             }
         } header: {
-            Text("Phones")
+            Text((d.child.devices ?? []).contains(where: \.isComputer) ? "Phones and Computers" : "Phones")
         } footer: {
             if linked {
                 Text("\(d.child.name) needs an unlink code from you to unlink their phone.")

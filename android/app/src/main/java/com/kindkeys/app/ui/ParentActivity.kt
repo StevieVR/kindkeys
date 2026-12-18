@@ -279,9 +279,15 @@ class ParentActivity : IosActivity() {
     }
 
     private fun childSummary(c: JSONObject): String {
-        val n = c.optJSONArray("devices")?.length() ?: 0
+        val devices = c.optJSONArray("devices")
+        val n = devices?.length() ?: 0
+        // ReThink for Computers checks an iPhone too: counted as a computer, not a phone.
+        val computers = (0 until n).count { devices?.optJSONObject(it)?.optString("platform") == "computer" }
+        val phones = n - computers
         return listOfNotNull(
-            when (n) { 0 -> "No phone linked"; 1 -> "1 phone"; else -> "$n phones" },
+            if (n == 0) "No phone linked" else null,
+            phones.takeIf { it > 0 }?.let { if (it == 1) "1 phone" else "$it phones" },
+            computers.takeIf { it > 0 }?.let { if (it == 1) "1 computer" else "$it computers" },
             c.optInt("todayMinutes").takeIf { it > 0 }?.let { "${Rules.duration(it)} today" },
             c.optInt("alertsToday").takeIf { it > 0 }?.let { if (it == 1) "1 alert" else "$it alerts" },
         ).joinToString(" · ")
@@ -535,8 +541,9 @@ class ParentActivity : IosActivity() {
             }
         }
 
-        // Phones
-        p.section("Phones") {
+        // Phones, and computers checking an iPhone
+        val anyComputer = (0 until devices.length()).any { devices.optJSONObject(it)?.optString("platform") == "computer" }
+        p.section(if (anyComputer) "Phones and Computers" else "Phones") {
             for (i in 0 until devices.length()) {
                 val dev = devices.getJSONObject(i)
                 val off = dev.optJSONObject("status")?.optJSONObject("protections")?.let { pr -> pr.keys().asSequence().count { !pr.optBoolean(it, true) } } ?: 0

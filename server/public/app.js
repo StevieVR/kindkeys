@@ -1377,10 +1377,19 @@ function miniBars(id) {
   return el;
 }
 
+/** "2 phones", or "1 phone · 1 computer" when ReThink for Computers checks their iPhone. */
+function deviceCount(c) {
+  const all = c.devices || [];
+  const computers = all.filter((d) => d.platform === "computer").length;
+  const phones = all.length - computers;
+  if (!all.length) return "No phone linked";
+  return [phones ? count(phones, "phone") : null, computers ? count(computers, "computer") : null].filter(Boolean).join(" · ");
+}
+
 /** A child on the overview: their phones and today's alerts, today's screen time and their week. */
 function childCard(c) {
   const n = (c.devices || []).length;
-  const about = [n === 1 ? "1 phone" : `${n} phones`, c.alertsToday ? count(c.alertsToday, "alert") + " today" : "No alerts today"];
+  const about = [deviceCount(c), c.alertsToday ? count(c.alertsToday, "alert") + " today" : "No alerts today"];
   return h("button", { type: "button", class: "child-card", onclick: () => open(() => childPage(c.id)) },
     h("div", { class: "head" }, avatar(c, 40),
       h("div", { class: "grow" }, h("div", { class: "name" }, c.name), h("div", { class: "sub" }, n ? about.join(" · ") : "No phone linked"))),
@@ -1516,8 +1525,7 @@ function sosSection() {
 }
 
 function childSummary(c) {
-  const n = (c.devices || []).length;
-  const parts = [n === 0 ? "No phone linked" : n === 1 ? "1 phone" : `${n} phones`];
+  const parts = [deviceCount(c)];
   if (c.todayMinutes) parts.push(`${minutes(c.todayMinutes)} today`);
   if (c.alertsToday) parts.push(c.alertsToday === 1 ? "1 alert" : `${c.alertsToday} alerts`);
   return parts.join(" · ");
@@ -1778,7 +1786,7 @@ async function childPage(id) {
       // Two columns on a computer: screen time and limits on the left, everything else on the right.
       h("div", { class: "cols wide-page" }, h("div", { class: "col" },
       screenTime,
-      section("Phones", [
+      section((c.devices || []).some((d) => d.platform === "computer") ? "Phones and Computers" : "Phones", [
         ...(c.devices || []).map((dev) => row(
           h("div", { class: "grow" }, h("div", {}, dev.name), h("div", { class: "sub" }, [dev.platform === "computer" ? `Checks ${c.name}'s iPhone` : null,
             `${dev.platform === "computer" ? "Checked" : "Seen"} ${ago(dev.lastSeen)}`,
