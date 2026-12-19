@@ -1859,6 +1859,12 @@ function qrCard(text, label) {
 // Linking a phone: a code for the child's phone, then approving it.
 /** In ReThink for Computers (the desktop app), which shows this website as its dashboard. */
 const DESKTOP = !!window.RETHINK_DESKTOP?.iphoneChecks;
+/** A newer desktop app: its iPhone checks are a page here (iphoneChecksPage) rather than a window of their own. */
+const DESKTOP_PAGE = DESKTOP && !!window.RETHINK_DESKTOP?.iphonePage && !!window.__TAURI_INTERNALS__?.invoke;
+/** One of the desktop app's commands for its iPhone Checks page. Fails with its { code, message }. */
+const desktop = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args || {}).catch((e) => {
+  throw Object.assign(new Error(e?.message || String(e)), { code: e?.code });
+});
 
 /** In the desktop app, straight after Add Child: an iPhone can also be checked from this computer, so it asks which. */
 function whichPhonePage(child) {
@@ -1919,6 +1925,186 @@ function desktopIphonePage(child) {
     err, h("div", { class: "buttons" }, h("button", { class: "btn secondary", onclick: back }, "Not Now"), go));
 }
 
+/**
+ * In the desktop app: Computer Setup, from a child's page. Checking the child's iPhone from this computer, as Bark's
+ * computer app does, as a page here (the app used to open a window of its own): linking this computer (a code made
+ * here and approved here, as the parent is the one at this computer), the iPhone's first connection by cable, its
+ * encrypted backups, then how its checks are going. The app does the work; this page asks it how it's going every
+ * second or so while it's open.
+ */
+function iphoneChecksPage(child) {
+  const current = state.view;
+  const back = () => open(() => childPage(child.id));
+  let st = null, shown = "", timer = null, busy = "", note = "", askPassword = false, result = "";
+  const err = errorBox();
+  const here = () => state.view === current;
+  const STAGES = { finding: "Looking for the iPhone…", "backing-up": "Backing up the iPhone…", reading: "Reading messages…", sending: "Telling ReThink…" };
+  const SERVICE = {
+    windows: "To reach an iPhone by cable, Windows needs Apple Devices: install it from the Microsoft Store, then try again.",
+    linux: "To reach an iPhone by cable, Linux needs usbmuxd (on Ubuntu: sudo apt install usbmuxd), then try again.",
+    macos: "Your Mac couldn't reach the iPhone. Check the cable, then try again.",
+  };
+  const ago = (secs) => {
+    if (!secs) return "never";
+    const d = Math.max(0, Date.now() / 1000 - secs);
+    if (d < 90) return "just now";
+    if (d < 3600) return `${Math.round(d / 60)} minutes ago`;
+    if (d < 86400) { const n = Math.round(d / 3600); return `${n} hour${n === 1 ? "" : "s"} ago`; }
+    const n = Math.round(d / 86400);
+    return `${n} day${n === 1 ? "" : "s"} ago`;
+  };
+  const soon = (secs) => {
+    const d = secs - Date.now() / 1000;
+    if (d < 90) return "soon";
+    if (d < 3600) return `in ${Math.round(d / 60)} minutes`;
+    const n = Math.round(d / 3600);
+    return `in about ${n} hour${n === 1 ? "" : "s"}`;
+  };
+  /** Runs one of the app's steps, the button saying it's working, and what went wrong under it. */
+  const step = (name, run) => async () => {
+    if (busy) return;
+    busy = name; err.hidden = true; result = ""; draw(true);
+    try { await run(); } catch (e) { if (here()) showError(err, e); }
+    busy = ""; await look(); draw(true);
+  };
+  const button = (name, label, run, cls = "btn") => h("button", { class: cls, disabled: !!busy, onclick: step(name, run) }, busy === name ? "Working…" : label);
+  const otherChild = () => st && ["connect", "backups", "home"].includes(st.screen) && st.childName && st.childName !== child.name;
+
+  // Linking: a code for this computer, claimed by the app, then approved here.
+  const link = async () => {
+    const offer = await api("POST", `/v1/children/${child.id}/links`);
+    await desktop("claim", { code: offer.code });
+    for (let i = 0; i < 30 && here(); i++) {
+      const l = (await api("GET", `/v1/links/${offer.id}`)).link;
+      if (l?.status === "claimed" && l.device?.platform === "computer") {
+        await api("POST", `/v1/links/${l.id}/approve`);
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    for (let i = 0; i < 10 && here(); i++) {
+      const s = await desktop("claim_status");
+      if (s === "approved") break;
+      if (s.startsWith("ended")) throw new Error(s === "ended:declined" ? "The link was declined." : "That code ran out. Try again.");
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    childCache.delete(child.id);
+    refresh();
+  };
+  const pair = async () => {
+    try { await desktop("pair"); } catch (e) { if (e.code === "no-service") e.message = SERVICE[st?.os] || e.message; throw e; }
+  };
+  const backups = async () => {
+    try { await desktop("prepare_backups", { password: askPassword ? passwordBox.value : null }); }
+    catch (e) { if (e.code === "backup-password" && !askPassword) { askPassword = true; return; } throw e; }
+  };
+  const check = async () => {
+    try {
+      const r = await desktop("check_now");
+      result = r.alerts ? `Done: ${r.alerts} alert${r.alerts === 1 ? "" : "s"} sent to ReThink.` : `Done: ${r.messages} new message${r.messages === 1 ? "" : "s"} checked, nothing worrying.`;
+    } catch (e) { if (e.code !== "unlinked" && e.code !== "not-trusted") throw e; }
+  };
+  const unlink = async () => {
+    if (!(await confirmDestructive("Unlink This Computer?", `It stops checking ${st?.childName || child.name}'s iPhone, and its backup on this computer is deleted.`, "Unlink"))) return;
+    await desktop("unlink");
+    childCache.delete(child.id);
+    refresh();
+  };
+  const passwordBox = h("input", { class: "field", type: "password", placeholder: "Backup password", autocomplete: "off", "aria-label": "The iPhone's backup password" });
+
+  const screens = {
+    link: () => [
+      h("h1", { class: "large" }, `Check ${child.name}'s iPhone From This Computer`),
+      h("p", { class: "subtitle" }, `This computer backs up ${child.name}'s iPhone over Wi-Fi, encrypted, and checks its messages and pictures for bullying and other worries. Everything is read on this computer: only alerts are sent to ReThink.`),
+      section("You'll Need", [
+        row(icon("smartphone"), h("div", { class: "grow" }, h("div", {}, `${child.name}'s iPhone and its cable`), h("div", { class: "sub" }, "Once, to connect it the first time"))),
+        row(icon("lock"), h("div", { class: "grow" }, h("div", {}, "The iPhone's passcode"), h("div", { class: "sub" }, "To tap Trust on the iPhone"))),
+        row(icon("globe"), h("div", { class: "grow" }, h("div", {}, "The same Wi-Fi"), h("div", { class: "sub" }, "The iPhone is checked when it's on the same Wi-Fi as this computer"))),
+      ]),
+      err, h("div", { class: "buttons" }, button("link", "Set Up on This Computer", link)),
+    ],
+    approve: () => [
+      h("h1", { class: "large" }, "Linking This Computer"),
+      h("p", { class: "subtitle" }, `Waiting for this computer to be approved for ${st.childName || child.name}.`),
+      err, h("div", { class: "buttons" }, button("cancel", "Start Again", () => desktop("cancel_claim"), "btn secondary")),
+    ],
+    connect: () => [
+      h("h1", { class: "large" }, `Connect ${child.name}'s iPhone`),
+      h("p", { class: "subtitle" }, "Only the first time: after this, ReThink checks it over Wi-Fi."),
+      section(null, [
+        [`Connect ${child.name}'s iPhone to this computer with a cable.`, "smartphone"],
+        ["Unlock the iPhone.", "lock-open"],
+        ["When it asks, tap Trust and enter the iPhone's passcode.", "badge-check"],
+      ].map(([t, g]) => row(icon(g), h("div", { class: "grow" }, t)))),
+      st.live.waiting ? h("p", { class: "shimmer-text" }, st.live.waiting === "unlock" ? "Unlock the iPhone to go on…" : "On the iPhone, tap Trust, then enter its passcode…") : null,
+      err, h("div", { class: "buttons" }, button("pair", "Find the iPhone", pair)),
+    ],
+    backups: () => [
+      h("h1", { class: "large" }, "Encrypted Backups"),
+      h("p", { class: "subtitle" }, `ReThink reads ${st.iphone?.name || "the iPhone"}'s messages from a backup on this computer. The backup is encrypted, with a password only this computer has. The iPhone asks for its passcode to allow it.`),
+      askPassword ? section("Backup Password", [row(icon("lock"), h("div", { class: "grow" }, passwordBox))],
+        "This iPhone's backups already have a password, set on a computer before. Type it so ReThink can read them. It stays on this computer.") : null,
+      err, h("div", { class: "buttons" }, button("backups", askPassword ? "Continue" : "Turn On Encrypted Backups", backups)),
+    ],
+    home: () => {
+      const live = st.live;
+      return [
+        h("h1", { class: "large" }, `${st.childName || child.name}'s iPhone`),
+        h("p", { class: "subtitle" }, [st.iphone?.name ? `“${st.iphone.name}”` : null, st.iphone?.ios ? `iOS ${st.iphone.ios}` : null].filter(Boolean).join(" · ") || "Checked from this computer"),
+        section(null, [
+          live.checking
+            ? row(icon("clock"), h("div", { class: "grow" }, h("div", {}, "Checking now"), h("div", { class: "sub" }, STAGES[live.stage] || ""),
+              h("div", { class: "progress" + (live.stage === "finding" ? " unknown" : "") }, h("div", { style: `width:${live.progress || 0}%` }))))
+            : row(icon(st.lastError ? "globe" : "check-check"), h("div", { class: "grow" }, h("div", {}, `Checked ${ago(st.lastCheck)}`),
+              h("div", { class: "sub" }, st.lastError || `Next check ${soon(st.nextCheck)}`))),
+          row(icon("clock"), h("div", { class: "grow" }, h("div", {}, "Every 4 hours"), h("div", { class: "sub" }, "When the iPhone is on the same Wi-Fi as this computer"))),
+          row(icon("shield-check"), h("div", { class: "grow" }, h("div", {}, "Messages and pictures"), h("div", { class: "sub" }, `Messages and WhatsApp${st.photos ? ", and pictures in them, when Photo Checks are on" : ""}`))),
+        ], "Everything is read on this computer. Only alerts are sent to ReThink."),
+        err, result ? h("p", { class: "notice" }, result) : null,
+        h("div", { class: "buttons" }, h("button", { class: "btn", disabled: !!busy || live.checking, onclick: step("check", check) }, busy === "check" || live.checking ? "Checking…" : "Check Now")),
+        section(null, [row(icon("monitor"), h("div", { class: "grow" }, h("div", {}, "Open at Login"), h("div", { class: "sub" }, "Keeps checking after a restart")),
+          toggle(st.autostart, async (on) => { st.autostart = await desktop("set_autostart", { on }).catch(() => !on); draw(true); }))]),
+        section(null, [buttonRow("Unlink This Computer", step("unlink", unlink), true)]),
+      ];
+    },
+  };
+
+  /** Drawn again only when what it shows changes ([force]: a step just started or ended), so clicks land. */
+  const draw = (force) => {
+    if (!here()) return;
+    const screen = !st ? "loading" : otherChild() ? "other" : st.screen;
+    const key = JSON.stringify([screen, st?.live, st?.lastCheck, st?.lastError, st?.autostart, busy, askPassword, result, Math.floor(Date.now() / 60000)]);
+    if (!force && key === shown) return;
+    shown = key;
+    const body = screen === "loading" ? [h("p", { class: "shimmer-text" }, "Loading…")]
+      : screen === "other" ? [h("h1", { class: "large" }, "This Computer Checks Another iPhone"),
+        h("p", { class: "subtitle" }, `This computer checks ${st.childName}'s iPhone. To check ${child.name}'s instead, unlink it on ${st.childName}'s page first.`)]
+      : screens[screen]();
+    show(nav("", back), ...body);
+    if (askPassword && screen === "backups") setTimeout(() => passwordBox.focus(), 50);
+  };
+  const look = async () => {
+    try { st = await desktop("status"); } catch (e) { if (!st) { st = null; showError(err, e); } }
+  };
+  const tick = async () => {
+    if (!here()) return clearTimeout(timer);
+    await look();
+    draw();
+    timer = setTimeout(tick, st?.live?.checking || busy ? 1000 : 3000);
+  };
+  draw(true);
+  tick();
+}
+
+/** The desktop app's tray menu, iPhone Checks: this page, for the child this computer checks (or the only child). */
+window.RETHINK_OPEN_IPHONE = async () => {
+  if (!DESKTOP_PAGE || !state.family) return;
+  const kids = state.family.children || [];
+  const st = await desktop("status").catch(() => null);
+  const c = kids.find((k) => k.name === st?.childName) || (kids.length === 1 ? kids[0] : null);
+  if (c) open(() => iphoneChecksPage(c));
+};
+
 async function linkPage(child) {
   state.childId = child.id;
   let offer, link, approved = false, timer, shown = "", countdown = null;
@@ -1940,7 +2126,7 @@ async function linkPage(child) {
           : `${link?.device?.name || "The phone"} now belongs to ${child.name}. Next, ${child.name} turns on ${link?.device?.platform === "android" ? "ReThink Protection" : "ReThink Keyboard"}: the app shows them how.`),
         DESKTOP && link?.device?.platform === "ios"
           ? h("div", { class: "buttons" }, h("button", { class: "btn secondary", onclick: back }, "Not Now"),
-            h("button", { class: "btn", onclick: () => { clearInterval(timer); open(() => desktopIphonePage(child)); } }, "Next"))
+            h("button", { class: "btn", onclick: () => { clearInterval(timer); open(() => (DESKTOP_PAGE ? iphoneChecksPage(child) : desktopIphonePage(child))); } }, "Next"))
           : h("button", { class: "btn", onclick: back }, "Done"))
       : page.startsWith("claimed")
         ? h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, h("h1", { class: "large" }, link.device.platform === "computer" ? "Approve This Computer?" : "Approve This Phone?"),
@@ -2119,8 +2305,9 @@ async function childPage(id, fresh = null) {
             }
           }) }, "Unlink")))),
         buttonRow("Add Phone", () => open(() => linkPage(c)), false, "plus"),
-        DESKTOP && !c.devices?.some((x) => x.platform === "computer")
-          ? buttonRow("Check iPhone From This Computer", () => open(() => desktopIphonePage(c)), false, "monitor") : null,
+        DESKTOP_PAGE ? buttonRow("Computer Setup", () => open(() => iphoneChecksPage(c)), false, "monitor")
+          : DESKTOP && !c.devices?.some((x) => x.platform === "computer")
+            ? buttonRow("Check iPhone From This Computer", () => open(() => desktopIphonePage(c)), false, "monitor") : null,
       ].filter(Boolean)),
       d.requests.length ? section("Requests", requestRows(d.requests.map((r) => ({ ...r, childName: c.name })))) : null,
       section("Limits", [

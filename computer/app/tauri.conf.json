@@ -7,18 +7,7 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [
-      {
-        "label": "setup",
-        "title": "ReThink: iPhone Checks",
-        "width": 480,
-        "height": 700,
-        "minWidth": 380,
-        "minHeight": 520,
-        "center": true,
-        "visible": false
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src ipc: http://ipc.localhost"
     }

@@ -1,5 +1,5 @@
-//! ReThink for Computers: ReThink's dashboard in a window of its own, the iPhone checks' setup window, and the
-//! menu-bar or tray icon. The work is in rethink-core.
+//! ReThink for Computers: ReThink's dashboard in a window of its own (with the iPhone checks as a page of it, opened
+//! from Computer Setup on a child's page), and the menu-bar or tray icon. The work is in rethink-core.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::future::Future;
@@ -16,7 +16,7 @@ use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
 use tauri::path::BaseDirectory;
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, Manager, State, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 /// How often the iPhone is checked, when it can be reached.
@@ -28,9 +28,6 @@ struct Shared {
     checker: Arc<Checker>,
     busy: Arc<tokio::sync::Mutex<()>>,
     live: Mutex<Live>,
-    /// A link code the dashboard handed over (the parent chose to check an iPhone from this computer), until the
-    /// setup window takes it.
-    pending: Mutex<Option<String>>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -39,6 +36,8 @@ struct Live {
     checking: bool,
     stage: String,
     progress: f64,
+    /// While the iPhone is first connected: what it's waiting for ("unlock" or "trust"), or empty.
+    waiting: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -178,17 +177,21 @@ fn cancel_claim(s: State<'_, Arc<Shared>>) -> Result<(), UiError> {
 }
 
 #[tauri::command]
-async fn pair(app: AppHandle, s: State<'_, Arc<Shared>>) -> Result<Iphone, UiError> {
+async fn pair(s: State<'_, Arc<Shared>>) -> Result<Iphone, UiError> {
     let checker = s.checker.clone();
+    let shared = s.inner().clone();
     let _busy = s.busy.clone().try_lock_owned().map_err(|_| UiError::new("busy", "ReThink is checking the iPhone. Try again when it's done."))?;
-    on_own_thread(move || async move {
+    // What it's waiting for shows on the dashboard's page, which asks for the status while it's open.
+    let waiting = shared.clone();
+    let result = on_own_thread(move || async move {
         checker.pair(move |what| {
-            let _ = app.emit_to(SETUP, "pair-waiting", what.to_string());
+            waiting.live.lock().unwrap().waiting = what.to_string();
         })
         .await
     })
-    .await?
-    .map_err(UiError::from)
+    .await;
+    shared.live.lock().unwrap().waiting.clear();
+    result?.map_err(UiError::from)
 }
 
 #[tauri::command]
@@ -207,18 +210,17 @@ struct ReportView {
 }
 
 #[tauri::command]
-async fn check_now(app: AppHandle, s: State<'_, Arc<Shared>>) -> Result<ReportView, UiError> {
-    run_check(app, s.inner().clone()).await
+async fn check_now(s: State<'_, Arc<Shared>>) -> Result<ReportView, UiError> {
+    run_check(s.inner().clone()).await
 }
 
-async fn run_check(app: AppHandle, s: Arc<Shared>) -> Result<ReportView, UiError> {
+async fn run_check(s: Arc<Shared>) -> Result<ReportView, UiError> {
     let busy = s.busy.clone().try_lock_owned().map_err(|_| UiError::new("busy", "ReThink is already checking the iPhone."))?;
+    // How it's going, for the dashboard's page (it asks for the status while it's open).
     let set = {
-        let (app, s) = (app.clone(), s.clone());
+        let s = s.clone();
         move |checking: bool, stage: &str, progress: f64| {
-            let live = Live { checking, stage: stage.into(), progress };
-            *s.live.lock().unwrap() = live.clone();
-            let _ = app.emit_to(SETUP, "live", live);
+            *s.live.lock().unwrap() = Live { checking, stage: stage.into(), progress, waiting: String::new() };
         }
     };
     set(true, "finding", 0.0);
@@ -243,7 +245,6 @@ async fn run_check(app: AppHandle, s: Arc<Shared>) -> Result<ReportView, UiError
         // The parent removed this computer: start again from the beginning.
         let _ = s.checker.store.erase();
     }
-    let _ = app.emit_to(SETUP, "changed", ());
     report.map(|r| ReportView { messages: r.messages, pictures: r.pictures, alerts: r.alerts })
 }
 
@@ -251,12 +252,6 @@ async fn run_check(app: AppHandle, s: Arc<Shared>) -> Result<ReportView, UiError
 async fn unlink(s: State<'_, Arc<Shared>>) -> Result<(), UiError> {
     let _busy = s.busy.clone().try_lock_owned().map_err(|_| UiError::new("busy", "ReThink is checking the iPhone. Try again when it's done."))?;
     Ok(s.checker.unlink().await?)
-}
-
-/// The link code the dashboard handed over, if there's one waiting: the setup window links with it.
-#[tauri::command]
-fn take_pending_link(s: State<'_, Arc<Shared>>) -> Option<String> {
-    s.pending.lock().ok().and_then(|mut p| p.take())
 }
 
 #[tauri::command]
@@ -267,26 +262,33 @@ fn set_autostart(app: AppHandle, on: bool) -> Result<bool, UiError> {
     Ok(a.is_enabled().unwrap_or(on))
 }
 
-/// The setup window (this app's own pages, which can use its commands); the dashboard window is "main".
-const SETUP: &str = "setup";
+/// The commands the dashboard's iPhone Checks page may use (build.rs makes a permission for each), and nothing else.
+const PAGE_COMMANDS: [&str; 9] = [
+    "allow-status", "allow-claim", "allow-claim-status", "allow-cancel-claim", "allow-pair", "allow-prepare-backups",
+    "allow-check-now", "allow-unlink", "allow-set-autostart",
+];
 
 fn show(app: &AppHandle) {
-    show_window(app, "main");
-}
-
-fn show_window(app: &AppHandle, label: &str) {
-    if let Some(w) = app.get_webview_window(label) {
+    if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
     }
 }
 
+/// The tray's iPhone Checks: the dashboard, on its iPhone Checks page.
+fn show_iphone_checks(app: &AppHandle) {
+    show(app);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.eval("window.RETHINK_OPEN_IPHONE && window.RETHINK_OPEN_IPHONE()");
+    }
+}
+
 /**
- * The main window: ReThink's dashboard, the website as it is on a computer, from ReThink's server. It can't use this
- * app's commands, and it can only go to ReThink's own pages (and Cloudflare's robot check). One address is special:
- * when the parent chooses to check an iPhone from this computer, the dashboard goes to /desktop/iphone with a fresh
- * link code, which is handed to the setup window, and the dashboard stays where it is.
+ * The main window: ReThink's dashboard, the website as it is on a computer, from ReThink's server. It can only go to
+ * ReThink's own pages (and Cloudflare's robot check). Of this app's commands it may use only its iPhone Checks page's
+ * (PAGE_COMMANDS: linking this computer, the iPhone's first connection and backups, checking, unlinking, opening at
+ * login), which read nothing from the iPhone: what the backups hold stays in this app.
  */
 fn dashboard(app: &AppHandle) -> tauri::Result<()> {
     let site: tauri::Url = rethink_core::api::server().parse().expect("ReThink's address");
@@ -297,15 +299,20 @@ fn dashboard(app: &AppHandle) -> tauri::Result<()> {
     let framed = cfg!(not(target_os = "macos"));
     let drawn = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let seen = drawn.clone();
-    // The dashboard may move, minimise, maximise and close its own window, for its title bar, and nothing else.
-    app.add_capability(tauri::ipc::CapabilityBuilder::new("dashboard-window")
+    // The dashboard may move, minimise, maximise and close its own window, for its title bar, and use its iPhone
+    // Checks page's commands, and nothing else.
+    let mut allowed = tauri::ipc::CapabilityBuilder::new("dashboard-window")
         .remote(format!("{}://{}/*", site.scheme(), site.authority()))
         .window("main")
         .permission("core:window:allow-start-dragging")
         .permission("core:window:allow-minimize")
         .permission("core:window:allow-toggle-maximize")
         .permission("core:window:allow-is-maximized")
-        .permission("core:window:allow-close"))?;
+        .permission("core:window:allow-close");
+    for p in PAGE_COMMANDS {
+        allowed = allowed.permission(p);
+    }
+    app.add_capability(allowed)?;
     tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(home))
         .title("ReThink")
         .inner_size(1200.0, 820.0)
@@ -313,12 +320,12 @@ fn dashboard(app: &AppHandle) -> tauri::Result<()> {
         .center()
         .visible(false)
         .decorations(!framed)
-        // Tells the dashboard it's in this app, so it offers to check an iPhone from here, signs in with Google in
-        // the computer's browser, and draws the window's title bar. Nothing else is shared.
+        // Tells the dashboard it's in this app, so it offers to check an iPhone from here (on a page of its own),
+        // signs in with Google in the computer's browser, and draws the window's title bar. Nothing else is shared.
         .initialization_script(if framed {
-            "window.RETHINK_DESKTOP = { iphoneChecks: true, google: true, frame: \"buttons\" };"
+            "window.RETHINK_DESKTOP = { iphoneChecks: true, iphonePage: true, google: true, frame: \"buttons\" };"
         } else {
-            "window.RETHINK_DESKTOP = { iphoneChecks: true, google: true };"
+            "window.RETHINK_DESKTOP = { iphoneChecks: true, iphonePage: true, google: true };"
         })
         .on_page_load(move |window, payload| {
             if framed && payload.event() == tauri::webview::PageLoadEvent::Finished {
@@ -342,14 +349,8 @@ fn dashboard(app: &AppHandle) -> tauri::Result<()> {
                 google_sign_in(handle.clone(), site.clone(), keep);
                 return false;
             }
+            // The old way of handing over a link code (the website before its iPhone Checks page): stays where it is.
             if to.origin() == site.origin() && to.path() == "/desktop/iphone" {
-                let code: String = to.query_pairs().find(|(k, _)| k == "code").map(|(_, v)| v.chars().filter(|c| c.is_ascii_digit()).take(6).collect()).unwrap_or_default();
-                if code.len() == 6 {
-                    let s = handle.state::<Arc<Shared>>();
-                    if let Ok(mut p) = s.pending.lock() { *p = Some(code); }
-                    let _ = handle.emit_to(SETUP, "pending-link", ());
-                    show_window(&handle, SETUP);
-                }
                 return false;
             }
             to.origin() == site.origin() || to.host_str() == Some("challenges.cloudflare.com")
@@ -428,7 +429,7 @@ fn open_in_browser(url: &str) -> std::io::Result<()> {
 }
 
 /// Checks when one is due, in the background, for as long as the app runs.
-fn schedule(app: AppHandle, s: Arc<Shared>) {
+fn schedule(s: Arc<Shared>) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(20)).await;
         loop {
@@ -438,7 +439,7 @@ fn schedule(app: AppHandle, s: Arc<Shared>) {
                 secrets.device_token.is_some() && secrets.pairing.is_some() && secrets.backup_password.is_some() && st.iphone.is_some()
             };
             if ready && next_check(&st).is_some_and(|t| t <= check::now()) {
-                let _ = run_check(app.clone(), s.clone()).await;
+                let _ = run_check(s.clone()).await;
             }
             tokio::time::sleep(Duration::from_secs(5 * 60)).await;
         }
@@ -453,13 +454,8 @@ fn main() {
             let store = Store::open(&Store::default_dir())?;
             let model = app.path().resolve("resources/photo_check.onnx", BaseDirectory::Resource).ok();
             let checker = Arc::new(Checker::new(store, Api::new(), model.as_deref()));
-            let shared = Arc::new(Shared {
-                checker, busy: Arc::new(tokio::sync::Mutex::new(())), live: Mutex::new(Live::default()), pending: Mutex::new(None),
-            });
+            let shared = Arc::new(Shared { checker, busy: Arc::new(tokio::sync::Mutex::new(())), live: Mutex::new(Live::default()) });
             app.manage(shared.clone());
-            // The setup window draws its own title bar on Windows and Linux too (ui/app.js).
-            #[cfg(not(target_os = "macos"))]
-            if let Some(w) = app.get_webview_window(SETUP) { let _ = w.set_decorations(false); }
             dashboard(app.handle())?;
 
             let open = MenuItem::with_id(app, "open", "Open ReThink", true, None::<&str>)?;
@@ -469,12 +465,11 @@ fn main() {
             let menu = Menu::with_items(app, &[&open, &iphone, &check_now_item, &quit])?;
             let mut tray = TrayIconBuilder::with_id("main").tooltip("ReThink").menu(&menu).on_menu_event(|app, event| match event.id.as_ref() {
                 "open" => show(app),
-                "iphone" => show_window(app, SETUP),
+                "iphone" => show_iphone_checks(app),
                 "check" => {
-                    let app = app.clone();
                     let s = app.state::<Arc<Shared>>().inner().clone();
                     tauri::async_runtime::spawn(async move {
-                        let _ = run_check(app, s).await;
+                        let _ = run_check(s).await;
                     });
                 }
                 "quit" => app.exit(0),
@@ -489,7 +484,7 @@ fn main() {
             if !std::env::args().any(|a| a == "--hidden") {
                 show(app.handle());
             }
-            schedule(app.handle().clone(), shared);
+            schedule(shared);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -499,7 +494,7 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![status, claim, claim_status, cancel_claim, pair, prepare_backups, check_now, unlink, set_autostart, take_pending_link])
+        .invoke_handler(tauri::generate_handler![status, claim, claim_status, cancel_claim, pair, prepare_backups, check_now, unlink, set_autostart])
         .run(tauri::generate_context!())
         .expect("ReThink couldn't start");
 }

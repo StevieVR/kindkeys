@@ -1,14 +1,8 @@
 fn main() {
-    // The website's font (Inter, SIL Open Font License), so the app looks like the rest of ReThink. Copied, not kept
-    // twice in the repository.
-    let public = std::path::Path::new("../../server/public");
-    for (from, to) in [("fonts/Inter.ttf", "ui/fonts/Inter.ttf"), ("licenses/Inter-OFL.txt", "ui/fonts/Inter-OFL.txt")] {
-        let (from, to) = (public.join(from), std::path::Path::new(to));
-        println!("cargo:rerun-if-changed={}", from.display());
-        if from.exists() && !to.exists() {
-            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-            std::fs::copy(&from, to).unwrap();
-        }
-    }
-    tauri_build::build()
+    // The commands the dashboard's iPhone Checks page may use: each gets a permission ("allow-check-now" and so on),
+    // granted to the dashboard window in main.rs (PAGE_COMMANDS), and to nothing else.
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
+        "status", "claim", "claim_status", "cancel_claim", "pair", "prepare_backups", "check_now", "unlink", "set_autostart",
+    ])))
+    .expect("couldn't build ReThink's window settings")
 }

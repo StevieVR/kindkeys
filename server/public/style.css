@@ -240,6 +240,12 @@ html.keys .bars .bar:focus-visible { outline: 2px solid var(--label); outline-of
 /* Under a group of boxes: close under them, not after the group's whole gap. */
 .section + .error { margin: -18px 4px 16px; }
 .notice { color: var(--label2); font-size: 14px; font-variant-numeric: tabular-nums; }
+/* The desktop app's iPhone check, going: how far it's got (sliding back and forth while it looks for the iPhone). */
+.progress { height: 4px; border-radius: 2px; background: var(--fill); margin-top: 8px; overflow: hidden; }
+.progress > div { height: 100%; border-radius: 2px; background: var(--label); transition: width .4s var(--ease); }
+.progress.unknown > div { width: 30% !important; animation: progress-look 1.2s ease-in-out infinite alternate; }
+@keyframes progress-look { from { transform: translateX(-10%); } to { transform: translateX(240%); } }
+@media (prefers-reduced-motion: reduce) { .progress.unknown > div { animation: none; } }
 .sos-title { color: var(--red); font-weight: 600; }
 .key { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 22px; font-weight: 600; text-align: center; padding: 18px; user-select: all; }
 
