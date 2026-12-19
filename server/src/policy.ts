@@ -16,7 +16,7 @@ export type Policy = {
     enabled: boolean;
     dailyMinutes: (number | null)[]; // Sunday..Saturday; null = no limit that day
     downtime: Schedule;              // bedtime: only always-allowed apps
-    schoolTime: Schedule;            // school hours: only always-allowed apps
+    schoolTime: Schedule;            // moved into routines (as School): always off, kept for older phones
     routines: Routine[];             // the parent's own times, like homework: blocks app types, or everything
   };
   apps: {
@@ -58,6 +58,13 @@ export type Place = { id: string; name: string; lat: number; lon: number; radius
 /** App categories a limit can be set for, as Android names them. */
 export const CATEGORIES = ["game", "social", "video", "audio", "image", "news"];
 
+/**
+ * School Time is one of the routines now, called School (blocking everything but Always Allowed, as it did). Its
+ * old setting stays in the policy, off and with no days, for phones running an older ReThink.
+ */
+const SCHOOL_TIME_MOVED: Schedule = { enabled: false, start: "08:30", end: "15:00", days: [] };
+const schoolRoutine = (s: Schedule): Routine => ({ id: "school", name: "School", icon: "book", block: [], enabled: s.enabled, start: s.start, end: s.end, days: s.days });
+
 export function defaultPolicy(): Policy {
   return {
     keyboard: { warn: true, alerts: true, shareText: true, wellbeing: true, incoming: true, photos: true },
@@ -65,8 +72,8 @@ export function defaultPolicy(): Policy {
       enabled: false,
       dailyMinutes: [null, null, null, null, null, null, null],
       downtime: { enabled: false, start: "21:00", end: "07:00", days: [0, 1, 2, 3, 4, 5, 6] },
-      schoolTime: { enabled: false, start: "08:30", end: "15:00", days: [1, 2, 3, 4, 5] },
-      routines: [],
+      schoolTime: { ...SCHOOL_TIME_MOVED },
+      routines: [schoolRoutine({ enabled: false, start: "08:30", end: "15:00", days: [1, 2, 3, 4, 5] })],
     },
     apps: { limits: {}, blocked: [], alwaysAllowed: [], approveNew: false, categoryLimits: {} },
     web: { safeSearch: true, blockAdult: true, allowListOnly: false, allowed: [], blocked: [], searchAlerts: true, history: true },
@@ -172,6 +179,14 @@ export function mergePolicy(input: unknown, base: Policy): Policy {
     }
   }
 
+  // A School Time from before (its days not yet cleared) becomes the School routine, on or off as it was, once.
+  let schoolTime = schedule(st.schoolTime, base.screenTime.schoolTime);
+  let routineList = routines(st.routines, base.screenTime.routines);
+  if (schoolTime.days.length) {
+    if (!routineList.some((r) => r.id === "school")) routineList = [schoolRoutine(schoolTime), ...routineList].slice(0, 10);
+    schoolTime = { ...SCHOOL_TIME_MOVED };
+  }
+
   return {
     keyboard: {
       warn: bool(k.warn, base.keyboard.warn),
@@ -185,8 +200,8 @@ export function mergePolicy(input: unknown, base: Policy): Policy {
       enabled: bool(st.enabled, base.screenTime.enabled),
       dailyMinutes: daily,
       downtime: schedule(st.downtime, base.screenTime.downtime),
-      schoolTime: schedule(st.schoolTime, base.screenTime.schoolTime),
-      routines: routines(st.routines, base.screenTime.routines),
+      schoolTime,
+      routines: routineList,
     },
     apps: {
       limits,

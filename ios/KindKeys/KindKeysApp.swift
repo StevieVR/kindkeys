@@ -274,13 +274,6 @@ final class AppModel: ObservableObject {
 
     // MARK: Child
 
-    /// Unlinks this iPhone with an unlink code from the parent's phone or computer. Without the right code the
-    /// server refuses, so a child can't just switch ReThink off. Call forgetLink() afterwards.
-    func unlinkChild(code: String) async throws {
-        guard let token = store.deviceToken else { return }
-        try await api.call("POST", "/v1/device/unlink", token: token, json: ["code": code])
-    }
-
     func forgetLink() {
         store.clear()
         role = nil

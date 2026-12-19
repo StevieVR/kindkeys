@@ -2,7 +2,7 @@ import MapKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Daily limits, downtime and school time
+// MARK: - Daily limits and downtime (school hours are a routine)
 
 struct ScreenTimeEditor: View {
     @Binding var policy: Policy
@@ -24,7 +24,6 @@ struct ScreenTimeEditor: View {
                 }
             }
             ScheduleSection(title: "Downtime", symbol: "moon.fill", schedule: $policy.screenTime.downtime)
-            ScheduleSection(title: "School Time", symbol: "graduationcap.fill", schedule: $policy.screenTime.schoolTime)
         }
         .navigationTitle("Daily Limits & Downtime")
         .navigationBarTitleDisplayMode(.inline)

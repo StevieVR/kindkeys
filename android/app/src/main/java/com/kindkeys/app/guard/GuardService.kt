@@ -311,7 +311,8 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
             waiting += pkg
             Sync.soon(this)
         }
-        val block = rules.appBlock(pkg, name, day, time.hour * 60 + time.minute, { todayUsage().minutes }, prefs.bonusMinutes(today.toString()), prefs.locked, waiting, ::categoryOf)
+        val block = rules.appBlock(pkg, name, day, time.hour * 60 + time.minute, { todayUsage().minutes }, prefs.bonusMinutes(today.toString()), prefs.locked, waiting,
+            extraNow = System.currentTimeMillis() < prefs.bonusUntil, categoryOf = ::categoryOf)
         if (block != null) {
             blockedApp = pkg
             blocker.show(block, pkg, name, onDone = { closeFully(pkg) })

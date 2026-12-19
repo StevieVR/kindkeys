@@ -1054,6 +1054,11 @@ function signOut() {
   for (const u of photoReady.values()) URL.revokeObjectURL(u);
   photoReady.clear();
   photoLoading.clear();
+  childCache.clear(); // nothing of this family's is kept for whoever signs in next
+  clearTimeout(mapView?.timer);
+  mapView?.live?.destroy();
+  mapView = null;
+  document.querySelector(".map-shelf")?.remove();
   Object.assign(state, { token: null, family: null, alerts: [], requests: [], view: null, tab: "family" });
   render();
 }
@@ -1070,6 +1075,7 @@ function signedIn(token) {
  * then "code" takes that code and a new password.
  */
 function authPage(mode = "signin", sentTo = "", account = null, problem = "") {
+  move = null; // the sign-in and create-account pages open still, with no movement
   const err = errorBox();
   const newPassword = mode === "signup" || mode === "code";
   const name = h("input", { type: "text", placeholder: "Name", autocomplete: "name", value: account?.name ?? "" });
@@ -1084,8 +1090,8 @@ function authPage(mode = "signin", sentTo = "", account = null, problem = "") {
   // Sign in with Google, once it's set up on the server. A new account with it needs the box ticked too.
   const withGoogle = mode === "signin" || mode === "signup"
     ? h("button", { class: "btn google", type: "button", onclick: () => google(mode, mode === "signup" && agree.checked) }, googleMark(), "Continue with Google") : null;
-  const googleBox = withGoogle ? h("div", { class: "google-box", hidden: googleOn !== true }, h("div", { class: "or" }, "or"), withGoogle) : null;
-  if (googleBox && googleOn === null) googleKnown.then(() => { googleBox.hidden = !googleOn; });
+  const googleBox = withGoogle ? h("div", { class: "google-box", hidden: googleOn !== true }, withGoogle) : null;
+  if (googleBox) googleKnown.then(() => { googleBox.hidden = !googleOn; });
   if (mode === "signup") submit.disabled = withGoogle.disabled = !agree.checked;
   const form = h("form", {
     onsubmit: async (e) => {
@@ -1137,10 +1143,10 @@ function authPage(mode = "signin", sentTo = "", account = null, problem = "") {
             : "Keeping parents updated and kids safer online."),
     form,
     h("div", { style: "text-align:center;margin-top:20px;display:grid;gap:10px" },
-      mode !== "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signin"); } }, "Sign in instead") : null,
-      mode !== "signup" && mode !== "verify" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signup"); } }, "Create an account") : null,
-      mode === "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("forgot"); } }, "Forgot password?") : null,
-      mode === "code" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("forgot", sentTo); } }, "Send a new code") : null,
+      mode !== "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("signin"); } }, "Sign in instead") : null,
+      mode !== "signup" && mode !== "verify" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("signup"); } }, "Create an account") : null,
+      mode === "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("forgot"); } }, "Forgot password?") : null,
+      mode === "code" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("forgot", sentTo); } }, "Send a new code") : null,
       mode === "verify" ? h("a", { href: "#", onclick: async (e) => {
         e.preventDefault();
         try {
@@ -1150,7 +1156,7 @@ function authPage(mode = "signin", sentTo = "", account = null, problem = "") {
           code.focus();
         } catch (e2) { showError(err, e2); }
       } }, "Send a new code") : null,
-      mode === "verify" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signup", sentTo, account); } }, "Use a different email") : null)));
+      mode === "verify" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("signup", sentTo, account); } }, "Use a different email") : null)));
   (mode === "signup" ? name : mode === "code" || mode === "verify" ? code : email).focus({ preventScroll: true });
   if (problem) { err.textContent = problem; err.hidden = false; }
   if (!titleShown) {
@@ -1174,8 +1180,12 @@ let titleShown = false;
 // with a secret kept in this tab only, so the code is no use to anything else that sees it.
 
 /** Whether the server has Sign in with Google set up (null until it's known). */
-let googleOn = null;
-const googleKnown = fetch("/v1/auth/options").then((r) => r.json()).then((o) => { googleOn = !!o.google; }).catch(() => { googleOn = false; });
+// Whether Sign in with Google is set up: as it was last time at first (so its button is there from the start rather
+// than popping in), then as the server says.
+let googleOn = { "1": true, "0": false }[localStorage.getItem("rethink.google")] ?? null;
+const googleKnown = fetch("/v1/auth/options").then((r) => r.json())
+  .then((o) => { googleOn = !!o.google; localStorage.setItem("rethink.google", googleOn ? "1" : "0"); })
+  .catch(() => { googleOn = googleOn ?? false; });
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 async function google(mode, terms) {
@@ -1243,6 +1253,7 @@ async function refresh({ live = false } = {}) {
   if (!state.token) return render();
   const first = !state.family;
   lastFull = performance.now();
+  if (first) setTimeout(warmMap, 0); // while the loading shapes show
   // A live update: what's on the page now, so what's new can arrive with a little movement once it's drawn.
   const before = live && !first ? { alerts: new Set(state.alerts.map((a) => String(a.id))), requests: new Set(state.requests.map((r) => String(r.id))), nums: numbersShown() } : null;
   try {
@@ -1256,7 +1267,11 @@ async function refresh({ live = false } = {}) {
     await new Promise((done) => setTimeout(done, wait));
     if (state.view) return;
   }
-  if (first && state.family) move = move || "reveal";
+  if (first && state.family) {
+    move = move || "reveal";
+    // Each child's page fetched now, in the background, so it opens straight away when tapped.
+    setTimeout(() => { for (const k of state.family?.children ?? []) if (!childCache.has(k.id)) fetchChild(k.id).catch(() => {}); }, 1200);
+  }
   render();
   if (before) arrived(before);
 }
@@ -1655,7 +1670,10 @@ function goMap(start) {
 }
 function mapPage() {
   const dark = document.documentElement.dataset.theme === "dark";
-  if (mapView && mapView.dark === dark) { requestAnimationFrame(() => mapView?.live?.resize()); pollMap(); return mapView.page; }
+  if (mapView && mapView.dark === dark) {
+    document.querySelector(".map-shelf")?.remove(); // made early, out of sight (warmMap): it's shown now
+    requestAnimationFrame(() => mapView?.live?.resize()); pollMap(); return mapView.page;
+  }
   mapView?.live?.destroy();
   const start = state.mapStart || null;
   state.mapStart = null;
@@ -1669,6 +1687,18 @@ function mapPage() {
     pollMap();
   }).catch(() => box.replaceChildren(h("div", { class: "error", style: "margin:16px" }, "The map couldn't load. Check your internet connection, then try again.")));
   return page;
+}
+/**
+ * The map made while the rest of the website is still loading, out of sight at the size it'll be shown, so the Map
+ * tab opens with the map already drawn. (Where the phones are is only asked for once it's opened: asking makes
+ * them send their place every few seconds.)
+ */
+function warmMap() {
+  if (mapView || !state.token || !$app.animate) return;
+  const shelf = h("div", { class: "map-shelf", "aria-hidden": "true", style: `width:${$app.clientWidth}px` });
+  shelf.inert = true;
+  document.body.append(shelf);
+  shelf.append(mapPage());
 }
 async function pollMap() {
   const view = mapView;
@@ -1898,14 +1928,30 @@ async function linkPage(child) {
 }
 
 // One child: like Screen Time's page for a family member.
-async function childPage(id) {
+/**
+ * Each child's page as last fetched ([details, week]), so it opens at once, in one smooth movement, rather than
+ * holding the last page and then fading up over grey shapes. Fetched for every child when the family first loads,
+ * and fetched again each time a page opens (what's new is then drawn in place, without moving).
+ */
+const childCache = new Map();
+const policySavedAt = {}; // when each child's settings were last changed here, so a fetch just after doesn't undo them
+const fetchChild = (id) => Promise.all([api("GET", `/v1/children/${id}`), api("GET", `/v1/children/${id}/usage?days=7`)])
+  .then((got) => {
+    const had = childCache.get(id);
+    if (had && Date.now() - (policySavedAt[id] || 0) < 6000) got[0].child.policy = had[0].child.policy;
+    childCache.set(id, got);
+    return got;
+  });
+
+async function childPage(id, fresh = null) {
   const current = state.view;
   state.childId = id;
+  const cached = fresh || childCache.get(id);
   // Opening the page, the last one stays until this one's ready; only if that's slow do grey shapes stand in for
   // it, and the page then fades up over them. Drawn again (after giving time, say), it just changes.
   const arriving = move;
   let shaped = false;
-  const slow = arriving ? setTimeout(() => {
+  const slow = arriving && !cached ? setTimeout(() => {
     if (state.view !== current) return;
     shaped = true;
     move = arriving;
@@ -1914,11 +1960,19 @@ async function childPage(id) {
       skeletonPage(state.family?.children?.find((x) => x.id === id)));
   }, 400) : 0;
   let d, week, apps;
-  try {
-    [d, week] = await Promise.all([api("GET", `/v1/children/${id}`), api("GET", `/v1/children/${id}/usage?days=7`)]);
-  } catch (e) { clearTimeout(slow); show(nav("", close), h("div", { class: "error" }, e.message)); return; }
-  clearTimeout(slow);
-  if (state.view !== current) return;
+  if (cached) {
+    [d, week] = cached;
+    // Drawn from last time; once the latest arrives, anything that's changed is drawn again where it is.
+    if (!fresh) fetchChild(id).then((got) => {
+      if (state.view === current && JSON.stringify(got) !== JSON.stringify(cached)) { move = null; childPage(id, got); }
+    }).catch(() => {});
+  } else {
+    try {
+      [d, week] = await fetchChild(id);
+    } catch (e) { clearTimeout(slow); show(nav("", close), h("div", { class: "error" }, e.message)); return; }
+    clearTimeout(slow);
+    if (state.view !== current) return;
+  }
   move = shaped ? "reveal" : arriving;
   const c = d.child;
   const p = c.policy;
@@ -1926,10 +1980,11 @@ async function childPage(id) {
   let saveTimer;
   const save = () => {
     clearTimeout(saveTimer);
+    policySavedAt[id] = Date.now();
     saveTimer = setTimeout(() => api("PUT", `/v1/children/${id}/policy`, { policy: p }).catch((e) => tell("Couldn't Save the Change", e.message)), 500);
   };
   const set = (fn) => (v) => { fn(v); save(); };
-  let risen = false; // the bars rise from the bottom when the page opens, not each time it's drawn again
+  let risen = !!fresh; // the bars rise from the bottom when the page opens, not each time it's drawn again
   let picked = week.days.length - 1; // the week's last day is today; tapping another day's bar shows that day
   const draw = () => {
     const max = Math.max(60, ...week.days.map((x) => x.minutes));
@@ -1941,7 +1996,7 @@ async function childPage(id) {
           attempt("Couldn't Give Extra Time", async (m) => {
             await api("POST", `/v1/children/${id}/bonus`, { minutes: m });
             toast(`${c.name} has ${minutes(m)} more today`, "hourglass");
-            childPage(id);
+            childPage(id, await fetchChild(id));
           }), { say: minutes, mark: (m) => (m % 30 ? null : short(m)), action: "Give Time", start: 30 }));
     // Extra time given today can be taken back, up to all of it.
     const given = d.today.bonusMinutes || 0;
@@ -1949,7 +2004,7 @@ async function childPage(id) {
           attempt("Couldn't Take Away Time", async (m) => {
             await api("POST", `/v1/children/${id}/bonus`, { minutes: -m });
             toast(m >= given ? `${c.name}'s extra time is gone` : `${c.name} has ${minutes(m)} less today`, "hourglass");
-            childPage(id);
+            childPage(id, await fetchChild(id));
           }), { say: minutes, mark: (m) => (m % 30 ? null : short(m)), action: "Take Away", start: given })) : null;
     const showDay = (i, fade) => {
       const x = week.days[i], last = week.days.length - 1, isToday = i === last;
@@ -2000,14 +2055,13 @@ async function childPage(id) {
             if (await confirmDestructive(`Unlink ${dev.name}?`, `You can link it again later with a new code.`, "Unlink")) {
               await api("DELETE", `/v1/devices/${dev.id}`);
               toast(`${dev.name} was unlinked`);
-              childPage(id);
+              childPage(id, await fetchChild(id));
             }
           }) }, "Unlink")))),
         buttonRow("Add Phone", () => open(() => linkPage(c)), false, "plus"),
         DESKTOP && !c.devices?.some((x) => x.platform === "computer")
           ? buttonRow("Check iPhone From This Computer", () => open(() => desktopIphonePage(c)), false, "monitor") : null,
-        c.devices?.length ? buttonRow("Unlink Code", attempt("Couldn't Make an Unlink Code", () => unlinkCodeDialog(c)), false, "key-round") : null,
-      ].filter(Boolean), c.devices?.length ? `${c.name} needs an unlink code from you to unlink their phone.` : null),
+      ].filter(Boolean)),
       d.requests.length ? section("Requests", requestRows(d.requests.map((r) => ({ ...r, childName: c.name })))) : null,
       section("Limits", [
         row(icon("hourglass"), h("div", { class: "grow" }, "Daily Limits"), toggle(st.enabled, set((v) => { st.enabled = v; draw(); }))),
@@ -2016,7 +2070,6 @@ async function childPage(id) {
             { say: minutes, mark: (m) => (m % 60 ? null : short(m)), none: "No limit", start: 120, gap: 12 }))) : []),
       ]),
       scheduleSection("Downtime", "moon", st.downtime, save, draw),
-      scheduleSection("School Time", "book-open", st.schoolTime, save, draw),
       section(null, [linkRow(() => open(() => routinesPage(c, p, save)), icon("calendar-clock"), h("div", { class: "grow" }, h("div", {}, "Routines"),
         h("div", { class: "sub" }, "Your own times, like homework or dinner")),
         h("div", { class: "value" }, st.routines?.length ? String(st.routines.filter((r) => r.enabled).length) + " on" : "None"))]),
@@ -2101,33 +2154,6 @@ function lockButton(dev) {
     toast(dev.locked ? `${dev.name} is locked` : `${dev.name} is unlocked`, dev.locked ? "lock" : "lock-open");
   }) }, mark, words);
   return b;
-}
-
-/**
- * A code that lets a child's phone be unlinked: the child types it on their phone, under Unlink This Phone. Without
- * one, the phone can't unlink itself or sign out. It works once, for 10 minutes.
- */
-async function unlinkCodeDialog(child) {
-  const r = await api("POST", `/v1/children/${child.id}/unlink-code`);
-  const left = () => Math.max(0, Math.round((r.expiresAt - Date.now()) / 1000));
-  const runs = h("p", { class: "runs" });
-  const tick = () => {
-    const s = left();
-    runs.textContent = s ? `Runs out in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "This code has run out. Make a new one if you need it.";
-    if (!s) clearInterval(timer);
-  };
-  const timer = setInterval(tick, 1000);
-  tick();
-  const finish = () => { clearInterval(timer); dismiss(dlg); };
-  const title = newId();
-  const dlg = h("dialog", { class: "alert", role: "alertdialog", "aria-labelledby": title, oncancel: (e) => { e.preventDefault(); finish(); } },
-    h("div", { class: "inner" }, h("h2", { id: title }, "Unlink Code"),
-      h("p", {}, `Enter this on ${child.name}'s phone to unlink it from ReThink. It works once.`),
-      digits(r.code), runs,
-      h("div", { class: "buttons stacked" }, h("button", { class: "btn", type: "button", onclick: finish }, "Done"))));
-  document.body.append(dlg);
-  dlg.showModal();
-  dlg.querySelector(".btn").focus();
 }
 
 function scheduleSection(title, symbol, s, save, draw) {
@@ -2384,17 +2410,36 @@ function alertPage(id, ids, back) {
   }
   const t = alertType(a), at = new Date(alertTime(a)), way = alertWay(a);
   const redraw = () => shaded(() => { move = null; alertPage(id, ids, back); });
-  const review = (body) => attempt("Couldn't Save That", async () => {
-    const r = await api("PATCH", `/v1/alerts/${a.id}`, body);
-    Object.assign(a, r.alert);
-    redraw();
+  // Saved and Yes/No change on the page at once and are saved quietly; only if saving fails is the page put back.
+  const quietly = (body) => attempt("Couldn't Save That", async () => {
+    try { Object.assign(a, (await api("PATCH", `/v1/alerts/${a.id}`, body)).alert); } catch (e) { redraw(); throw e; }
   })();
   const tool = (name, label, onclick, on) => h("button", { type: "button", class: "action icon-action" + (on ? " on" : ""), title: label, "aria-label": label, "aria-pressed": on == null ? null : String(on), "data-shade": "tool-" + name, onclick }, glyph(name, 18, 2.1));
-  // Yes or No turns white straight away (fading, as the buttons stay the same ones), then the answer is saved.
+  // Yes or No turns black straight away (a quick fade), the words under them change over, then the answer is saved.
+  const helpfulNote = (pick) => pick == null ? "It helps ReThink tell you about the right things." : "Thanks for letting us know.";
   const answer = (yes) => (e) => {
     const pick = a.helpful === yes ? null : yes;
-    for (const b of e.currentTarget.parentElement.children) b.classList.toggle("picked", pick !== null && (b.dataset.shade === "yes") === pick);
-    review({ helpful: pick });
+    a.helpful = pick;
+    for (const b of e.currentTarget.parentElement.children) {
+      const on = pick !== null && (b.dataset.shade === "yes") === pick;
+      b.classList.toggle("picked", on);
+      b.setAttribute("aria-pressed", String(on));
+    }
+    const note = e.currentTarget.closest(".section")?.querySelector(".footer");
+    if (note) swapText(note, helpfulNote(pick));
+    quietly({ helpful: pick });
+  };
+  // The bookmark fills (or empties) with a little press-and-spring, then it's saved.
+  const toggleSaved = (e) => {
+    const b = e.currentTarget, on = !a.saved;
+    a.saved = on;
+    b.classList.toggle("on", on);
+    b.title = on ? "Saved" : "Save";
+    b.setAttribute("aria-label", b.title);
+    b.setAttribute("aria-pressed", String(on));
+    if (!still()) b.querySelector("svg")?.animate([{ transform: "scale(1)" }, { transform: "scale(.78)", offset: .28 },
+      { transform: "scale(1.2)", offset: .62 }, { transform: "scale(1)" }], { duration: 440, easing: "ease-out" });
+    quietly({ saved: on });
   };
   const nextId = ids[ids.indexOf(id) + 1];
   const tips = alertTips(a);
@@ -2412,7 +2457,7 @@ function alertPage(id, ids, back) {
     : a.level === "wellbeing" ? "This can be a sign they're struggling." : null;
   show(h("div", { class: "alert-page" },
     nav("", back, h("div", { class: "nav-tools" },
-      tool("bookmark", a.saved ? "Saved" : "Save", () => review({ saved: !a.saved }), a.saved),
+      tool("bookmark", a.saved ? "Saved" : "Save", toggleSaved, a.saved),
       tool("share", "Share", () => shareAlert(a)),
       tool("trash", "Delete", () => deleteAlert(a, back)))),
     h("div", { class: "alert-head" }, alertMark(a, 64),
@@ -2430,7 +2475,7 @@ function alertPage(id, ids, back) {
     section("Was This Alert Helpful?", [h("div", { class: "row helpful" },
       h("button", { type: "button", class: "btn secondary" + (a.helpful === true ? " picked" : ""), "aria-pressed": String(a.helpful === true), "data-shade": "yes", onclick: answer(true) }, glyph("thumbs-up", 18, 2.1), "Yes"),
       h("button", { type: "button", class: "btn secondary" + (a.helpful === false ? " picked" : ""), "aria-pressed": String(a.helpful === false), "data-shade": "no", onclick: answer(false) }, glyph("thumbs-down", 18, 2.1), "No"))],
-    a.helpful == null ? "It helps ReThink tell you about the right things." : "Thanks for letting us know."),
+    helpfulNote(a.helpful)),
     nextId != null && state.alerts.some((x) => x.id === nextId) ? h("div", { class: "buttons next-alert" },
       h("button", { type: "button", class: "btn secondary", onclick: () => { move = "push"; state.view = () => alertPage(nextId, ids, back); state.view(); window.scrollTo(0, 0); } }, "Next Alert", glyph("chevron-right", 18, 2.2))) : null));
 }
@@ -2583,6 +2628,17 @@ function routinesPage(c, p, save) {
     }, false, "plus")], `During a routine, ${c.name}'s Android phone blocks the apps it's set to. Always Allowed apps still work. An iPhone can't block apps yet.`));
 }
 
+/** One icon chosen from a row of them: the old one fades back as the new one fills in, its symbol springing up. */
+function pickIcon(chip, done) {
+  for (const b of chip.parentElement.children) {
+    b.classList.toggle("on", b === chip);
+    b.setAttribute("aria-pressed", String(b === chip));
+  }
+  if (!still()) chip.querySelector("svg")?.animate([{ transform: "scale(.7)" }, { transform: "scale(1.15)", offset: .55 }, { transform: "scale(1)" }],
+    { duration: 380, easing: "ease-out" });
+  done();
+}
+
 function routinePage(c, p, save, i, isNew = false) {
   const r = p.screenTime.routines[i];
   const back = () => open(() => routinesPage(c, p, save));
@@ -2594,7 +2650,7 @@ function routinePage(c, p, save, i, isNew = false) {
     h("h1", { class: "large" }, isNew ? "New Routine" : r.name || "Routine"),
     section(null, [row(name),
       row(h("div", { class: "chips icons" }, ROUTINE_ICONS.map(([k, g]) => h("button", { type: "button", class: "chip" + (r.icon === k ? " on" : ""), "aria-label": k, "aria-pressed": String(r.icon === k),
-        onclick: () => { r.icon = k; save(); draw(); } }, glyph(g, 18, 2.2)))))]),
+        onclick: (e) => pickIcon(e.currentTarget, () => { r.icon = k; save(); }) }, glyph(g, 22, 2.1)))))]),
     section("When", [
       row(h("div", { class: "grow" }, "From"), time("start")),
       row(h("div", { class: "grow" }, "To"), time("end")),
@@ -2787,7 +2843,10 @@ function deleteDialog() {
 // On Windows and Linux the app's window has no system title bar: this strip is its own, in ReThink's look, with
 // the window's buttons on the right. On a Mac, the Mac's own three buttons sit over its left end. Dragging the
 // strip moves the window, and double-clicking it fills the screen with it, or not.
-if (window.RETHINK_DESKTOP) document.documentElement.classList.add("desktop-app"); // style.css: no scrollbars there
+if (window.RETHINK_DESKTOP) document.documentElement.classList.add("desktop-app");
+// Rings showing what has focus only while the keyboard's being used to move around (Tab, the arrows), not after a tap.
+addEventListener("keydown", (e) => { if (e.key === "Tab" || (e.key.startsWith("Arrow") && !e.target.matches?.("input, textarea"))) document.documentElement.classList.add("keys"); }, true);
+addEventListener("pointerdown", () => document.documentElement.classList.remove("keys"), true); // style.css: no scrollbars there
 async function windowFrame() {
   const ipc = window.__TAURI_INTERNALS__;
   if (window.RETHINK_DESKTOP?.frame !== "buttons" || !ipc?.invoke) return;

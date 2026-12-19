@@ -399,8 +399,6 @@ struct ChildDetailView: View {
     @State private var confirmRemove = false
     @State private var addingPlace = false
     @State private var saving: Task<Void, Never>?
-    @State private var unlinkCode: UnlinkCode?
-    @State private var codeError: String?
     @State private var editing = false
 
     var body: some View {
@@ -469,12 +467,6 @@ struct ChildDetailView: View {
         }
         .confirmationDialog("Remove \(detail?.child.name ?? "this child")?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { Task { await remove() } }
-        }
-        .sheet(item: $unlinkCode) { c in UnlinkCodeView(childName: detail?.child.name ?? "your child", code: c) }
-        .alert("Couldn't Make an Unlink Code", isPresented: Binding(get: { codeError != nil }, set: { if !$0 { codeError = nil } })) {
-            Button("OK") {}
-        } message: {
-            Text(codeError ?? "")
         }
     }
 
@@ -611,29 +603,15 @@ struct ChildDetailView: View {
     }
 
     private func phones(_ d: ChildDetail) -> some View {
-        let linked = !(d.child.devices ?? []).isEmpty
-        return Section {
+        Section {
             ForEach(d.child.devices ?? []) { device in
                 NavigationLink { DeviceDetailView(device: device) } label: { DeviceRow(device: device) }
             }
             Button { addingPhone = true } label: { Label("Add Phone", systemImage: "plus.circle.fill") }
                 .accessibilityIdentifier("child.addPhone")
-            if linked {
-                Button { Task { await makeUnlinkCode() } } label: { Label("Unlink Code", systemImage: "key.fill") }
-            }
         } header: {
             Text((d.child.devices ?? []).contains(where: \.isComputer) ? "Phones and Computers" : "Phones")
-        } footer: {
-            if linked {
-                Text("\(d.child.name) needs an unlink code from you to unlink their phone.")
-            }
         }
-    }
-
-    private func makeUnlinkCode() async {
-        guard let token = model.token else { return }
-        do { unlinkCode = try await model.api.post("/v1/children/\(childId)/unlink-code", token: token) }
-        catch { codeError = error.localizedDescription }
     }
 
     private func limits(_ d: ChildDetail, policy: Binding<Policy>) -> some View {
@@ -853,46 +831,6 @@ struct DeviceRow: View {
         var parts = [device.isComputer ? "Checked \(agoText(ms: device.lastSeen).lowercased())" : "Seen \(agoText(ms: device.lastSeen).lowercased())"]
         if let b = device.status?.battery { parts.append("\(Int(b * 100))% battery") }
         return parts.joined(separator: " · ")
-    }
-}
-
-/// An unlink code from the server: six digits that work once, until expiresAt (ms).
-struct UnlinkCode: Codable, Identifiable {
-    let code: String
-    let expiresAt: Double
-    var id: String { code }
-}
-
-/// Shows an unlink code for the child to type on their phone, its numbers popping up, and how long it lasts.
-struct UnlinkCodeView: View {
-    let childName: String
-    let code: UnlinkCode
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        let ends = dateFrom(ms: code.expiresAt)
-        NavigationStack {
-            VStack(spacing: 18) {
-                Text("Enter this on \(childName)'s phone to unlink it from ReThink. It works once.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                PoppingDigits(code: code.code)
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let s = max(0, Int(ends.timeIntervalSince(context.date).rounded()))
-                    Text(s > 0 ? "Runs out in \(s / 60):\(String(format: "%02d", s % 60))" : "This code has run out. Make a new one.")
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.numericText(countsDown: true))
-                        .animation(.default, value: s)
-                }
-                Spacer()
-            }
-            .padding(24)
-            .navigationTitle("Unlink Code")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-        .presentationDetents([.medium])
     }
 }
 

@@ -129,6 +129,27 @@ class RulesTest {
         assertNull(r.appBlock("com.a", "A", monday, at("16:00"), used, 10, false, emptySet()) { cat[it] }) // extra time
     }
 
+    @Test fun anAppsOwnLimitComesBeforeItsCategorys() {
+        val r = rules("""{"apps": {"categoryLimits": {"video": 60}, "limits": {"com.tube": 120}}}""")
+        val cat = mapOf("com.tube" to "video", "com.flix" to "video")
+        // Its own 2 hours, not the category's hour; and its minutes don't use up the category's hour for the rest.
+        assertNull(r.appBlock("com.tube", "Tube", monday, at("16:00"), mapOf("com.tube" to 90), 0, false, emptySet()) { cat[it] })
+        assertNull(r.appBlock("com.flix", "Flix", monday, at("16:00"), mapOf("com.tube" to 90, "com.flix" to 30), 0, false, emptySet()) { cat[it] })
+        assertEquals(BlockKind.APP_LIMIT, r.appBlock("com.tube", "Tube", monday, at("16:00"), mapOf("com.tube" to 120), 0, false, emptySet()) { cat[it] }?.kind)
+        assertEquals(BlockKind.CATEGORY_LIMIT, r.appBlock("com.flix", "Flix", monday, at("16:00"), mapOf("com.flix" to 60), 0, false, emptySet()) { cat[it] }?.kind)
+    }
+
+    @Test fun extraTimeGivenNowWorksThroughDowntimeAndRoutines() {
+        val r = rules("""{"screenTime": {"downtime": {"enabled": true, "start": "21:00", "end": "07:00", "days": [0,1,2,3,4,5,6]},
+            "routines": [{"id": "r1", "name": "Homework", "icon": "book", "enabled": true, "start": "16:00", "end": "18:00", "days": [1], "block": []}]}}""")
+        assertEquals(BlockKind.DOWNTIME, r.appBlock("com.ok", "App", monday, at("22:00"), emptyMap(), 0, false, emptySet())?.kind)
+        assertNull(r.appBlock("com.ok", "App", monday, at("22:00"), emptyMap(), 15, false, emptySet(), extraNow = true))
+        assertEquals(BlockKind.ROUTINE, r.appBlock("com.ok", "App", monday, at("17:00"), emptyMap(), 0, false, emptySet())?.kind)
+        assertNull(r.appBlock("com.ok", "App", monday, at("17:00"), emptyMap(), 15, false, emptySet(), extraNow = true))
+        // Still not a way round a locked phone.
+        assertEquals(BlockKind.LOCKED, r.appBlock("com.ok", "App", monday, at("22:00"), emptyMap(), 15, true, emptySet(), extraNow = true)?.kind)
+    }
+
     @Test fun searchesAreReadFromResultsPages() {
         val r = rules("{}")
         assertEquals("how to cut myself", r.searchQuery("https://www.google.com/search?q=how+to+cut+myself&oq=x"))

@@ -1082,7 +1082,10 @@ async function setPolicy(c: Ctx, who: Parent): Promise<Result> {
   return [200, { policy, policyVersion: ch.policy_version + 1 }];
 }
 
-/** Adds [minutes] of extra time to the child's day, or takes it back when negative (never below none). */
+/**
+ * Adds [minutes] of extra time to the child's day, or takes it back when negative (never below none). It also runs
+ * from now (bonus_until), so given at bedtime or in a routine, the child can use their phone for that long then too.
+ */
 async function giveBonus(c: Ctx, childId: string, minutes: number): Promise<number> {
   const ch = await c.db.first("SELECT * FROM children WHERE id = ?", childId);
   if (!ch) return 0;
@@ -1090,7 +1093,8 @@ async function giveBonus(c: Ctx, childId: string, minutes: number): Promise<numb
   const given = ch.bonus_day === day ? ch.bonus_minutes : 0;
   if (minutes < 0 && given <= 0) throw new HttpError(400, "No extra time was given today.");
   const total = Math.max(0, Math.min(24 * 60, given + minutes));
-  await c.db.run("UPDATE children SET bonus_day = ?, bonus_minutes = ?, policy_version = policy_version + 1 WHERE id = ?", day, total, childId);
+  const until = Math.max(c.now, Math.max(c.now, ch.bonus_until ?? 0) + minutes * 60_000);
+  await c.db.run("UPDATE children SET bonus_day = ?, bonus_minutes = ?, bonus_until = ?, policy_version = policy_version + 1 WHERE id = ?", day, total, until, childId);
   await wake(c, { child: childId }, "time");
   return total;
 }
@@ -1497,7 +1501,7 @@ async function checkin(c: Ctx, dev: Row): Promise<Result> {
     locked: !!fresh?.locked,
     // A parent has the live map open: send where the phone is every 15 seconds until this is false.
     live: !!policy.location.enabled && (fresh?.live_until ?? 0) > c.now,
-    today: { day, bonusMinutes: ch.bonus_day === day ? ch.bonus_minutes : 0, minutes: await minutesOn(c, ch.id, day) },
+    today: { day, bonusMinutes: ch.bonus_day === day ? ch.bonus_minutes : 0, bonusUntil: ch.bonus_until ?? 0, minutes: await minutesOn(c, ch.id, day) },
     pendingApps: pending.map((r) => { try { return JSON.parse(r.detail).package } catch { return null } }).filter(Boolean),
     commands: commands.map((x) => ({ id: x.id, kind: x.kind, createdAt: x.created_at })),
   }];

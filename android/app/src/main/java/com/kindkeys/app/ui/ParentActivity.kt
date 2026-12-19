@@ -374,44 +374,6 @@ class ParentActivity : IosActivity() {
         }
     }
 
-    /**
-     * A code for unlinking [name]'s phone on the phone itself: six digits that pop in one after another, and how
-     * long until they run out, counting down.
-     */
-    private fun unlinkCode(childId: String, name: String) {
-        call({ a, t -> a.post("/v1/children/$childId/unlink-code", t, JSONObject()) }) { j ->
-            val code = j.optString("code")
-            val ends = System.currentTimeMillis() + (j.optLong("expiresAt") - System.currentTimeMillis()).coerceIn(0, 10 * 60_000L)
-            val digits = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-                contentDescription = "Code " + code.toList().joinToString(" ")
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            }
-            code.forEachIndexed { i, ch ->
-                digits.addView(TextView(this).apply {
-                    text = ch.toString(); textSize = 40f; typeface = Fonts.regular; setTextColor(col(R.color.ink)); gravity = Gravity.CENTER
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    if (!Motion.reduced(this@ParentActivity)) {
-                        alpha = 0f; translationY = dpf(14f)
-                        animate().alpha(1f).translationY(0f).setStartDelay(120L + 45L * i).setDuration(380).setInterpolator(Motion.snappy).start()
-                    }
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(if (i == 3) 18 else if (i > 0) 4 else 0) })
-            }
-            val left = TextView(this).apply { textSize = 14f; setTextColor(col(R.color.muted)); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) }
-            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(digits); addView(left) }
-            val tick = object : Runnable {
-                override fun run() {
-                    val s = ((ends - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
-                    left.text = if (s > 0) "Runs out in %d:%02d".format(s / 60, s % 60) else "This code has run out. Make a new one."
-                    if (s > 0 && left.isAttachedToWindow) left.postDelayed(this, 1000)
-                }
-            }
-            left.post(tick)
-            tick.run()
-            iosAlert("Unlink Code", "Enter this on $name's phone to unlink it from ReThink. It works once.", listOf(AlertButton("Done")), extra = box)
-        }
-    }
-
     private fun addChild() {
         val name = outlinedField("First name", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
         var born: String? = null
@@ -547,7 +509,6 @@ class ParentActivity : IosActivity() {
                     icon = icon(if (computer) "laptopcomputer" else "iphone"), chevron = true) { open { deviceDetail(dev, c) } }
             }
             action("Add Phone", icon = icon("plus")) { open { linkPhone(c) } }
-            if (devices.length() > 0) action("Unlink Code", icon = icon("key")) { unlinkCode(id, name) }
         }
 
         val mine = (0 until requests.length()).map { requests.getJSONObject(it) }.filter { it.optString("childId") == id }
@@ -567,7 +528,6 @@ class ParentActivity : IosActivity() {
             }
         }
         schedule(p, "Downtime", "moon", st.getJSONObject("downtime"), save, redraw)
-        schedule(p, "School Time", "book", st.getJSONObject("schoolTime"), save, redraw)
         val routines = st.optJSONArray("routines") ?: JSONArray().also { st.put("routines", it) }
         p.section {
             val on = (0 until routines.length()).count { routines.getJSONObject(it).optBoolean("enabled", true) }

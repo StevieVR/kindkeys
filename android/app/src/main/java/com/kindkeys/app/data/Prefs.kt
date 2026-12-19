@@ -156,6 +156,10 @@ class Prefs(context: Context) {
     var locked: Boolean
         get() = sp.getBoolean("locked", false)
         set(v) = sp.edit().putBoolean("locked", v).apply()
+    /** Until when the extra time a parent last gave runs (ms): till then it works through downtime and routines too. */
+    var bonusUntil: Long
+        get() = sp.getLong("bonus_until", 0)
+        set(v) = sp.edit().putLong("bonus_until", v).apply()
     /** Extra time a parent gave today: "yyyy-mm-dd|minutes". */
     var bonus: String?
         get() = str("bonus")

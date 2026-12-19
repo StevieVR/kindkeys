@@ -316,7 +316,10 @@ object Sync {
         val live = r.optBoolean("live", false) && prefs.rules.locationOn
         prefs.live = live
         if (live) Live.start(c)
-        r.optJSONObject("today")?.let { prefs.bonus = it.optString("day") + "|" + it.optInt("bonusMinutes") }
+        r.optJSONObject("today")?.let {
+            prefs.bonus = it.optString("day") + "|" + it.optInt("bonusMinutes")
+            prefs.bonusUntil = it.optLong("bonusUntil")
+        }
         r.optJSONArray("pendingApps")?.let { a -> prefs.pendingApps = (0 until a.length()).map { a.optString(it) }.toSet() }
         r.optJSONObject("child")?.let { ch ->
             ch.optString("name").takeIf { it.isNotEmpty() }?.let { prefs.childName = it }

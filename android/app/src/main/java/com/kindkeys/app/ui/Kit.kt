@@ -1628,7 +1628,7 @@ fun Activity.iosTimePicker(title: String, minute: Int, onPick: (Int) -> Unit) {
 // ---- days of the week ------------------------------------------------------------------------------------
 
 /**
- * A day's letter for Downtime and School Time, a Material 3 Expressive toggle button: round and soft grey when
+ * A day's letter for Downtime and routines, a Material 3 Expressive toggle button: round and soft grey when
  * not chosen; black (white in dark mode) and squared off when chosen. It ripples under a finger, and when tapped
  * its colour fades over while its corners spring to the new shape.
  */

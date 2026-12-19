@@ -390,7 +390,6 @@ struct KeyboardSetupView: View {
 struct ChildHomeView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var keyboard = KeyboardStatus.shared
-    @State private var unlinking = false
     @State private var asking: AskKind?
     @State private var confirmSOS = false
     @State private var sosSent = false
@@ -477,9 +476,6 @@ struct ChildHomeView: View {
                     }
                 }
                 PasscodeSection()
-                Section {
-                    Button("Unlink This iPhone", role: .destructive) { unlinking = true }
-                }
             }
             .navigationTitle("ReThink")
             .refreshable { await ChildSync.shared.run(force: true) }
@@ -492,7 +488,6 @@ struct ChildHomeView: View {
                     withAnimation(.smooth) { asked = true }
                 }
             }
-            .sheet(isPresented: $unlinking) { UnlinkView() }
             .confirmationDialog("Send SOS?", isPresented: $confirmSOS, titleVisibility: .visible) {
                 Button("Send SOS", role: .destructive) { Task { await sendSOS() } }
                 Button("Call 112") { if let url = URL(string: "tel://112") { openURL(url) } }
@@ -542,8 +537,6 @@ struct ChildHomeView: View {
     }
 }
 
-/// Unlinking this iPhone: only with an unlink code from the parent's phone or computer, so ReThink can't just
-/// be switched off. A wrong code shakes and fades away; the right one shows a tick, then the welcome screen.
 extension ChildHomeView {
     /// Asks iOS for photo access the first time; after that, iOS only lets the child change it in Settings.
     func allowPhotos() async {
@@ -553,86 +546,6 @@ extension ChildHomeView {
             await ChildSync.shared.run(force: true)
         } else if let url = URL(string: UIApplication.openSettingsURLString) {
             openURL(url)
-        }
-    }
-}
-
-struct UnlinkView: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var code = ""
-    @State private var error: String?
-    @State private var busy = false
-    @State private var dissolving = false
-    @State private var shakes = 0
-    @State private var done = false
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        let name = SharedStore.shared.childName.map { "\($0)'s" } ?? "your"
-        NavigationStack {
-            VStack(spacing: 24) {
-                if done {
-                    PageHeader(symbol: "checkmark.circle.fill", title: "Unlinked", text: "This iPhone is no longer linked to your family.")
-                        .transition(.scale(scale: 0.9).combined(with: .opacity))
-                } else {
-                    Text("Ask your parent for an unlink code. They'll find it in ReThink on their phone or computer, on \(name) page under Phones.")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    CodeBoxes(code: $code, focused: $focused, dissolving: dissolving, identifier: "child.unlinkCode") { c in
-                        Task { await unlink(c) }
-                    }
-                    .keyframeAnimator(initialValue: 0.0, trigger: shakes) { content, x in
-                        content.offset(x: x)
-                    } keyframes: { _ in
-                        KeyframeTrack {
-                            CubicKeyframe(-10, duration: 0.07)
-                            CubicKeyframe(9, duration: 0.07)
-                            CubicKeyframe(-6, duration: 0.07)
-                            CubicKeyframe(3, duration: 0.07)
-                            CubicKeyframe(0, duration: 0.08)
-                        }
-                    }
-                    if busy { ProgressView().tint(Color(.systemGray)) }
-                    ErrorText(message: error)
-                        .contentTransition(.opacity)
-                }
-                Spacer()
-            }
-            .padding(24)
-            .animation(.smooth, value: done)
-            .animation(.smooth, value: error)
-            .sensoryFeedback(.error, trigger: shakes)
-            .sensoryFeedback(.success, trigger: done)
-            .navigationTitle("Unlink This iPhone")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !done { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            }
-            .onAppear { focused = true }
-        }
-        .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(busy || done)
-    }
-
-    private func unlink(_ c: String) async {
-        busy = true
-        defer { busy = false }
-        do {
-            try await model.unlinkChild(code: c)
-            focused = false
-            done = true
-            try? await Task.sleep(nanoseconds: 1_400_000_000)
-            model.forgetLink()
-        } catch {
-            self.error = error.localizedDescription
-            if !reduceMotion { shakes += 1 }
-            // The wrong code blurs away, ready for another try.
-            withAnimation(.easeIn(duration: 0.22)) { dissolving = true }
-            try? await Task.sleep(nanoseconds: 260_000_000)
-            code = ""
-            dissolving = false
         }
     }
 }

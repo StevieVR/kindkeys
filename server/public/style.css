@@ -49,7 +49,10 @@ main { max-width: 680px; margin: 0 auto; padding: 0 16px 128px; }
 button, input, select { font: inherit; color: inherit; letter-spacing: inherit; }
 a { color: var(--tint); text-decoration: none; font-weight: 500; }
 svg.glyph { display: block; flex: none; }
-:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+/* No rings round what's tapped or clicked (a ring round a row in a list showed as black lines over it); only
+   someone moving around with the keyboard sees where they are (app.js marks <html class="keys">). */
+:focus, :focus-visible { outline: none; }
+html.keys :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
 
 /* The bar at the top of a page further in: a back button over frosted glass. What scrolls under it is blurred and
    washed with the page's colour, most at the top, the frost thinning to nothing at the bar's bottom edge. */
@@ -203,7 +206,7 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
   cursor: pointer; transition: background-color .22s ease-out, transform .15s var(--ease); }
 .bars .bar.today { background: var(--label); }
 .bars .bar:active { transform: scaleY(.97); transform-origin: bottom; }
-.bars .bar:focus-visible { outline: 2px solid var(--label); outline-offset: 2px; }
+html.keys .bars .bar:focus-visible { outline: 2px solid var(--label); outline-offset: 2px; }
 .bars small { color: var(--label2); font-size: 11px; font-weight: 500; }
 /* When a child's page opens, the week's bars rise from the bottom one after another: each slides up out of its
    track rather than growing, which the graphics card does smoothly, a fraction of a pixel at a time. */
@@ -244,7 +247,14 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .tabs button { position: relative; z-index: 1; border: 0; background: none; border-radius: 14px; padding: 6px 18px 5px; min-width: 88px;
   font-size: 12px; font-weight: 500; cursor: pointer; color: var(--label2); display: flex; flex-direction: column; align-items: center; gap: 3px;
   transition: color .2s, transform .2s var(--ease); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.tabs button:active { transform: scale(.94); }
+.tabs button:active { transform: scale(.97); }
+/* On a phone: no shrinking under the finger (the tab was squashed, then grew back as the page changed), and a soft,
+   even shadow instead of the long one under the bar, which showed as a see-through band beneath it. */
+@media (hover: none), (max-width: 700px) {
+  .tabs button:active { transform: none; }
+  .tabs { border: 0; box-shadow: 0 0 0 1px var(--edge), 0 3px 12px rgba(16, 24, 40, .1); }
+  :root[data-theme="dark"] .tabs { box-shadow: 0 0 0 1px var(--edge), 0 3px 12px rgba(0, 0, 0, .45); }
+}
 .tabs button .glyph { color: var(--label); }
 .tabs button.on { color: var(--label); font-weight: 600; } /* black, as the user chose */
 /* The pill behind the chosen tab's icon (app.js slides it from tab to tab). */
@@ -278,13 +288,14 @@ dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
 .center-page { max-width: 420px; margin: 9vh auto 0; }
 /* Sign in with Google: Google's own look for its button (white with a grey edge, or near-black in dark mode). */
 .google-box[hidden] { display: none; }
-.or { display: flex; align-items: center; gap: 12px; margin: 18px 4px 14px; color: var(--label3); font-size: 14px; }
-.or::before, .or::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: .45; }
 .btn.google { display: flex; align-items: center; justify-content: center; gap: 10px; background: #fff; color: #1f1f1f;
   box-shadow: inset 0 0 0 1px #747775; font-weight: 500; }
 .btn.google svg { width: 18px; height: 18px; flex: none; }
 :root[data-theme="dark"] .btn.google { background: #131314; color: #e3e3e3; box-shadow: inset 0 0 0 1px #8e918f; }
-.logo { width: 54px; height: 56px; color: var(--label); margin: 0 auto 20px; animation: rise .5s var(--ease); }
+/* Google's own look, straight under Sign In, and still under a finger (no press-in). */
+.google-box { margin-top: 10px; }
+.btn.google:active:not(:disabled) { transform: none; }
+.logo { width: 54px; height: 56px; color: var(--label); margin: 0 auto 20px; }
 .logo svg { display: block; width: 100%; height: 100%; }
 
 /* ---- Small movements (app.js): toasts, a drawn tick, popping numbers, loading shapes and shimmering words.
@@ -461,6 +472,8 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
 .livemap { position: relative; overflow: hidden; border-radius: 16px; border: 1px solid var(--edge); background: var(--cell2); box-shadow: var(--shadow); }
 /* (MapLibre's own styles make the map position: relative; it has to fill the box.) */
 .livemap > .livemap-canvas { position: absolute; inset: 0; }
+/* The map being made before it's needed (app.js warmMap): drawn at its size, off the side of the screen. */
+.map-shelf { position: fixed; top: 0; left: 0; padding: 0 16px; box-sizing: border-box; transform: translateX(-300vw); pointer-events: none; visibility: hidden; }
 .livemap-list { position: absolute; left: 12px; top: 12px; width: 300px; max-height: calc(100% - 24px); overflow: auto; z-index: 2;
   background: var(--bar); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
   border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--lift); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
@@ -580,6 +593,7 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 .chip.on { background: var(--tint); color: var(--on-tint); border-color: transparent; }
 .nav-tools { display: flex; gap: 8px; }
 .nav .icon-action { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; box-shadow: var(--shadow); }
+.nav .icon-action svg { transition: fill .18s ease-out; }
 .nav .icon-action.on svg { fill: currentColor; }
 .alert-head { display: flex; align-items: center; gap: 18px; margin: 6px 4px 22px; }
 .alert-head h1.large { margin: 0; }
@@ -598,7 +612,7 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 .row:has(> .tip-number) { align-items: flex-start; line-height: 1.4; }
 .row.helpful { gap: 10px; }
 .row.helpful .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1; margin: 0;
-  transition: background-color .24s ease-out, color .24s ease-out, transform .15s var(--ease); }
+  transition: background-color .16s ease-out, color .16s ease-out, transform .15s var(--ease); }
 .row.helpful .btn.picked { background: var(--tint); color: var(--on-tint); }
 .next-alert { margin: 6px 0 24px; }
 .next-alert .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
@@ -657,7 +671,8 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 /* History and timeline rows: an app's icon or a symbol, one line each that ends in … when it's long. */
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-tile.small { width: 32px; height: 32px; border-radius: 8px; flex: none; }
-.chips.icons .chip { padding: 0; width: 40px; justify-content: center; }
+.row > .chips.icons { margin: 0 -16px; padding: 6px 16px; flex: 1; }
+.chips.icons .chip { padding: 0; width: 48px; height: 48px; justify-content: center; transition: background .2s ease-out, color .2s ease-out, transform .15s; }
 
 /* Agreeing to the terms when creating an account: a box to tick, then the words, with their links. */
 .row.agree { align-items: flex-start; font-size: 14px; line-height: 1.45; color: var(--label2); cursor: pointer; }

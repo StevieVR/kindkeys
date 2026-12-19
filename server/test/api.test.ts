@@ -511,11 +511,17 @@ test("asking for more time, a new app and a website", async () => {
   const check = await s.call("POST", "/v1/device/checkin", {}, deviceToken);
   assert.equal(check.body.today.bonusMinutes, 20);
   assert.equal(check.body.today.day, "2026-12-06");
+  // The extra time also runs from when it's given (so it works through downtime and routines): 20 minutes from now.
+  const from = check.body.today.bonusUntil - 20 * 60_000;
   await s.call("POST", `/v1/children/${childId}/bonus`, { minutes: 15 }, token);
-  assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.today.bonusMinutes, 35);
+  const more = (await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.today;
+  assert.equal(more.bonusMinutes, 35);
+  assert.equal(more.bonusUntil, from + 35 * 60_000);
   // Taking extra time back: never more than was given.
   assert.equal((await s.call("POST", `/v1/children/${childId}/bonus`, { minutes: -20 }, token)).body.bonusMinutes, 15);
-  assert.equal((await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.today.bonusMinutes, 15);
+  const less = (await s.call("POST", "/v1/device/checkin", {}, deviceToken)).body.today;
+  assert.equal(less.bonusMinutes, 15);
+  assert.equal(less.bonusUntil, from + 15 * 60_000);
   assert.equal((await s.call("POST", `/v1/children/${childId}/bonus`, { minutes: -60 }, token)).body.bonusMinutes, 0);
   assert.equal((await s.call("POST", `/v1/children/${childId}/bonus`, { minutes: -5 }, token)).status, 400);
 

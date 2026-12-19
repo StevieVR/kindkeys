@@ -209,7 +209,7 @@ class MainActivity : IosActivity() {
             }
         }
         // Sign in with Google, once it's set up on the server. A new account with it needs the box ticked too.
-        val or = orLine().apply { visibility = View.GONE }.also { p.add(it, bottom = 12) }
+        val or = View(this).apply { visibility = View.GONE }.also { p.add(it, bottom = 10) } // a small gap, no "or" line
         val google = googleButton { startGoogle(signUp, agree?.isChecked == true) }.apply { visibility = View.GONE }.also { p.add(it) }
         bg({ prefs.api.get("/v1/auth/options") }) { r ->
             if (r.getOrNull()?.optBoolean("google") == true) { or.visibility = View.VISIBLE; google.visibility = View.VISIBLE }
@@ -294,15 +294,6 @@ class MainActivity : IosActivity() {
         return row
     }
 
-    /** "or", between two lines: between the form's own button and Google's. */
-    private fun orLine(): View {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(4), dp(4), 0) }
-        fun line() = View(this).apply { setBackgroundColor(col(R.color.muted)); alpha = 0.35f }
-        row.addView(line(), LinearLayout.LayoutParams(0, dp(1), 1f))
-        row.addView(TextView(this).apply { text = "or"; textSize = 14f; setTextColor(col(R.color.muted)); setPadding(dp(12), 0, dp(12), 0) })
-        row.addView(line(), LinearLayout.LayoutParams(0, dp(1), 1f))
-        return row
-    }
 
     /** A new account, step 2: the code emailed to show the email is theirs. Then the account is made, signed in. */
     private fun signUpCode(account: JSONObject) {
@@ -809,7 +800,6 @@ class MainActivity : IosActivity() {
         }
         p.section {
             action("Set Up Again") { setup() }
-            action("Unlink This Phone", destructive = true) { unlinkWithCode() }
         }
 
         // Recent requests and their answers, and fresh rules from the server.
@@ -928,40 +918,6 @@ class MainActivity : IosActivity() {
                 addView(capsule("Cancel", prominent = false) { close() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
                 addView(send, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-    }
-
-    /**
-     * Unlinking needs a code from the parent's phone or computer, so a child can't simply switch ReThink off. A
-     * wrong code shakes and dissolves away.
-     */
-    private fun unlinkWithCode() {
-        val who = prefs.childName.orEmpty().ifBlank { "your" }
-        sheet("Unlink This Phone") { close ->
-            addView(TextView(this@MainActivity).apply {
-                text = "Ask your parent for an unlink code. They'll find it in ReThink on their phone or computer, on ${if (who == "your") "your" else "$who's"} page under Phones."
-                textSize = 14f; setTextColor(col(R.color.muted)); setLineSpacing(0f, 1.2f)
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(20) })
-            val err = TextView(this@MainActivity).apply { textSize = 14f; setTextColor(col(R.color.danger)); gravity = Gravity.CENTER; minHeight = dp(20) }
-            lateinit var boxes: CodeBoxes
-            boxes = CodeBoxes(this@MainActivity) { code ->
-                val token = prefs.deviceToken ?: return@CodeBoxes
-                val api = prefs.api
-                bg({ api.post("/v1/device/unlink", token, JSONObject().put("code", code)) }) { r ->
-                    r.onSuccess {
-                        close()
-                        Sync.unlinked(this@MainActivity)
-                        if (Protections.admin(this@MainActivity)) runCatching {
-                            getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(ComponentName(this@MainActivity, AdminReceiver::class.java))
-                        }
-                        welcome()
-                        toast("This phone was unlinked", "checkmark")
-                    }.onFailure { e -> err.swapText(friendly(e)); boxes.reject() }
-                }
-            }
-            addView(boxes, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
-            addView(err, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
-            boxes.post { boxes.focus() }
         }
     }
 }

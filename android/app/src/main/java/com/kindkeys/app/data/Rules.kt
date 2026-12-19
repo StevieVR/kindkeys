@@ -100,31 +100,36 @@ class Rules(json: JSONObject) {
      */
     fun appBlock(
         pkg: String, name: String, day: Int, minute: Int, used: Map<String, Int>, bonus: Int,
-        locked: Boolean, waiting: Set<String>, categoryOf: (String) -> String? = { null },
-    ): Block? = appBlock(pkg, name, day, minute, { used }, bonus, locked, waiting, categoryOf)
+        locked: Boolean, waiting: Set<String>, extraNow: Boolean = false, categoryOf: (String) -> String? = { null },
+    ): Block? = appBlock(pkg, name, day, minute, { used }, bonus, locked, waiting, extraNow, categoryOf)
 
     /**
      * Whether [pkg] can be used now. Rules are checked in this order, and the first that applies is shown:
      * always allowed (nothing stops it), locked, downtime, school time, blocked, waiting for a parent's OK, then the
      * time limits: the daily limit for everything, the app's own limit, then its category's (games, social...).
      * Every limit has to have time left, so whichever runs out first stops the app; extra time adds to each.
+     * Where two rules could disagree, the one that makes more sense wins:
+     * - an app with a limit of its own goes by that, not its category's (the parent chose its time themselves), and
+     *   its minutes aren't counted against the category's other apps;
+     * - extra time a parent gave just now ([extraNow]: still running, see Prefs.bonusUntil) works through downtime
+     *   and routines too, as they'd expect after saying yes to "Ask for More Time" at bedtime.
      * Today's minutes ([usedNow]) are only read if a limit needs them, so a blocked app is covered at once.
      */
     fun appBlock(
         pkg: String, name: String, day: Int, minute: Int, usedNow: () -> Map<String, Int>, bonus: Int,
-        locked: Boolean, waiting: Set<String>, categoryOf: (String) -> String? = { null },
+        locked: Boolean, waiting: Set<String>, extraNow: Boolean = false, categoryOf: (String) -> String? = { null },
     ): Block? {
         val used by lazy(LazyThreadSafetyMode.NONE, usedNow)
         if (pkg in alwaysAllowed) return null
         if (locked) return Block(BlockKind.LOCKED, "This Phone Is Locked", "Your parent locked this phone for now. Calls still come through.")
-        if (downtime.activeAt(day, minute)) {
+        if (!extraNow && downtime.activeAt(day, minute)) {
             return Block(BlockKind.DOWNTIME, "Downtime", "It's downtime until ${downtime.endText}. Calls and always-allowed apps still work.", ask("Ask for More Time"))
         }
-        if (schoolTime.activeAt(day, minute)) {
+        if (!extraNow && schoolTime.activeAt(day, minute)) {
             return Block(BlockKind.SCHOOL, "School Time", "$name is paused until ${schoolTime.endText}.", ask("Ask for More Time"))
         }
         for (r in routines) {
-            if (!r.schedule.activeAt(day, minute)) continue
+            if (extraNow || !r.schedule.activeAt(day, minute)) continue
             if (r.block.isEmpty()) return Block(BlockKind.ROUTINE, r.name, "It's ${r.name} until ${r.schedule.endText}. Calls and always-allowed apps still work.", ask("Ask for More Time"))
             if (categoryOf(pkg) in r.block) return Block(BlockKind.ROUTINE, r.name, "$name is paused for ${r.name} until ${r.schedule.endText}.", ask("Ask for More Time"))
         }
@@ -138,9 +143,9 @@ class Rules(json: JSONObject) {
         if (appLimit != null && (used[pkg] ?: 0) >= appLimit + bonus) {
             return Block(BlockKind.APP_LIMIT, "Time Limit", "You've reached your ${duration(appLimit + bonus)} limit on $name today.", ask("Ask for More Time"))
         }
-        val category = if (categoryLimits.isEmpty()) null else categoryOf(pkg)
+        val category = if (categoryLimits.isEmpty() || appLimit != null) null else categoryOf(pkg)
         val categoryLimit = category?.let { categoryLimits[it] }
-        if (categoryLimit != null && used.filterKeys { it !in alwaysAllowed && categoryOf(it) == category }.values.sum() >= categoryLimit + bonus) {
+        if (categoryLimit != null && used.filterKeys { it !in alwaysAllowed && it !in appLimits && categoryOf(it) == category }.values.sum() >= categoryLimit + bonus) {
             return Block(BlockKind.CATEGORY_LIMIT, "Time Limit", "You've used your ${duration(categoryLimit + bonus)} for ${CATEGORY_WORDS[category] ?: "these apps"} today.", ask("Ask for More Time"))
         }
         return null
