@@ -422,9 +422,11 @@ mod tests {
         assert_eq!(c.judge(&msg("kys loser", false), &all).unwrap().kind, "incoming");
         assert_eq!(c.judge(&msg("send nudes", false), &all).unwrap().category.as_deref(), Some("sexual"));
         assert!(c.judge(&msg("see you at 5", true), &all).is_none());
-        let quiet = Policy::defaults();
-        assert!(c.judge(&msg("kys loser", false), &quiet).is_none(), "received messages are off by default");
-        assert!(c.judge(&msg("kys loser", true), &quiet).is_some());
+        let defaults = Policy::defaults();
+        assert!(c.judge(&msg("kys loser", false), &defaults).is_some(), "received messages are checked from the start");
+        assert!(c.judge(&msg("kys loser", true), &defaults).is_some());
+        let sent_only = Policy { keyboard: Keyboard { alerts: true, wellbeing: true, incoming: false, photos: true } };
+        assert!(c.judge(&msg("kys loser", false), &sent_only).is_none());
         let no_alerts = Policy { keyboard: Keyboard { alerts: false, wellbeing: true, incoming: false, photos: false } };
         assert!(c.judge(&msg("kys loser", true), &no_alerts).is_none());
         assert_eq!(c.judge(&msg("i want to kill myself", true), &no_alerts).unwrap().level, "wellbeing");
