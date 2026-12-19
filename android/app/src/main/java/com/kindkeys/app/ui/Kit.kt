@@ -692,8 +692,6 @@ class Page(
     private var under = -1f
     /** A view filling the page under the bar in place of the scrolling list (the map), if [fill] was called. */
     private var filler: View? = null
-    /** The coloured band under the bar on the Family tab, if [band] was called. */
-    private var bandView: View? = null
 
     init {
         if (Build.VERSION.SDK_INT >= 30) activity.window.setDecorFitsSystemWindows(false)
@@ -757,10 +755,7 @@ class Page(
             bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply { height = top + barHeight }
             bar.setPadding(left, top, right, 0)
             val tabSpace = if (tabs != null) ctx.dp(TabBar.HEIGHT + 24) else ctx.dp(32)
-            val band = bandHeight()
-            bandView?.let { b -> b.layoutParams = (b.layoutParams as FrameLayout.LayoutParams).apply { topMargin = top + barHeight }; b.setPadding(left + ctx.dp(16), 0, right + ctx.dp(16), ctx.dp(16)) }
-            // (A gap under the band, as the large title it stands in for has under it.)
-            content.setPadding(left + ctx.dp(16), top + barHeight + if (bandView != null) band + ctx.dp(20) else 0, right + ctx.dp(16), bottom + tabSpace)
+            content.setPadding(left + ctx.dp(16), top + barHeight, right + ctx.dp(16), bottom + tabSpace)
             filler?.let { f ->
                 f.layoutParams = (f.layoutParams as FrameLayout.LayoutParams).apply {
                     topMargin = top + barHeight
@@ -773,78 +768,7 @@ class Page(
         }
         (activity as? IosActivity)?.setBack(back)
         (activity as? IosActivity)?.show(root, title) ?: activity.setContentView(root)
-        whiteStatusIcons(false)
         root.requestApplyInsets()
-    }
-
-    /**
-     * Makes the top of the page a band in ReThink's own colour, as the user liked in a school app (but not blue): the
-     * logo and "ReThink" in the bar with [picture] (the parent's) on the right, then [title] (the family's name) and
-     * [sub] (today's date) under it, all in white. The band stays put while the page scrolls under it, and the phone's
-     * clock and battery turn white over it. In place of the page's large title.
-     */
-    fun band(title: String, sub: String, picture: View?) {
-        val colour = ctx.col(R.color.band)
-        bar.setBackgroundColor(colour)
-        smallTitle.visibility = View.GONE
-        largeTitle?.let { content.removeView(it) }
-        largeTitle = null
-        val brand = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES; contentDescription = "ReThink"
-            addView(ImageView(ctx).apply {
-                setImageResource(R.drawable.logo_mark); imageTintList = ColorStateList.valueOf(Color.WHITE)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(ctx.dp(22), ctx.dp(23)))
-            addView(TextView(ctx).apply {
-                text = "ReThink"; typeface = Fonts.medium; textSize = 22f; setTextColor(Color.WHITE)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ctx.dp(10) })
-        }
-        bar.addView(brand, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, barHeight, Gravity.TOP or Gravity.START).apply { marginStart = ctx.dp(16) })
-        picture?.let {
-            bar.addView(it, FrameLayout.LayoutParams(ctx.dp(36), ctx.dp(36), Gravity.TOP or Gravity.END).apply {
-                marginEnd = ctx.dp(16); topMargin = (barHeight - ctx.dp(36)) / 2
-            })
-        }
-        val strip = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(colour)
-            setPadding(ctx.dp(16), 0, ctx.dp(16), ctx.dp(16))
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES; contentDescription = "$title, $sub"
-            addView(TextView(ctx).apply {
-                text = title; typeface = Fonts.medium; textSize = 20f; setTextColor(Color.WHITE)
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            })
-            addView(TextView(ctx).apply {
-                text = sub; typeface = Fonts.regular; textSize = 14f; setTextColor(0xB8FFFFFF.toInt())
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            })
-        }
-        bandView = strip
-        root.addView(strip, root.indexOfChild(bar), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
-        whiteStatusIcons(true)
-        root.requestApplyInsets()
-    }
-
-    /** The band's height, measured across the screen. */
-    private fun bandHeight(): Int = bandView?.let {
-        it.measure(View.MeasureSpec.makeMeasureSpec(ctx.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        it.measuredHeight
-    } ?: 0
-
-    /** The phone's clock and battery: white over the band, else as the theme has them (dark on light, white in dark mode). */
-    private fun whiteStatusIcons(white: Boolean) {
-        val night = (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val darkIcons = !white && !night
-        if (Build.VERSION.SDK_INT >= 30) {
-            val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-            activity.window.insetsController?.setSystemBarsAppearance(if (darkIcons) light else 0, light)
-        } else @Suppress("DEPRECATION") {
-            val v = activity.window.decorView
-            v.systemUiVisibility = if (darkIcons) v.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                else v.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-        }
     }
 
     /** Fills the page between the bar and the tabs with [v] (the map) instead of the scrolling list. */
@@ -870,7 +794,6 @@ class Page(
 
     private fun onScrolled(y: Int) {
         val u = (y / ctx.dpf(16f)).coerceIn(0f, 1f)
-        if (bandView != null) return // the band keeps its colour
         if (u != under) { under = u; bar.setBackgroundColor(blendColors(barColour, barScrolled, u)) }
         (largeTitle ?: titleAnchor)?.let { smallTitle.alpha = ((y - it.bottom + barHeight + ctx.dp(8)) / ctx.dpf(16f)).coerceIn(0f, 1f) }
     }

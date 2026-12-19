@@ -34,7 +34,6 @@
     <color name="ripple">#1F111111</color>    <!-- the ripple under a finger -->
     <color name="indicator">#DFE2E7</color>   <!-- the chosen tab's pill, a chosen menu item, a picture with no photo -->
     <color name="nav">#ECEEF1</color>         <!-- the navigation bar along the bottom -->
-    <color name="band">#121212</color>  <!-- the band at the top of the Family tab: ReThink's own colour, not blue -->
     <color name="bar_scrolled">#E9EBEF</color>  <!-- the top bar once the page is under it -->
     <color name="dialog">#F3F4F7</color>
     <color name="field">#E6E8EC</color>       <!-- the fill of text boxes, on pages and in dialogs -->      <!-- dialogs, sheets and menus -->

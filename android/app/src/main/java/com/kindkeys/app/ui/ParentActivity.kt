@@ -297,10 +297,6 @@ class ParentActivity : IosActivity() {
     private fun familyTab() {
         val f = family
         val p = page(Page(this, f?.optJSONObject("family")?.optString("name") ?: "Family", tabs = tabs()))
-        val me = f?.optJSONObject("me")
-        p.band(f?.optJSONObject("family")?.optString("name")?.ifEmpty { null } ?: "Family",
-            java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "EEEEdMMMM"), java.util.Locale.getDefault()).format(java.util.Date()),
-            me?.let { avatar(it.optString("name"), 36, it.photo()) })
         if (f == null) {
             loadError?.let { p.subtitle(it) } ?: p.loading(Bones.FAMILY)
             return

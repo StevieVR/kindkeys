@@ -130,7 +130,8 @@ extension Color {
  * The top of the Family tab, as the user liked in a school app: a band in ReThink's colour (not blue) with the logo
  * and name and the parent's picture in the bar, then the family's name and today's date, all in white. The bar is
  * the real navigation bar, coloured, so the clock and battery turn white over it; the rest sits under it in the same
- * colour, staying put while the page scrolls beneath. (Pages opened from here have the plain bar.)
+ * colour, and the page meets it with rounded top corners, staying put while the page scrolls beneath. (Pages opened
+ * from here have the plain bar. Android tried it too, and the user had it taken off there.)
  */
 struct HomeBand: ViewModifier {
     let familyName: String
@@ -176,20 +177,27 @@ struct HomeBand: ViewModifier {
             .accessibilityLabel(me?.name ?? "You")
     }
 
-    /// The family's name and the date, under the bar.
+    /// The family's name and the date, under the bar; then the page's top edge, curving up into the band at both
+    /// corners as the school app's does.
     private var below: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(familyName).font(.title3.weight(.semibold)).foregroundStyle(.white)
-                .contentTransition(.opacity)
-            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                .font(.subheadline).foregroundStyle(.white.opacity(0.72))
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(familyName).font(.title3.weight(.semibold)).foregroundStyle(.white)
+                    .contentTransition(.opacity)
+                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.72))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 18)
+            .accessibilityElement(children: .combine)
+            UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
+                .fill(Color(uiColor: .systemGroupedBackground))
+                .frame(height: 28)
+                .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.top, 4)
-        .padding(.bottom, 16)
         .background(Color.band)
-        .accessibilityElement(children: .combine)
     }
 }
 

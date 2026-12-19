@@ -30,7 +30,6 @@
     <color name="ripple">#29FFFFFF</color>
     <color name="indicator">#3A3D43</color>
     <color name="nav">#1A1A1A</color>
-    <color name="band">#2B2B2B</color>  <!-- the band at the top of the Family tab: ReThink's own colour, not blue -->
     <color name="bar_scrolled">#1C1C1C</color>
     <color name="dialog">#232323</color>
     <color name="field">#2F3237</color>
