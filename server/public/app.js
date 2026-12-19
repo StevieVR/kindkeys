@@ -40,7 +40,12 @@ function show(...kids) {
   // tap stays where it is while its pill slides over.
   const withTabs = !!bar && parts.includes(bar.nav);
   if (withTabs) parts = parts.filter((p) => p !== bar.nav);
-  const m = move;
+  // Loading shapes giving way to what they stood for ("unveil"): the page is put in their place at once, under them,
+  // and they fade off it. They're built from the real boxes, so the cards stay where they are and only what's in
+  // them comes through, with nothing moving and no moment where the page looks faded. However the page was drawn.
+  const shapes = (el) => el instanceof Element && (el.matches(".skeleton") || !!el.querySelector(".skeleton"));
+  const unveil = !!$app.querySelector(".skeleton") && !parts.some(shapes) && (!move || move === "reveal");
+  const m = unveil ? "unveil" : move;
   move = null;
   const animate = !!m && !reduceMotion.matches && !!$app.animate;
   if (animate) leave(m);
@@ -54,6 +59,7 @@ function show(...kids) {
     if (appears && animate && m !== "tab") bar.nav.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" });
   }
   if (!animate) return quietly();
+  if (m === "unveil") { settled = performance.now() + UNVEIL; return; }
   const from = m === "push" ? "translateX(32px)" : m === "pop" ? "translateX(-32px)" : m === "tab" ? "translateY(16px)" : m === "reveal" ? "translateY(4px)" : "translateY(10px)";
   // The new page waits for the old one to be gone (see leave()), so the two are never on the screen together. A
   // page taking the place of its loading shapes ("reveal") fades up as they fade away: they're only grey shapes.
@@ -97,6 +103,7 @@ let letGo = () => {};
 /** How long anything closing takes to go (a page, a dialog and its shade, a menu, a toast), so all go together. */
 const CLOSE = 160;
 const GONE = CLOSE; // the old page; the new one starts when it's gone
+const UNVEIL = 380; // loading shapes fading off the page they stood for (see show())
 let ghost = null;
 function leave(m) {
   ghost?.remove();
@@ -109,7 +116,7 @@ function leave(m) {
   document.body.append(ghost);
   const to = m === "push" ? "translateX(-16px)" : m === "pop" ? "translateX(16px)" : m === "tab" ? "translateY(-6px)" : "none";
   const g = ghost, a = g.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: to }],
-    { duration: GONE, easing: "ease-in", fill: "forwards" });
+    m === "unveil" ? { duration: UNVEIL, easing: "cubic-bezier(.3, 0, .2, 1)", fill: "forwards" } : { duration: GONE, easing: "ease-in", fill: "forwards" });
   a.onfinish = a.oncancel = () => { g.remove(); if (ghost === g) ghost = null; };
 }
 
@@ -1046,6 +1053,7 @@ function signOut() {
   photoReady.clear();
   photoLoading.clear();
   childCache.clear(); // nothing of this family's is kept for whoever signs in next
+  localStorage.removeItem("rethink.familyName");
   clearTimeout(mapView?.timer);
   mapView?.live?.destroy();
   mapView = null;
@@ -1418,7 +1426,7 @@ function familyPage() {
   const f = state.family;
   const kids = f?.children || [];
   const date = h("p", { class: "subtitle" }, new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
-  if (!f && !state.loadError) return h("div", { class: "top" }, h("h1", { class: "large" }, "Family"), date, skeletonPhoneFamily());
+  if (!f && !state.loadError) return h("div", { class: "top" }, h("h1", { class: "large" }, familyTitle()), date, skeletonPhoneFamily());
   const today = alertsToday();
   const total = kids.reduce((sum, c) => sum + (c.todayMinutes || 0), 0);
   const counting = !!f && !overviewCounted;
@@ -1429,7 +1437,7 @@ function familyPage() {
   const when = (a) => a.occurredAt || a.receivedAt;
   const recent = state.alerts.filter((a) => a.level !== "info").sort((a, b) => when(b) - when(a)).slice(0, 3);
   return h("div", { class: "top" },
-    h("h1", { class: "large" }, f?.family?.name || "Family"),
+    h("h1", { class: "large" }, familyTitle()),
     date,
     state.loadError && !f ? h("div", { class: "error" }, state.loadError) : null,
     f ? h("div", { class: "glance" },
@@ -1574,9 +1582,9 @@ function familyDashboard() {
   const when = (a) => a.occurredAt || a.receivedAt;
   const recent = state.alerts.filter((a) => a.level !== "info").sort((a, b) => when(b) - when(a)).slice(0, 5);
   const date = h("p", { class: "subtitle" }, new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
-  if (!f && !state.loadError) return h("div", { class: "top wide-page" }, h("h1", { class: "large" }, "Family"), date, skeletonDashboard());
+  if (!f && !state.loadError) return h("div", { class: "top wide-page" }, h("h1", { class: "large" }, familyTitle()), date, skeletonDashboard());
   return h("div", { class: "top wide-page" },
-    h("h1", { class: "large" }, f?.family?.name || "Family"),
+    h("h1", { class: "large" }, familyTitle()),
     date,
     state.loadError && !f ? h("div", { class: "error" }, state.loadError) : null,
     h("div", { class: "stats" },
@@ -1911,6 +1919,15 @@ async function linkPage(child) {
  * and fetched again each time a page opens (what's new is then drawn in place, without moving).
  */
 const childCache = new Map();
+/**
+ * The Family tab's title: the family's name, remembered on this device so the loading page shows it too and the
+ * real page takes its place without the words changing (forgotten on signing out).
+ */
+function familyTitle() {
+  const name = state.family?.family?.name;
+  if (name) localStorage.setItem("rethink.familyName", name);
+  return name || (state.token && localStorage.getItem("rethink.familyName")) || "Family";
+}
 const policySavedAt = {}; // when each child's settings were last changed here, so a fetch just after doesn't undo them
 const fetchChild = (id) => Promise.all([api("GET", `/v1/children/${id}`), api("GET", `/v1/children/${id}/usage?days=7`)])
   .then((got) => {
