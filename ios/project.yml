@@ -49,6 +49,9 @@ targets:
       path: KindKeys/Info.plist
       properties:
         CFBundleDisplayName: ReThink
+        # The build's own number (CI stamps each app file for the phone with its run), shown at the foot of Settings.
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         # iOS uses this one too, in places such as "… Wants to Use … to Sign In" (it was the code's name, KindKeys).
         CFBundleName: ReThink
         UILaunchScreen: {}
@@ -116,6 +119,8 @@ targets:
       path: KindKeysKeyboard/Info.plist
       properties:
         CFBundleDisplayName: ReThink
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION) # as the app's (iOS expects a keyboard's to match)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         RTServerURL: "https://rethink-family.pages.dev"
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
