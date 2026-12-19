@@ -48,9 +48,11 @@ function show(...kids) {
   const m = unveil ? "unveil" : move;
   move = null;
   const animate = !!m && !reduceMotion.matches && !!$app.animate;
+  const focusWas = focusKey(document.activeElement);
   if (animate) leave(m);
   $app.replaceChildren(...parts);
   sidebar();
+  refocus(focusWas);
   // Numbers marked to count up (the overview's, the first time it's shown) count from 0 to their value; after that, a
   // number that's changed while you look (more screen time, a new request) rolls its changed digits into place.
   for (const el of $app.querySelectorAll("[data-count]")) countUp(el, Number(el.dataset.count), el.dataset.unit === "min" ? minutes : String);
@@ -74,6 +76,26 @@ function show(...kids) {
   settled = performance.now() + (timing.delay || 0) + timing.duration;
   // Each part moves by itself rather than the whole page, as it always has.
   for (const el of parts) if (el instanceof Element) el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], timing);
+}
+
+/** What the keyboard is on, told apart from the rest of the page, so it can be found again once the page is drawn anew. */
+function focusKey(el) {
+  if (!el || el === document.body || !($app.contains(el) || side?.contains(el))) return null;
+  return [el.tagName, el.id, el.dataset.shade, el.dataset.alert, el.dataset.request, el.getAttribute("aria-label"), el.textContent.trim().slice(0, 60)].join("|");
+}
+/**
+ * After the page is drawn again (a filter chosen, a switch turned, the family's news fetched), the keyboard goes back
+ * to what it was on rather than to the top of the page. On a new page, it goes to the page's title, where a screen
+ * reader then starts reading.
+ */
+function refocus(key) {
+  const now = document.activeElement;
+  if (!key || (now && now !== document.body && now.isConnected && !now.closest(".leaving"))) return;
+  const same = [...$app.querySelectorAll("button, a, input, select, [tabindex]"), ...(side?.querySelectorAll("button") || [])].find((el) => focusKey(el) === key);
+  const title = same || $app.querySelector("h1, h2");
+  if (!title) return;
+  if (!same) title.tabIndex = -1;
+  title.focus({ preventScroll: true });
 }
 
 /**
@@ -131,7 +153,7 @@ async function api(method, path, body) {
     method,
     headers: { "Content-Type": "application/json", ...(state.token ? { Authorization: "Bearer " + state.token } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }).catch(() => { throw new Error("Couldn't reach ReThink. Check your internet connection and try again."); });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.token && !path.startsWith("/v1/auth")) { signOut(); throw new Error("Please sign in again."); }
   // After a few wrong tries, the server wants Cloudflare's "not a robot" check before the next one.
@@ -140,7 +162,7 @@ async function api(method, path, body) {
     if (!answer) throw new Error(data.error);
     return api(method, path, { ...body, captcha: answer });
   }
-  if (!res.ok) throw new Error(data.error || `Something went wrong (${res.status}).`);
+  if (!res.ok) throw new Error(data.error || (res.status >= 500 ? "ReThink isn't working right now. Try again in a minute." : `Something went wrong (${res.status}).`));
   return data;
 }
 
@@ -463,7 +485,7 @@ async function shrinkPhoto(file) {
 }
 /** A row's icon: a dark symbol on a soft grey tile, the same grey for every row. */
 const icon = (name) => h("div", { class: "icon-box" }, glyph(name, 18, 2.2));
-const section = (header, rows, footer) => h("div", { class: "section" }, header ? h("div", { class: "header" }, header) : null,
+const section = (header, rows, footer) => h("div", { class: "section" }, header ? h("div", { class: "header", role: "heading", "aria-level": "2" }, header) : null,
   h("div", { class: "list" }, rows), footer ? h("div", { class: "footer" }, footer) : null);
 function row(...kids) {
   const r = h("div", { class: "row" + (kids[0]?.classList?.contains("icon-box") ? " icon" : "") }, kids);
@@ -477,8 +499,10 @@ function row(...kids) {
   }
   return r;
 }
-const linkRow = (onclick, ...kids) => h("div", { class: "row link" + (kids[0]?.classList?.contains("icon-box") ? " icon" : ""), onclick, tabindex: 0, role: "button" }, kids);
-const buttonRow = (label, onclick, destructive, iconName) => h("div", { class: "row button" + (destructive ? " destructive" : "") + (iconName ? " icon" : ""), onclick, tabindex: 0, role: "button" },
+/** A row that's a button opens with Enter or Space as well, as a real button does (not for a box or switch inside it). */
+const pressKey = (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.click(); } };
+const linkRow = (onclick, ...kids) => h("div", { class: "row link" + (kids[0]?.classList?.contains("icon-box") ? " icon" : ""), onclick, onkeydown: pressKey, tabindex: 0, role: "button" }, kids);
+const buttonRow = (label, onclick, destructive, iconName) => h("div", { class: "row button" + (destructive ? " destructive" : "") + (iconName ? " icon" : ""), onclick, onkeydown: pressKey, tabindex: 0, role: "button" },
   iconName ? icon(iconName) : null, label);
 /**
  * A switch. When flipping it draws the page again (to show more rows, say), the new switch carries on the slide
@@ -853,7 +877,7 @@ function times(keep) {
   if (keep && !list.includes(keep)) list.push(keep), list.sort();
   return list;
 }
-const errorBox = () => h("div", { class: "error", hidden: true });
+const errorBox = () => h("div", { class: "error", hidden: true, role: "alert" });
 /** Says what went wrong under a form, and shakes the form's fields, as a head shakes no. */
 function showError(box, e) {
   const text = e.message || String(e), was = !box.hidden;
@@ -1084,6 +1108,8 @@ function signOut() {
   photoReady.clear();
   photoLoading.clear();
   childCache.clear(); // nothing of this family's is kept for whoever signs in next
+  shownNumbers.clear();
+  overviewCounted = false;
   localStorage.removeItem("rethink.familyName");
   clearTimeout(mapView?.timer);
   mapView?.live?.destroy();
@@ -1115,7 +1141,7 @@ function authPage(mode = "signin", sentTo = "", account = null, problem = "") {
   const submit = h("button", { class: "btn", type: "submit" }, { signup: "Continue", verify: "Create Account", forgot: "Send Code", code: "Reset Password" }[mode] ?? "Sign In");
   if (mode === "signup" && account) password.value = account.password;
   // Agreeing to the terms: a box that has to be ticked before an account can be made.
-  const agree = h("input", { type: "checkbox", id: "agree", "aria-label": "I agree to the Terms of Service and Privacy Policy", checked: !!account?.acceptTerms,
+  const agree = h("input", { type: "checkbox", id: "agree", checked: !!account?.acceptTerms, // named by its label's words, "I'm 18 or over…" included
     onchange: () => { submit.disabled = !agree.checked; if (withGoogle) withGoogle.disabled = !agree.checked; } });
   // Sign in with Google, once it's set up on the server. A new account with it needs the box ticked too.
   const withGoogle = mode === "signin" || mode === "signup"
@@ -1173,9 +1199,9 @@ function authPage(mode = "signin", sentTo = "", account = null, problem = "") {
             : "Keeping parents updated and kids safer online."),
     form,
     h("div", { style: "text-align:center;margin-top:20px;display:grid;gap:10px" },
-      mode !== "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("signin"); } }, "Sign in instead") : null,
-      mode !== "signup" && mode !== "verify" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("signup"); } }, "Create an account") : null,
-      mode === "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("forgot"); } }, "Forgot password?") : null,
+      mode !== "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("signin"); } }, "Sign In Instead") : null,
+      mode !== "signup" && mode !== "verify" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("signup"); } }, "Create an Account") : null,
+      mode === "signin" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("forgot"); } }, "Forgot Password?") : null,
       mode === "code" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("forgot", sentTo); } }, "Send a new code") : null,
       mode === "verify" ? h("a", { href: "#", onclick: async (e) => {
         e.preventDefault();
@@ -1328,7 +1354,7 @@ function arrived(before) {
   for (const el of $app.querySelectorAll("[data-request]")) if (!before.requests.has(el.dataset.request)) slide(el);
   [...$app.querySelectorAll(".num")].forEach((el, i) => {
     const was = before.nums.get(numberKey(el, i));
-    if (was !== undefined && was !== el.textContent) el.animate([{ transform: "scale(1)" }, { transform: "scale(1.14)", offset: .35 }, { transform: "scale(1)" }],
+    if (was !== undefined && was !== el.textContent && !el.dataset.key) el.animate([{ transform: "scale(1)" }, { transform: "scale(1.14)", offset: .35 }, { transform: "scale(1)" }],
       { duration: 480, easing: "cubic-bezier(.34, 1.56, .64, 1)" });
   });
 }
@@ -1364,9 +1390,18 @@ function tabBar() {
     if (i === now) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     b.firstChild.setAttribute("stroke-width", i === now ? 2.3 : 1.9);
   });
+  // New alerts counted on the Alerts tab, as on a computer's sidebar.
+  const unread = unreadCount(), alertsTab = bar.buttons[TABS.indexOf("alerts")];
+  let count = alertsTab.querySelector(".tab-count");
+  if (unread) {
+    if (!count) alertsTab.append(count = h("span", { class: "tab-count", "aria-hidden": "true" }));
+    count.textContent = unread > 99 ? "99+" : String(unread);
+    alertsTab.setAttribute("aria-label", `Alerts, ${unread} new`);
+  } else { count?.remove(); alertsTab.removeAttribute("aria-label"); }
   requestAnimationFrame(() => slideLens(bar.lens, bar.buttons[from], bar.buttons[now]));
   return bar.nav;
 }
+const unreadCount = () => state.alerts.filter((a) => !a.seen).length;
 
 function goTab(id) {
   if (state.tab === id) return;
@@ -1477,7 +1512,7 @@ function familyPage() {
       cell("message-square", "Requests", state.requests.length, null)) : null,
     sosSection(),
     state.requests.length ? section("Requests", requestRows(state.requests)) : null,
-    kids.length ? h("div", { class: "section" }, h("div", { class: "header" }, "Children"), h("div", { class: "cards" }, kids.map(childCard)))
+    kids.length ? h("div", { class: "section" }, h("div", { class: "header", role: "heading", "aria-level": "2" }, "Children"), h("div", { class: "cards" }, kids.map(childCard)))
       : f ? section(null, [h("div", { class: "row center", style: "flex-direction:column;padding:24px" },
         h("div", { style: "font-weight:600" }, "Add Your First Child"),
         h("div", { class: "notice" }, "Then link their phone and choose their limits."))]) : null,
@@ -1506,7 +1541,7 @@ function sidebar() {
   const here = state.view ? (state.childId ? "child:" + state.childId : "") : state.tab;
   const item = (key, mark, label, onclick, extra) => h("button", { type: "button", class: "side-item" + (here === key ? " on" : ""),
     "aria-current": here === key ? "page" : null, onclick }, mark, h("span", { class: "grow" }, label), extra || null);
-  const unread = state.alerts.filter((a) => !a.seen).length;
+  const unread = unreadCount();
   side.replaceChildren(
     h("div", { class: "brand" }, logo(), "ReThink"),
     h("nav", { class: "side-nav", "aria-label": "ReThink" },
@@ -1620,11 +1655,11 @@ function familyDashboard() {
     state.loadError && !f ? h("div", { class: "error" }, state.loadError) : null,
     h("div", { class: "stats" },
       stat("hourglass", "Screen Time Today", total, "min", kids.length ? `Across ${count(kids.length, "child", "children")}` : "No children yet", null, faces),
-      stacked(today.length, stat("bell", "Alerts Today", today.length, null, today.length ? "See them in Alerts" : "Nothing worrying today", () => sideGo("alerts"))),
+      stacked(today.length, stat("bell", "Alerts Today", today.length, null, unreadCount() ? `${unreadCount()} unread` : today.length ? "See them in Alerts" : "Nothing worrying today", () => sideGo("alerts"))),
       stacked(state.requests.length, stat("message-square", "Requests", state.requests.length, null, state.requests.length ? "Waiting for you" : "None waiting"))),
     sosSection(),
     h("div", { class: "dash" },
-      h("div", { class: "section" }, h("div", { class: "header" }, "Children"),
+      h("div", { class: "section" }, h("div", { class: "header", role: "heading", "aria-level": "2" }, "Children"),
         h("div", { class: "cards" }, ...kids.map(childCard),
           h("button", { type: "button", class: "child-card add", onclick: addChildDialog }, glyph("plus", 20, 2.2), kids.length ? "Add Child" : "Add Your First Child"))),
       h("div", {},
@@ -2077,7 +2112,7 @@ async function childPage(id, fresh = null) {
             setTimeout(() => swapText(b, "Play Sound"), 2500);
           }) }, "Play Sound"),
           h("button", { class: "btn small secondary destructive", onclick: attempt("Couldn't Unlink the Phone", async () => {
-            if (await confirmDestructive(`Unlink ${dev.name}?`, `You can link it again later with a new code.`, "Unlink")) {
+            if (await confirmDestructive(`Unlink ${dev.name}?`, `Its alerts, limits and location stop. To link it again, you'll need it in your hands and a new code.`, "Unlink")) {
               await api("DELETE", `/v1/devices/${dev.id}`);
               toast(`${dev.name} was unlinked`);
               childPage(id, await fetchChild(id));
@@ -2109,7 +2144,8 @@ async function childPage(id, fresh = null) {
         row(icon("badge-check"), h("div", { class: "grow" }, "Approve New Apps"), toggle(p.apps.approveNew, set((v) => { p.apps.approveNew = v; }))),
         linkRow(async () => { apps = apps || (await api("GET", `/v1/children/${id}/apps`)).apps; open(() => appsPage(c, p, apps, save)); },
           icon("layout-grid"), h("div", { class: "grow" }, "App Limits & Blocking"),
-          h("div", { class: "value" }, [count(Object.keys(p.apps.limits).length, "limit"), count(p.apps.blocked.length, "blocked", "blocked")].join(" · "))),
+          // Each part kept whole ("0\u00a0limits"), so when it's short of room it breaks at the dot.
+          h("div", { class: "value" }, [count(Object.keys(p.apps.limits).length, "limit"), count(p.apps.blocked.length, "blocked", "blocked")].map((t) => t.replace(" ", "\u00a0")).join(" · "))),
         linkRow(async () => { apps = apps || (await api("GET", `/v1/children/${id}/apps`)).apps; open(() => categoryPage(c, p, apps, save)); },
           icon("shapes"), h("div", { class: "grow" }, "Category Limits"),
           h("div", { class: "value" }, Object.keys(p.apps.categoryLimits).length ? count(Object.keys(p.apps.categoryLimits).length, "limit") : "None")),
@@ -2464,6 +2500,8 @@ function alertPage(id, ids, back) {
     b.setAttribute("aria-pressed", String(on));
     if (!still()) b.querySelector("svg")?.animate([{ transform: "scale(1)" }, { transform: "scale(.78)", offset: .28 },
       { transform: "scale(1.2)", offset: .62 }, { transform: "scale(1)" }], { duration: 440, easing: "ease-out" });
+    // Saved ones go after 30 days like the rest (KEEP.alerts on the server), so it says so where it matters.
+    if (on) toast("Saved for 30 days. To keep it longer, use Share.", "bookmark");
     quietly({ saved: on });
   };
   const nextId = ids[ids.indexOf(id) + 1];
@@ -2497,7 +2535,7 @@ function alertPage(id, ids, back) {
     a.lat != null ? section(null, [linkRow(() => goMap({ pin: { lat: a.lat, lon: a.lon, title: a.childName ? `${a.childName}: ${t.title}` : t.title, at: alertTime(a), sos: a.level === "sos" } }),
       icon("map-pin"), h("div", { class: "grow" }, "Show on Map"))]) : null,
     tips.length ? section("What You Can Do", tips.map((tip, i) => row(h("div", { class: "tip-number" }, String(i + 1)), h("div", { class: "grow" }, tip)))) : null,
-    section("Was This Alert Helpful?", [h("div", { class: "row helpful" },
+    section("Was This Alert Right?", [h("div", { class: "row helpful" },
       h("button", { type: "button", class: "btn secondary" + (a.helpful === true ? " picked" : ""), "aria-pressed": String(a.helpful === true), "data-shade": "yes", onclick: answer(true) }, glyph("thumbs-up", 18, 2.1), "Yes"),
       h("button", { type: "button", class: "btn secondary" + (a.helpful === false ? " picked" : ""), "aria-pressed": String(a.helpful === false), "data-shade": "no", onclick: answer(false) }, glyph("thumbs-down", 18, 2.1), "No"))],
     helpfulNote(a.helpful)),
@@ -2699,7 +2737,7 @@ function settingsPage() {
   const themeIcon = icon(THEME_ICON[window.theme.get()] || "moon"); // its icon changes with the theme chosen
   return h("div", { class: "top" }, h("h1", { class: "large" }, "Settings"),
     f ? section(null, [linkRow(myProfilePage, avatar(f.me, 56), h("div", { class: "grow" }, h("div", { style: "font-weight:600;font-size:20px" }, f.me.name), h("div", { class: "sub" }, f.me.email))),
-      buttonRow("Change Password", changePasswordDialog)]) : null,
+      buttonRow("Change Password", changePasswordDialog, false, "key-round")]) : null,
     section(f?.family?.name || "Family", [
       ...(f?.parents || []).map((p) => row(h("div", { class: "grow" }, p.id === f.me?.id ? `${p.name} (You)` : p.name), h("div", { class: "value" }, p.role === "organiser" ? "Organiser" : "Parent"))),
       buttonRow("Invite a Parent", async () => {
@@ -2907,6 +2945,9 @@ const googleAnswer = location.hash.startsWith("#google&") && !state.token;
 if (googleAnswer) backFromGoogle();
 // (The computer app brings Google's answer back to this page, which may already be here.)
 addEventListener("hashchange", () => { if (location.hash.startsWith("#google&") && !state.token) backFromGoogle(); });
+// The toasts' corner is there from the start, so a screen reader is already listening when the first one comes.
+toasts = h("div", { class: "toasts", "aria-live": "polite" });
+document.body.append(toasts);
 if (!googleAnswer) {
   if (state.token) refresh();
   render();

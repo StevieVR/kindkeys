@@ -6,9 +6,9 @@
 @font-face { font-family: "Inter"; src: url("/fonts/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 
 :root {
-  --bg: #f4f5f7; --cell: #fff; --cell2: #f0f2f5; --label: #111111; --label2: #5e6573; --label3: #a3a9b4;
+  --bg: #f4f5f7; --cell: #fff; --cell2: #f0f2f5; --label: #111111; --label2: #5e6573; --label3: #70757f; --faint: #a3a9b4;
   --sep: #eceef2; --edge: rgba(17, 17, 17, .07); --fill: rgba(17, 17, 17, .06); --fill2: rgba(17, 17, 17, .1);
-  --tint: #111111; --tint-soft: rgba(17, 17, 17, .06); --on-tint: #fff; --red: #e5484d; --red-soft: rgba(229, 72, 77, .1);
+  --tint: #111111; --tint-soft: rgba(17, 17, 17, .06); --on-tint: #fff; --red: #d4343a; --red-soft: rgba(212, 52, 58, .1); --red-fill: #d4343a;
   --switch-on: #111111; --thumb-on: #fff; --switch-off: #d6dae1; --gray3: #dde1e7; --tile: #eef0f3; --tile-ink: #3c424e;
   --face: linear-gradient(#a8a8ad, #85858a);
   --bar: rgba(255, 255, 255, .9); --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .04);
@@ -23,10 +23,10 @@
 /* Dark: chosen in Settings, or following the device, the default (theme.js sets data-theme). */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0e0e0e; --cell: #171717; --cell2: #202020; --label: #f3f4f6; --label2: #9aa1ad; --label3: #5e6571;
-  --sep: #24272d; --edge: rgba(255, 255, 255, .06); --fill: rgba(255, 255, 255, .07); --fill2: rgba(255, 255, 255, .12);
-  --tint: #f3f4f6; --tint-soft: rgba(255, 255, 255, .1); --on-tint: #0e0e0e; --red: #ff6369; --red-soft: rgba(255, 99, 105, .14);
-  --switch-on: #f3f4f6; --thumb-on: #171717; --switch-off: #3a3f48; --gray3: #30343b; --tile: #262a31; --tile-ink: #cdd2da;
+  --bg: #0e0e0e; --cell: #171717; --cell2: #202020; --label: #f3f4f6; --label2: #a1a1a1; --label3: #808080; --faint: #5c5c5c;
+  --sep: #262626; --edge: rgba(255, 255, 255, .06); --fill: rgba(255, 255, 255, .07); --fill2: rgba(255, 255, 255, .12);
+  --tint: #f3f4f6; --tint-soft: rgba(255, 255, 255, .1); --on-tint: #0e0e0e; --red: #ff6369; --red-soft: rgba(255, 99, 105, .14); --red-fill: #d4343a;
+  --switch-on: #f3f4f6; --thumb-on: #171717; --switch-off: #3d3d3d; --gray3: #333333; --tile: #282828; --tile-ink: #d4d4d4;
   --bar: rgba(24, 24, 24, .92); --shadow: 0 1px 2px rgba(0, 0, 0, .3);
   --lift: 0 12px 32px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .3);
   --bg-fade: rgba(14, 14, 14, .88); --sheet: #171717; --sheet-cell: #202020; --side: #121212; --glint: rgba(255, 255, 255, .07);
@@ -83,10 +83,11 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .row:has(> .device-actions) { flex-wrap: wrap; row-gap: 10px; }
 .row:has(> .device-actions) > .grow { flex: 1 1 170px; }
 .device-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.row .value { color: var(--label2); text-align: right; }
+.row .value { color: var(--label2); text-align: right; min-width: 0; }
+.row > .grow:has(+ .value) { min-width: 42%; }
 .row .sub { color: var(--label2); font-size: 14px; margin-top: 2px; }
 .row.link, .row.button { cursor: pointer; transition: background .12s; }
-.row.link::after { content: ""; flex: none; width: 18px; height: 18px; margin: 0 -2px 0 0; background: var(--label3);
+.row.link::after { content: ""; flex: none; width: 18px; height: 18px; margin: 0 -2px 0 0; background: var(--faint);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat; } /* Lucide's chevron-right */
 .row.link:active, .row.button:active { background: var(--fill2); }
 .row.button { color: var(--tint); font-weight: 500; justify-content: flex-start; }
@@ -95,6 +96,7 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .row input[type=text], .row input[type=email], .row input[type=password], .row input[type=number] {
   flex: 1; border: 0; background: none; outline: none; padding: 4px 0; min-width: 0; }
 .row input::placeholder { color: var(--label3); }
+html.keys .row:has(> input:is([type=text], [type=email], [type=password], [type=number]):focus-visible) { outline: 2px solid var(--tint); outline-offset: -2px; border-radius: 12px; }
 /* A choice: a soft pill with the chosen value and up-and-down arrows, opening a menu card (app.js picker()). */
 .picker { display: inline-flex; align-items: center; gap: 6px; flex: none; border: 0; border-radius: 10px; padding: 7px 9px 7px 12px;
   background: var(--fill); color: var(--label); font-size: 15px; font-weight: 500; white-space: nowrap; cursor: pointer;
@@ -135,7 +137,7 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 24%, #000 76%, transparent); mask-image: linear-gradient(90deg, transparent, #000 24%, #000 76%, transparent); }
 .ruler .scale:active { cursor: grabbing; }
 .ruler .track { position: absolute; left: 0; top: 0; bottom: 0; will-change: transform; }
-.ruler .track i { position: absolute; top: 24px; width: 3px; height: 28px; margin-left: -1.5px; border-radius: 1.5px; background: var(--label3); opacity: .45;
+.ruler .track i { position: absolute; top: 24px; width: 3px; height: 28px; margin-left: -1.5px; border-radius: 1.5px; background: var(--faint); opacity: .45;
   transition: opacity .15s, background .15s; }
 .ruler .track i.on { background: var(--label); opacity: 1; }
 .ruler .track b { position: absolute; top: 0; transform: translateX(-50%); font-size: 13px; font-weight: 600; color: var(--label2);
@@ -156,6 +158,7 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
   position: relative; cursor: pointer; transition: background .2s; flex: none; margin: 0; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, .18), 0 1px 1px rgba(0, 0, 0, .06); transition: transform .28s var(--ease), width .15s, background .2s; }
+.switch:not(:checked) { box-shadow: inset 0 0 0 1px var(--fill2); }
 .switch:checked { background: var(--switch-on); }
 .switch:checked::after { transform: translateX(18px); background: var(--thumb-on); }
 .switch:active::after { width: 25px; }
@@ -168,7 +171,7 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .btn:active:not(:disabled), .nav .back:active, .nav .action:active { transform: scale(.97); }
 .btn.secondary { background: var(--tint-soft); color: var(--tint); box-shadow: none; }
 .btn.small { display: inline-block; width: auto; padding: 8px 14px; font-size: 14px; border-radius: 10px; box-shadow: none; }
-.btn.danger { background: var(--red); color: #fff; }
+.btn.danger { background: var(--red-fill); color: #fff; }
 .btn.secondary.destructive { background: var(--red-soft); color: var(--red); }
 .row > .btn + .btn, .device-actions > .btn + .btn { margin-top: 0; } /* buttons side by side in a row line up */
 .btn:disabled { opacity: .4; cursor: default; }
@@ -232,7 +235,7 @@ html.keys .bars .bar:focus-visible { outline: 2px solid var(--label); outline-of
 .qr { width: fit-content; margin: 22px auto 0; padding: 10px; background: #fff; border-radius: 20px; border: 1px solid var(--edge); box-shadow: var(--lift); }
 .qr svg { display: block; width: 212px; height: auto; }
 .code { font-size: 44px; font-weight: 700; letter-spacing: 6px; font-variant-numeric: tabular-nums; text-align: center; padding: 18px 0 6px; }
-.badge { background: var(--red); color: #fff; border-radius: 999px; font-size: 13px; font-weight: 600; padding: 1px 8px; }
+.badge { background: var(--red-fill); color: #fff; border-radius: 999px; font-size: 13px; font-weight: 600; padding: 1px 8px; }
 .error { color: var(--red); font-size: 14px; margin: 8px 4px; overflow: hidden; }
 /* Under a group of boxes: close under them, not after the group's whole gap. */
 .section + .error { margin: -18px 4px 16px; }
@@ -280,7 +283,7 @@ dialog.alert p { font-size: 15px; line-height: 1.45; margin: 0 0 20px; color: va
 dialog.alert .buttons { justify-content: flex-end; }
 dialog.alert .turnstile { display: flex; justify-content: center; min-height: 65px; margin: 0 0 18px; }
 dialog.alert .btn { width: auto; padding: 10px 16px; font-size: 15px; border-radius: 10px; box-shadow: none; }
-dialog.alert .btn.destructive { background: var(--red); color: #fff; }
+dialog.alert .btn.destructive { background: var(--red-fill); color: #fff; }
 dialog.alert .buttons.stacked { flex-direction: column; align-items: stretch; }
 dialog.alert .buttons.stacked .btn { width: 100%; }
 dialog .list { background: var(--sheet-cell); box-shadow: none; }
@@ -456,7 +459,7 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   .switch:hover { filter: brightness(.97); }
   .btn:hover:not(:disabled) { filter: brightness(1.06); }
   .tabs button:hover:not(.on) { color: var(--label); }
-  .side-item:hover:not(.on) { background: var(--fill); color: var(--label); }
+  .side-item:hover:not(.on) { background: color-mix(in srgb, var(--fill) 55%, transparent); color: var(--label); } /* lighter than the chosen page's grey */
   .side-item:hover:not(.on) .glyph { color: var(--label); }
   button.stat:is(:hover, .hover), .child-card:is(:hover, .hover):not(.add) { box-shadow: var(--lift); }
   /* Stacked straight down like a phone's notifications, each a little narrower, the far one a moment later. */
@@ -503,7 +506,7 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
 .livemap-pin.old .livemap-avatar { filter: grayscale(1) opacity(.75); }
 .livemap-place { padding: 3px 9px; border-radius: 999px; background: var(--cell); color: var(--label); font-size: 12px; font-weight: 600;
   border: 1px solid var(--edge); box-shadow: var(--shadow); pointer-events: none; white-space: nowrap; }
-.livemap-sos-pin, .livemap-sos-dot { display: grid; place-items: center; border-radius: 50%; background: var(--red); color: #fff; font-weight: 800; letter-spacing: .02em; }
+.livemap-sos-pin, .livemap-sos-dot { display: grid; place-items: center; border-radius: 50%; background: var(--red-fill); color: #fff; font-weight: 800; letter-spacing: .02em; }
 .livemap-sos-pin { width: 44px; height: 44px; font-size: 13px; border: 3px solid #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .28); }
 .livemap-sos-dot { flex: none; width: 40px; height: 40px; font-size: 12px; }
 .livemap .maplibregl-ctrl-group { border-radius: 10px; box-shadow: var(--lift); }
@@ -577,7 +580,8 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
   background: var(--tint); margin: 0 7px 1px 0; vertical-align: middle; }
 .alert-top { display: flex; align-items: baseline; gap: 8px; }
 .alert-top .notice { flex: none; }
-.alert-row .preview { color: var(--label2); font-size: 14px; margin-top: 4px; }
+.alert-row .preview { color: var(--label); font-size: 14px; margin-top: 4px; }
+.alert-row .sub { font-size: 13px; }
 .saved-mark { color: var(--label2); display: inline-grid; align-self: center; }
 .saved-mark svg { fill: currentColor; }
 .title-row { display: flex; align-items: center; gap: 12px; }
@@ -605,7 +609,7 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 .bubble.search { background: var(--cell2); color: var(--label); border-radius: 999px; padding: 9px 16px; }
 .bubble.search svg { flex: none; margin-top: 2px; color: var(--label2); }
 .row.message-row::after { content: ""; display: block; clear: both; }
-.bubble mark { background: var(--red); color: #fff; border-radius: 4px; padding: 0 3px; margin: 0 -1px; }
+.bubble mark { background: var(--red-fill); color: #fff; border-radius: 4px; padding: 0 3px; margin: 0 -1px; }
 .tip-number { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; align-self: flex-start;
   background: var(--tile); color: var(--tile-ink); font-size: 13px; font-weight: 700; }
 .row:has(> .tip-number) { align-items: flex-start; line-height: 1.4; }
@@ -664,7 +668,8 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 .glance button.cell { cursor: pointer; transition: background .15s; }
 .glance button.cell:active { background: var(--fill); }
 .glance .label { display: flex; align-items: center; gap: 6px; color: var(--label2); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.glance .num { font-size: 24px; font-weight: 700; letter-spacing: -.025em; margin-top: 8px; font-variant-numeric: tabular-nums; line-height: 1.1; white-space: nowrap; }
+@media (max-width: 400px) { .glance .cell { padding-left: 12px; padding-right: 10px; } .glance .label { gap: 5px; } } /* "Requests" whole on a small phone */
+.glance .num { font-size: clamp(19px, 5.4vw, 24px); font-weight: 700; letter-spacing: -.025em; margin-top: 8px; font-variant-numeric: tabular-nums; line-height: 1.1; white-space: nowrap; }
 
 
 /* History and timeline rows: an app's icon or a symbol, one line each that ends in … when it's long. */
@@ -698,7 +703,7 @@ html.framed .nav { top: var(--frame); }
   cursor: default; transition: background .12s, color .12s; }
 .frame-button:hover { background: var(--fill); color: var(--label); }
 .frame-button:active { background: var(--fill2); }
-.frame-button.close:hover { background: var(--red); color: #fff; }
+.frame-button.close:hover { background: var(--red-fill); color: #fff; }
 @media (min-width: 1000px) {
   html.framed body.signed-in .sidebar { top: var(--frame); }
   html.framed body.signed-in .frame { background: linear-gradient(90deg, var(--side) 263px, var(--edge) 263px 264px, var(--bg) 264px); }
@@ -721,3 +726,36 @@ html.desktop-app ::-webkit-scrollbar { display: none; }
 .roll { display: inline-block; position: relative; perspective: 200px; }
 .roll > span { display: inline-block; backface-visibility: hidden; }
 .roll > .roll-old { position: absolute; left: 0; top: 0; }
+
+/* The new alerts on a phone's Alerts tab, as on a computer's sidebar. */
+.tab-count { position: absolute; top: 3px; left: calc(50% + 5px); display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  height: 18px; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--label); color: var(--bg); box-shadow: 0 0 0 2px var(--cell);
+  font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; pointer-events: none; }
+
+/* A page's title, given the keyboard when the page opens (app.js refocus), shows no ring: it's where reading starts. */
+:is(h1, h2)[tabindex="-1"]:focus-visible { outline: none !important; }
+
+/* The sign-in line breaks evenly, not leaving one word on its own. */
+.subtitle { text-wrap: balance; }
+
+/* On a computer the filters wrap onto a second line rather than running off the edge out of reach. */
+@media (min-width: 1000px) { .chips:not(.icons) { flex-wrap: wrap; overflow: visible; } }
+
+/* Fingers: small buttons reach further than they look (at least 44px), so they're easy to tap. */
+@media (pointer: coarse) {
+  .btn.icon-only, .btn.small, .chip, .livemap-credit-i { position: relative; }
+  .btn.icon-only::before, .btn.small::before, .chip::before, .livemap-credit-i::before { content: ""; position: absolute; inset: -7px -3px; }
+  .livemap-credit-i::before { inset: -12px; }
+}
+/* A day's bar can be tapped above it too, so a short one (a day with no screen time) isn't 3px to aim at. */
+.bars .bar { position: relative; }
+.bars .bar::before { content: ""; position: absolute; left: -4px; right: -4px; bottom: 0; height: max(100%, 44px); }
+
+/* Windows' contrast themes paint over colours: switches and the terms box show their state with borders instead. */
+@media (forced-colors: active) {
+  .switch, .row.agree input { border: 1px solid CanvasText; forced-color-adjust: none; background: Canvas; }
+  .switch::after { background: CanvasText; box-shadow: none; }
+  .switch:checked, .row.agree input:checked { background: Highlight; border-color: Highlight; }
+  .switch:checked::after { background: HighlightText; }
+  .row.agree input::after { background: HighlightText; }
+}
