@@ -1,0 +1,5 @@
+# Everyone may read ReThink's public pages, AI assistants and search engines included.
+# A plain summary for AI assistants: https://rethink-family.pages.dev/llms.txt
+User-agent: *
+Allow: /
+Disallow: /v1/
