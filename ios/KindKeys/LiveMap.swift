@@ -208,7 +208,7 @@ struct LiveMapView: View {
                     rows
                 }
             }
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .glassCard(radius: 22) // Liquid Glass, as Apple Maps' own cards (the old frosted material looked dated)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
         }

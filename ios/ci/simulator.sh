@@ -172,6 +172,7 @@ if [ "$IPA" = true ]; then
     "$RESULTS/parity" Shared/Resources/model.bin Shared/Resources/model.json Tests/parity_vectors.json &&
     xcodebuild -project KindKeys.xcodeproj -scheme KindKeys -configuration Release \
       -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-device \
+      CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}" \
       CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build || return 1
     rm -rf Payload && mkdir Payload
     cp -R build-device/Build/Products/Release-iphoneos/KindKeys.app Payload/ || return 1

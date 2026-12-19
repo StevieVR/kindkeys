@@ -535,7 +535,9 @@ struct ParentSettingsTab: View {
                     Button("Sign Out") { confirmSignOut = true }
                     Button("Delete Account", role: .destructive) { deleting = true }
                 } footer: {
-                    Text("ReThink \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                    // With the build's own number (each app file made for the phone has its own), so which one is
+                    // installed can be told apart.
+                    Text("ReThink \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
                 }
             }
             .navigationTitle("Settings")

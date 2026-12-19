@@ -208,24 +208,32 @@ final class ReThinkParentTests: XCTestCase {
         }
     }
 
-    /// Fails if the band at the top of Family is drawn light (it's near-black, or the rows' grey in dark mode):
-    /// a point at its left edge, below the "ReThink" row, where nothing is written.
+    /// Fails if the band at the top of Family is drawn light anywhere (it's near-black, or the rows' grey in dark
+    /// mode): the screen's two top corners, the band's two edges below the "ReThink" row, where nothing is written,
+    /// and the two curved corners where the page meets it.
     private func bandIsDark(_ when: String) {
         let image = XCUIScreen.main.screenshot().image
         guard let cg = image.cgImage else { return }
-        let scale = image.scale
-        let x = Int(4 * scale), y = Int(150 * scale)
-        var px = [UInt8](repeating: 0, count: 4)
-        let drawn: Bool = px.withUnsafeMutableBytes { buffer in
-            guard let ctx = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                      space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            ctx.draw(cg, in: CGRect(x: -CGFloat(x), y: -CGFloat(cg.height - y - 1), width: CGFloat(cg.width), height: CGFloat(cg.height)))
-            return true
+        let scale = image.scale, width = image.size.width
+        let points: [(String, CGFloat, CGFloat)] = [
+            ("top left", 2, 2), ("top right", width - 2, 2),
+            ("left edge", 4, 150), ("right edge", width - 4, 150),
+            ("left corner", 1.5, 186), ("right corner", width - 1.5, 186),
+        ]
+        for (name, ptX, ptY) in points {
+            let x = Int(ptX * scale), y = Int(ptY * scale)
+            var px = [UInt8](repeating: 0, count: 4)
+            let drawn: Bool = px.withUnsafeMutableBytes { buffer in
+                guard let ctx = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                ctx.draw(cg, in: CGRect(x: -CGFloat(x), y: -CGFloat(cg.height - y - 1), width: CGFloat(cg.width), height: CGFloat(cg.height)))
+                return true
+            }
+            guard drawn else { continue }
+            let brightness = (Double(px[0]) + Double(px[1]) + Double(px[2])) / 3 / 255
+            XCTAssertLessThan(brightness, 0.4, "Family's band is light at its \(name) (\(brightness)) \(when)")
         }
-        guard drawn else { return }
-        let brightness = (Double(px[0]) + Double(px[1]) + Double(px[2])) / 3 / 255
-        XCTAssertLessThan(brightness, 0.4, "Family's band is light (\(brightness)) \(when)")
     }
 
     /// The Family tab at its top: the tab, then back until its search button shows.
