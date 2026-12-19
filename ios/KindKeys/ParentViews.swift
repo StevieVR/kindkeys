@@ -34,6 +34,7 @@ struct ParentRootView: View {
                 .tag(AppModel.ParentTab.settings)
         }
         .tint(Color.ink) // the tab bar: black, as the user chose
+        .background { TabBackdrop(family: model.parentTab == .family) }
         .task {
             // While the app is open: everything once, then a quick check every 4 seconds, and what's new (an alert, a
             // request, more screen time) slides in within seconds (AppModel.pulse).
@@ -43,6 +44,25 @@ struct ParentRootView: View {
                 if scenePhase == .active { await model.pulse() }
             }
         }
+    }
+}
+
+/// What's behind the tabs. On iOS 26 a tab coming in doesn't cover the whole screen at once, and behind it was the
+/// window's white: it showed around Family's dark band in light mode (its sides, the top corners and round the curved
+/// corners) each time you switched to Family. Now it's the band's colour at the top while Family is the tab, and the
+/// pages' grey below, so whatever shows through is what's about to be there.
+private struct TabBackdrop: View {
+    let family: Bool
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color(uiColor: .systemGroupedBackground)
+            if family {
+                BandColors().band.frame(height: 215) // to just below the curved corners
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
     }
 }
 

@@ -110,7 +110,7 @@ fi
 if [ "$SIMULATOR" = true ]; then
 # The newest iPhone simulator ("iPhone 17" before "iPhone 17 Pro" on the same iOS).
 UDID=$(xcrun simctl list devices available -j | python3 -c '
-import json, re, sys
+import json, os, re, sys
 devices = json.load(sys.stdin)["devices"]
 found = []
 for runtime, items in devices.items():
@@ -122,6 +122,13 @@ for runtime, items in devices.items():
             plain = bool(re.fullmatch(r"iPhone \d+", d["name"]))
             found.append(((int(m[1]), int(m[2]), plain), d["udid"], d["name"], runtime))
 found.sort()
+want = os.environ.get("IOS_MAJOR", "newest")
+if want.isdigit():
+    chosen = [f for f in found if f[0][0] == int(want)]
+    if chosen:
+        found = chosen
+    else:
+        print("!! no iOS", want, "simulator; there are:", sorted({f[3] for f in found}), file=sys.stderr)
 best = found[-1]
 print(best[1])
 print("Using", best[2], best[3], file=sys.stderr)

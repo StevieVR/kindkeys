@@ -35,6 +35,13 @@ on:
         description: Also build the app file for the phone (KindKeys.ipa)
         type: boolean
         default: false
+      ios:
+        description: Which iOS to test on (the newest the Mac has, or iOS 26 as on most iPhones now)
+        type: choice
+        options:
+          - newest
+          - "26"
+        default: newest
 
 # Reads the code only; it can't change the repository.
 permissions:
@@ -60,6 +67,7 @@ jobs:
           REFERENCE: ${{ inputs.reference }}
           HEIGHTS: ${{ inputs.heights }}
           IPA: ${{ inputs.ipa }}
+          IOS_MAJOR: ${{ inputs.ios }}
         run: bash ios/ci/simulator.sh
 
       - name: How each part went
