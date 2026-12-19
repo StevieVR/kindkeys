@@ -1331,6 +1331,8 @@ fun Activity.robotCheck(siteKey: String, message: String, done: (String?) -> Uni
     val finish = { answer: String? -> if (!answered) { answered = true; done(answer) } }
     val base = com.kindkeys.app.data.Api.normalizeUrl(com.kindkeys.app.data.Prefs(this).serverUrl)
     val page = "$base/captcha.html"
+    // ReThink's check page, under either address: the live site sends /captcha.html on to /captcha.
+    val ours = { url: String -> url.startsWith(page) || url == "$base/captcha" || url.startsWith("$base/captcha?") }
     val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
     val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -1368,7 +1370,7 @@ fun Activity.robotCheck(siteKey: String, message: String, done: (String?) -> Uni
     android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
     web.webViewClient = object : android.webkit.WebViewClient() {
         override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): Boolean =
-            request.isForMainFrame && !request.url.toString().startsWith(page)
+            request.isForMainFrame && !ours(request.url.toString())
     }
 
     var revealed = false

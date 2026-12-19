@@ -187,7 +187,11 @@ private struct CheckWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             let mainFrame = action.targetFrame?.isMainFrame ?? true
-            let ours = action.request.url?.absoluteString.hasPrefix(pagePrefix) ?? false
+            // ReThink's check page under either address: the live site sends /captcha.html on to /captcha, and
+            // stopping that left the check spinning for good.
+            let url = action.request.url?.absoluteString ?? ""
+            let short = String(pagePrefix.dropLast(".html".count))
+            let ours = url.hasPrefix(pagePrefix) || url == short || url.hasPrefix(short + "?")
             decisionHandler(mainFrame && !ours ? .cancel : .allow)
         }
     }

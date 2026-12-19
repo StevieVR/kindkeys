@@ -13,7 +13,7 @@ struct ChildIntroView: View {
             VStack(spacing: 28) {
                 PageHeader(symbol: "iphone.gen3.radiowaves.left.and.right",
                            title: "Link to Your Parent",
-                           text: "Your parent shows a code on their phone in ReThink: Family › your name › Add Phone.")
+                           text: "Your parent shows a code on their phone in ReThink: Family › your name › Add Phone.", still: true)
                     .padding(.top, 30)
                 VStack(alignment: .leading, spacing: 18) {
                     FeatureRow(symbol: "keyboard", title: "ReThink Keyboard",

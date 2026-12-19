@@ -11,7 +11,7 @@ struct WelcomeView: View {
             ScrollView {
                 VStack(spacing: 32) {
                     PageHeader(title: "Welcome to ReThink",
-                               text: "Keeping parents updated and kids safer online.")
+                               text: "Keeping parents updated and kids safer online.", still: true)
                         .padding(.top, 40)
                     VStack(alignment: .leading, spacing: 22) {
                         FeatureRow(symbol: "keyboard", title: "A keyboard that cares",
@@ -52,7 +52,7 @@ struct ParentStartView: View {
             VStack(spacing: 28) {
                 PageHeader(symbol: "figure.2.and.child.holdinghands",
                            title: "Your Family",
-                           text: "Create an account to link your children's phones, choose their limits and get alerts.")
+                           text: "Create an account to link your children's phones, choose their limits and get alerts.", still: true)
                     .padding(.top, 30)
             }
             .padding(.horizontal, 24)

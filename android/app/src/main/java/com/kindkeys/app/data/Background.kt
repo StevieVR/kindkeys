@@ -237,14 +237,44 @@ object Sync {
         prefs.lastCheckin = System.currentTimeMillis()
         apply(c, reply)
 
-        // Screen time today (every couple of minutes at most), and the apps on the phone (when they change, or twice a day).
-        if (Usage.hasAccess(c) && System.currentTimeMillis() - prefs.lastUsageUpload > 100_000L) {
-            val day = Usage.today(c)
-            api.post("/v1/device/usage", token, JSONObject().put("day", LocalDate.now().toString()).put("apps", Usage.usageJson(day, c)))
-            prefs.lastUsageUpload = System.currentTimeMillis()
+        // Commands from a parent come first: Play Sound and Locate mustn't wait behind the uploads below. A wake-up
+        // only has a few seconds, and a slow or failed upload used to stop them ever happening.
+        val commands = reply.optJSONArray("commands") ?: JSONArray()
+        var located = false
+        for (i in 0 until commands.length()) {
+            val cmd = commands.getJSONObject(i)
+            when (cmd.optString("kind")) {
+                "ring" -> Ringer.ring(c)
+                "locate" -> located = runCatching { sendLocation(c, force = true) }.getOrDefault(false) || located
+            }
+            runCatching { api.post("/v1/device/commands/${cmd.optLong("id")}/done", token) }
         }
+
+        // Then the uploads, each on its own, so one going wrong doesn't hold up the others.
+        step("screen time") { uploadUsage(c, prefs, api, token) }
         // Websites, videos and searches since the last check-in.
-        runCatching { History.send(c, api, token) }
+        step("history") { History.send(c, api, token) }
+        step("apps") { uploadApps(c, prefs, api, token, body) }
+        if (!located && !prefs.live && prefs.rules.locationOn && System.currentTimeMillis() - prefs.lastLocationAt > 14 * 60_000L) {
+            step("location") { sendLocation(c, force = false) }
+        }
+        prefs.lastCheckin = System.currentTimeMillis()
+    }
+
+    private inline fun step(what: String, block: () -> Unit) {
+        try { block() } catch (e: Exception) { android.util.Log.w("ReThink", "Sending $what didn't work: ${e.javaClass.simpleName}") }
+    }
+
+    /** Screen time today, every couple of minutes at most. */
+    private fun uploadUsage(c: Context, prefs: Prefs, api: Api, token: String) {
+        if (!Usage.hasAccess(c) || System.currentTimeMillis() - prefs.lastUsageUpload <= 100_000L) return
+        val day = Usage.today(c)
+        api.post("/v1/device/usage", token, JSONObject().put("day", LocalDate.now().toString()).put("apps", Usage.usageJson(day, c)))
+        prefs.lastUsageUpload = System.currentTimeMillis()
+    }
+
+    /** The apps on the phone: when they change, while icons are still wanted, or twice a day. */
+    private fun uploadApps(c: Context, prefs: Prefs, api: Api, token: String, body: JSONObject) {
         val apps = Usage.apps(c)
         val names = apps.map { it.pkg }.toSet()
         // Each app's icon goes up once, for the parent's alerts and screen time: a few at a time (a request can't be
@@ -269,20 +299,6 @@ object Sync {
             prefs.lastAppsUpload = System.currentTimeMillis()
             if (prefs.rules.approveNew) apply(c, api.post("/v1/device/checkin", token, body.put("policyVersion", prefs.policyVersion)))
         }
-
-        // Commands from a parent.
-        val commands = reply.optJSONArray("commands") ?: JSONArray()
-        var located = false
-        for (i in 0 until commands.length()) {
-            val cmd = commands.getJSONObject(i)
-            when (cmd.optString("kind")) {
-                "ring" -> Ringer.ring(c)
-                "locate" -> located = sendLocation(c, force = true) || located
-            }
-            runCatching { api.post("/v1/device/commands/${cmd.optLong("id")}/done", token) }
-        }
-        if (!located && !prefs.live && prefs.rules.locationOn && System.currentTimeMillis() - prefs.lastLocationAt > 14 * 60_000L) sendLocation(c, force = false)
-        prefs.lastCheckin = System.currentTimeMillis()
     }
 
     /** One live-map location. True while a parent is still looking, false once they've stopped, null if it couldn't be sent. */

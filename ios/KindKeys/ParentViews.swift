@@ -131,7 +131,14 @@ struct FamilyTab: View {
             .navigationDestination(for: String.self) { ChildDetailView(childId: $0, page: model.childPages[$0]) }
             .navigationDestination(for: SearchRoute.self) { _ in FamilySearchView() }
             .navigationDestination(for: ProfileRoute.self) { _ in MyProfilePage() }
-            .refreshable { await model.refreshAll() }
+            .refreshable {
+                // Held about a second, as Apple's own lists are: a refresh this quick sent the children back up
+                // while the spinner was still showing, over them.
+                let started = Date()
+                await model.refreshAll()
+                let left = 0.9 - Date().timeIntervalSince(started)
+                if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+            }
             .sheet(isPresented: $addingChild) { AddChildView() }
         }
     }
@@ -242,7 +249,7 @@ struct HomeBand: ViewModifier {
                 .animation(.easeOut(duration: 0.12), value: pictureDown)
                 .frame(height: barHeight)
                 below(c)
-                    .padding(.top, 4)
+                    .padding(.top, -4) // close under the logo, as one block (the school app's way)
             }
             .padding(.horizontal, 16) // as the bar keeps its items 16 points in
             .padding(.bottom, 18)
@@ -261,9 +268,10 @@ struct HomeBand: ViewModifier {
 
     /// The logo and "ReThink", as an app's name sits at the top of its home.
     private func brand(_ c: BandColors) -> some View {
-        HStack(spacing: 9) {
-            LogoMark().fill(c.ink).frame(width: 24, height: 25)
-            Text("ReThink").font(.title2.weight(.bold)).foregroundStyle(c.ink)
+        HStack(spacing: 8) {
+            LogoMark().fill(c.ink).frame(width: 21, height: 22)
+            // The family's name's size, so the logo, the name and the alerts line read as one.
+            Text("ReThink").font(.title3.weight(.bold)).foregroundStyle(c.ink)
         }
         .fixedSize()
         .accessibilityElement(children: .combine)

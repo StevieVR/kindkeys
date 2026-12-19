@@ -68,14 +68,16 @@ extension View {
 
 private struct AppearAnimation: ViewModifier {
     let delay: Double
+    var enabled = true
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
-            .opacity(shown ? 1 : 0)
-            .offset(y: shown || reduceMotion ? 0 : 12)
+            .opacity(shown || !enabled ? 1 : 0)
+            .offset(y: shown || reduceMotion || !enabled ? 0 : 12)
             .onAppear {
+                guard enabled else { return }
                 withAnimation(.smooth(duration: 0.45).delay(delay)) { shown = true }
             }
     }
@@ -182,6 +184,8 @@ struct PageHeader: View {
     var symbol: String?
     let title: String
     let text: String
+    /// There from the start: no fade, rise or bounce (the first screens, as the user wanted).
+    var still = false
     @State private var bounce = false
 
     var body: some View {
@@ -210,8 +214,8 @@ struct PageHeader: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 8)
-        .appearAnimation()
-        .onAppear { bounce.toggle() }
+        .modifier(AppearAnimation(delay: 0, enabled: !still))
+        .onAppear { if !still { bounce.toggle() } }
     }
 }
 
