@@ -93,6 +93,9 @@ export type GoogleUser = { sub: string; email: string; emailVerified: boolean; n
 
 /** Google's sign-in, once GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set (a Google Cloud "Web application" key). */
 export function googleSignIn(clientId?: string, secret?: string): Google | undefined {
+  // Pasted keys can carry a space or line break at either end.
+  clientId = clientId?.trim();
+  secret = secret?.trim();
   if (!clientId || !secret) return undefined;
   return {
     clientId,
