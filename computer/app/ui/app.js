@@ -22,7 +22,7 @@ function h(tag, attrs, ...kids) {
 }
 
 const ICONS = {
-  phone: '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  phone: '<rect x="6.5" y="2" width="11" height="20" rx="3"/><path d="M10.5 5h3"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
@@ -61,17 +61,18 @@ async function refresh() {
   render();
 }
 
+let shown = null;
 function render() {
   clearTimeout(timer);
   page.replaceChildren();
-  page.style.animation = "none";
-  void page.offsetWidth;
-  page.style.animation = "";
   ({ link, approve, connect, backups, home })[state.screen]();
+  // A new step fades in; the window opening, or the same step drawn again, stays still.
+  if (shown && shown !== state.screen) page.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+  shown = state.screen;
 }
 
 function title(iconName, text, sub) {
-  return [h("div", { class: "mark" }, icon(iconName, 28)), h("h1", {}, text), sub ? h("p", { class: "subtitle" }, sub) : null];
+  return h("div", { class: "hero" }, h("div", { class: "mark" }, icon(iconName, 34)), h("h1", {}, text), sub ? h("p", { class: "subtitle" }, sub) : null);
 }
 
 /** A button that shows it's working, and the error under it if it fails. */
@@ -92,21 +93,22 @@ function action(label, run, cls = "btn") {
 // ---- 1. the parent's code ------------------------------------------------------------------------------------------
 
 function link() {
-  const input = h("input", { class: "code", inputmode: "numeric", maxlength: "7", placeholder: "000000", "aria-label": "6-digit code", autocomplete: "off" });
+  const input = h("input", { inputmode: "numeric", maxlength: "6", "aria-label": "6-digit code", autocomplete: "one-time-code" });
+  const cells = Array.from({ length: 6 }, () => h("div", { class: "cell", "aria-hidden": "true" }));
   const [go, err] = action("Link This Computer", async () => {
     await invoke("claim", { code: input.value });
     await refresh();
   });
-  input.addEventListener("input", () => { input.value = input.value.replace(/\D/g, "").slice(0, 6); go.disabled = input.value.length !== 6; });
+  const show = () => cells.forEach((c, i) => { c.textContent = input.value[i] || ""; c.classList.toggle("next", i === Math.min(input.value.length, 5)); });
+  input.addEventListener("input", () => { input.value = input.value.replace(/\D/g, "").slice(0, 6); go.disabled = input.value.length !== 6; show(); });
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !go.disabled) go.click(); });
   go.disabled = true;
+  show();
   page.append(
-    ...title("phone", "ReThink for Computers", "Checks your child's iPhone for bullying, worrying messages and pictures, from this computer, when both are on the same Wi-Fi."),
-    h("div", { class: "section" },
-      h("div", { class: "header" }, "Link This Computer"),
-      h("div", { class: "list" }, h("div", { class: "row" }, input)),
-      h("div", { class: "footer" }, "In ReThink's window, add your child and choose iPhone, and this computer links by itself. Or open your child in ReThink on your phone, choose to link a phone, and type the 6-digit code here.")),
-    go, err,
+    title("phone", "Check an iPhone", "ReThink checks your child's iPhone for bullying, worrying messages and pictures from this computer, over Wi-Fi."),
+    h("label", { class: "otp" }, input, cells),
+    h("p", { class: "hint" }, "Choose iPhone when you add your child in ReThink's window and this links by itself. Or link a phone for your child in ReThink on your phone, and type its code here."),
+    h("div", { class: "actions" }, go, err),
   );
   setTimeout(() => input.focus(), 50);
 }
@@ -117,10 +119,10 @@ function approve() {
   const status = h("div", { class: "sub" }, "Waiting…");
   const err = h("div", { class: "error", role: "alert" });
   page.append(
-    ...title("link", "Approve This Computer", `Started from ReThink's window on this computer, it's approved by itself. Otherwise, approve “${state.computerName}” in ReThink on your phone or the website. This page moves on by itself.`),
+    title("link", "Approve This Computer", `Started from ReThink's window on this computer, it's approved by itself. Otherwise, approve “${state.computerName}” in ReThink on your phone or the website. This page moves on by itself.`),
     h("div", { class: "list" }, h("div", { class: "row" }, h("div", { class: "spinner" }), h("div", { class: "grow" }, h("div", {}, `Linking to ${state.childName || "your child"}`), status))),
     err,
-    h("button", { class: "btn secondary", style: "margin-top:16px", onclick: async () => { await invoke("cancel_claim"); await refresh(); } }, "Use a Different Code"),
+    h("div", { class: "actions" }, h("button", { class: "btn secondary", onclick: async () => { await invoke("cancel_claim"); await refresh(); } }, "Use a Different Code")),
   );
   const poll = async () => {
     try {
@@ -165,9 +167,9 @@ function connect() {
     waiting.textContent = ev.payload === "unlock" ? "Unlock the iPhone to go on…" : "On the iPhone, tap Trust, then enter its passcode…";
   });
   page.append(
-    ...title("phone", `Connect ${who}'s iPhone`, "Only the first time: after this, ReThink checks it over Wi-Fi."),
+    title("phone", `Connect ${who}'s iPhone`, "Only the first time: after this, ReThink checks it over Wi-Fi."),
     h("div", { class: "section" }, h("div", { class: "list" }, steps.map(([n, t]) => h("div", { class: "row" }, h("div", { class: "step" }, n), h("div", { class: "grow" }, t))))),
-    go, err, waiting,
+    h("div", { class: "actions" }, go, err, waiting),
   );
 }
 
@@ -189,8 +191,8 @@ function backups() {
     }
   });
   page.append(
-    ...title("lock", "Encrypted Backups", `ReThink reads ${state.iphone?.name || "the iPhone"}'s messages from a backup on this computer. The backup is encrypted, with a password only this computer has. The iPhone asks for its passcode to allow it.`),
-    ask, go, err,
+    title("lock", "Encrypted Backups", `ReThink reads ${state.iphone?.name || "the iPhone"}'s messages from a backup on this computer. The backup is encrypted, with a password only this computer has. The iPhone asks for its passcode to allow it.`),
+    ask, h("div", { class: "actions" }, go, err),
   );
 }
 
@@ -226,7 +228,7 @@ function home() {
     ? h("div", { class: "sub" }, state.lastError)
     : h("div", { class: "sub" }, `Next check ${when(state.nextCheck)}`);
   page.append(
-    ...title("phone", `${who}'s iPhone`, [
+    title("phone", `${who}'s iPhone`, [
       state.iphone?.name && state.iphone.name !== `${who}'s iPhone` ? `“${state.iphone.name}”` : null,
       state.iphone?.ios ? `iOS ${state.iphone.ios}` : null,
     ].filter(Boolean).join(" · ")),
