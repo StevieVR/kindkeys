@@ -71,9 +71,10 @@ private struct TabBackdrop: View {
 struct FamilyTab: View {
     @EnvironmentObject private var model: AppModel
     @State private var addingChild = false
+    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if let error = model.loadError, model.family == nil {
                     Section { ErrorText(message: error) }
@@ -124,6 +125,9 @@ struct FamilyTab: View {
             .animation(.smooth, value: model.family == nil) // the family fades in once it's loaded
             .navigationTitle(model.family?.family.name ?? "Family")
             .modifier(HomeBand(familyName: model.family?.family.name ?? "Family", me: model.family?.me))
+            // Behind the pages as they slide: the band's colour while Family's corners can show, the pages' grey
+            // while another page's can.
+            .background(PageBackdrop(depth: path.count))
             .navigationDestination(for: String.self) { ChildDetailView(childId: $0, page: model.childPages[$0]) }
             .navigationDestination(for: SearchRoute.self) { _ in FamilySearchView() }
             .navigationDestination(for: ProfileRoute.self) { _ in MyProfilePage() }
@@ -141,11 +145,12 @@ struct FamilyTab: View {
 /// setting and then drawn as the rows' grey, which takes its own shade from the screen: after the theme was changed on
 /// Settings, Family could still be marked dark while being drawn light, and the rows' grey in light is white.
 struct BandColors {
-    private static let shade = Color(uiColor: UIColor { traits in
+    static let uiShade = UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor.secondarySystemGroupedBackground.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
             : UIColor(white: 0.07, alpha: 1)
-    })
+    }
+    private static let shade = Color(uiColor: uiShade)
     var band: Color { Self.shade }
     var ink: Color { .white }
     var faint: Color { .white.opacity(0.7) }
@@ -286,6 +291,116 @@ private struct PressReport: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .onChange(of: configuration.isPressed) { _, p in down = p }
+    }
+}
+
+/**
+ * What's behind Family's pages while one slides over another. On iOS 26 (on the phone; not the simulator) both pages
+ * are drawn with the screen's rounded corners while they slide, and behind them was white: in light mode the top
+ * corners and edges of Family's dark band flashed white each time a child's page closed (the user's screen recording).
+ *
+ * Now the top of what's behind is the band's colour while Family's corners can show, and the pages' grey while a child
+ * page's can: it fades between them with the slide (following the finger when swiped back), dark to grey as a page
+ * opens from Family, grey to dark as Family comes back. It sits at the back of the navigation's own view.
+ */
+private struct PageBackdrop: UIViewRepresentable {
+    /// How many pages are open over Family (from the path: child pages, Search and the profile open by value).
+    let depth: Int
+
+    func makeUIView(context: Context) -> Installer { Installer() }
+    func updateUIView(_ view: Installer, context: Context) { view.depth = depth }
+
+    final class Installer: UIView {
+        private weak var nav: UINavigationController?
+        private weak var backdrop: Backdrop?
+        var depth = 0 {
+            didSet {
+                // A page opening from Family: once its slide has started, fade the band's colour out along with it.
+                guard oldValue == 0, depth > 0 else { return }
+                DispatchQueue.main.async { [weak self] in self?.follow(to: 0, tries: 3) }
+            }
+        }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil {
+                // Family has gone behind a page: what's behind is the pages' grey (for pages opening from that one).
+                backdrop?.top.alpha = 0
+                return
+            }
+            install()
+            // Family coming back (its page is put back on screen as the slide starts): fade the band's colour in.
+            follow(to: 1)
+        }
+
+        private func install() {
+            guard backdrop == nil, let nav = navigation() else { return }
+            let b = Backdrop()
+            b.frame = nav.view.bounds
+            b.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            nav.view.insertSubview(b, at: 0)
+            self.nav = nav
+            backdrop = b
+        }
+
+        /// The band's colour to [alpha] along with the slide under way, or at once with none ([tries]: looks again on
+        /// the next turns first, for a slide about to start).
+        private func follow(to alpha: CGFloat, tries: Int = 0) {
+            guard let top = backdrop?.top else { return }
+            guard let slide = nav?.transitionCoordinator, slide.isAnimated else {
+                if tries > 0 {
+                    DispatchQueue.main.async { [weak self] in self?.follow(to: alpha, tries: tries - 1) }
+                } else {
+                    top.alpha = alpha
+                }
+                return
+            }
+            // Right behind the two pages, in the view iOS slides them in.
+            if let b = backdrop, b.superview !== slide.containerView {
+                b.frame = slide.containerView.bounds
+                slide.containerView.insertSubview(b, at: 0)
+            }
+            top.alpha = 1 - alpha
+            slide.animate(alongsideTransition: { _ in top.alpha = alpha }, completion: { context in
+                top.alpha = context.isCancelled ? 1 - alpha : alpha
+            })
+        }
+
+        private func navigation() -> UINavigationController? {
+            var r: UIResponder? = self
+            while let next = r?.next {
+                if let vc = next as? UIViewController { return vc.navigationController }
+                r = next
+            }
+            return nil
+        }
+    }
+
+    /// The band's colour as tall as the band (to just below its curved corners), the pages' grey below.
+    final class Backdrop: UIView {
+        let top = UIView()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .systemGroupedBackground
+            top.backgroundColor = BandColors.uiShade
+            addSubview(top)
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // 215 points from the top of the screen, wherever this starts.
+            let y = window == nil ? 0 : convert(CGPoint.zero, to: nil).y
+            top.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, 215 - y))
+        }
     }
 }
 
