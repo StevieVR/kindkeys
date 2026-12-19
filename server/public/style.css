@@ -36,6 +36,9 @@
 html, body { margin: 0; background: var(--bg); color: var(--label); font-size: 16px; line-height: 1.4; letter-spacing: -.011em; }
 /* No grey box from Safari over whatever is tapped: buttons, switches and rows show their own press instead. */
 html { -webkit-tap-highlight-color: transparent; scrollbar-gutter: stable; } /* the page doesn't shift sideways when it grows long enough to scroll */
+/* Nothing scrolls the page sideways: a page sliding in (app.js show), a shake or a picture spreading out can reach
+   past the edge for a moment, and that used to bring up a sideways scrollbar. */
+html, body { overflow-x: clip; }
 button, .switch, .row.link, .row.button { touch-action: manipulation; }
 main { max-width: 680px; margin: 0 auto; padding: 0 16px 128px; }
 /* The page being left, fading out where it was (app.js leave()). */
@@ -678,8 +681,8 @@ html.framed .nav { top: var(--frame); }
   html.framed body.signed-in .sidebar { top: var(--frame); }
   html.framed body.signed-in .frame { background: linear-gradient(90deg, var(--side) 263px, var(--edge) 263px 264px, var(--bg) 264px); }
 }
-/* The page's scrollbar starts under the strip, slim and rounded, rather than running up beside its buttons. */
-html.framed::-webkit-scrollbar { width: 10px; background: var(--bg); }
-html.framed::-webkit-scrollbar-track { margin-top: var(--frame); }
-html.framed::-webkit-scrollbar-thumb { background: var(--gray3); background-clip: padding-box; border: 2px solid transparent; border-radius: 5px; }
-html.framed::-webkit-scrollbar-thumb:hover { background-color: var(--label3); }
+/* In ReThink for Computers (Windows, Mac and Linux) nothing shows a scrollbar, like an app: pages still scroll with
+   the wheel, the trackpad and the keys. */
+html.desktop-app, html.desktop-app * { scrollbar-width: none; }
+html.desktop-app ::-webkit-scrollbar { display: none; }
+.num { transform-origin: 0 50%; } /* a live update pop (app.js arrived) grows from the start of the number */

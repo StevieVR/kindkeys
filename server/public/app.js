@@ -1239,9 +1239,12 @@ function logo() {
 
 // ---- data ----------------------------------------------------------------------------------------
 
-async function refresh() {
+async function refresh({ live = false } = {}) {
   if (!state.token) return render();
   const first = !state.family;
+  lastFull = performance.now();
+  // A live update: what's on the page now, so what's new can arrive with a little movement once it's drawn.
+  const before = live && !first ? { alerts: new Set(state.alerts.map((a) => String(a.id))), requests: new Set(state.requests.map((r) => String(r.id))), nums: numbersShown() } : null;
   try {
     const [family, alerts, requests] = await Promise.all([api("GET", "/v1/family"), api("GET", "/v1/alerts?limit=200"), api("GET", "/v1/requests")]);
     Object.assign(state, { family, alerts: alerts.alerts.map(withCategory), requests: requests.requests });
@@ -1255,8 +1258,49 @@ async function refresh() {
   }
   if (first && state.family) move = move || "reveal";
   render();
+  if (before) arrived(before);
 }
-setInterval(() => { if (state.token && !state.view && document.visibilityState === "visible") refresh(); }, 20000);
+
+// ---- live ----------------------------------------------------------------------------------------
+// While the website is open and in view, it asks every 4 seconds whether anything changed in the family (a tiny
+// answer: GET /v1/family/pulse) and fetches the rest only then, so a new alert, request or minute of screen time
+// shows up within seconds, sliding in. Everything is fetched again once a minute too, for changes the pulse doesn't
+// cover (another parent reading or deleting an alert).
+let pulseSeen = null, lastFull = 0;
+async function pulse() {
+  if (!state.token || state.view || document.visibilityState !== "visible" || !state.family) return;
+  try {
+    const { v } = await api("GET", "/v1/family/pulse");
+    const changed = pulseSeen !== null && v !== pulseSeen;
+    pulseSeen = v;
+    if (changed || performance.now() - lastFull > 60_000) await refresh({ live: true });
+  } catch { /* offline for a moment: the next pulse tries again */ }
+}
+setInterval(pulse, 4000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pulse(); });
+
+/** The numbers on the page now, by where they are: the overview's, each child's minutes. */
+function numbersShown() {
+  return new Map([...$app.querySelectorAll(".num")].map((el, i) => [numberKey(el, i), el.textContent]));
+}
+function numberKey(el, i) {
+  const box = el.closest(".stat, .cell, .child-card, .section");
+  return `${i}|${box?.querySelector(".label, strong, .header")?.textContent ?? ""}`;
+}
+
+/** After a live update: new alerts and requests slide in where they now are, and numbers that changed give a little pop. */
+function arrived(before) {
+  if (still()) return;
+  const slide = (el) => el.animate([{ opacity: 0, transform: "translateY(-10px) scale(.98)" }, { opacity: 1, transform: "none" }],
+    { duration: 460, easing: "cubic-bezier(.2, .8, .2, 1)" });
+  for (const el of $app.querySelectorAll("[data-alert]")) if (!before.alerts.has(el.dataset.alert)) slide(el);
+  for (const el of $app.querySelectorAll("[data-request]")) if (!before.requests.has(el.dataset.request)) slide(el);
+  [...$app.querySelectorAll(".num")].forEach((el, i) => {
+    const was = before.nums.get(numberKey(el, i));
+    if (was !== undefined && was !== el.textContent) el.animate([{ transform: "scale(1)" }, { transform: "scale(1.14)", offset: .35 }, { transform: "scale(1)" }],
+      { duration: 480, easing: "cubic-bezier(.34, 1.56, .64, 1)" });
+  });
+}
 
 // ---- pages ---------------------------------------------------------------------------------------
 
@@ -1344,14 +1388,17 @@ function requestText(r) {
 
 function requestRows(list) {
   // Asking for a new picture: the picture, so the parent sees it before deciding.
-  return list.map((r) => row(r.kind === "profile" && (r.detail?.photo || r.detail?.removePhoto) ? avatar({ name: r.childName, photo: r.detail.photo || null }, 44) : null,
+  return list.map((r) => tagged(row(r.kind === "profile" && (r.detail?.photo || r.detail?.removePhoto) ? avatar({ name: r.childName, photo: r.detail.photo || null }, 44) : null,
     h("div", { class: "grow" },
     h("div", { style: "font-weight:600" }, `${r.childName || "Your child"} is asking`),
     h("div", { class: "sub" }, requestText(r) + (r.note ? ` · “${r.note}”` : ""))),
   h("div", { class: "buttons" },
     h("button", { class: "btn small secondary", onclick: (e) => decide(r, false, e.currentTarget) }, "Don't Allow"),
-    h("button", { class: "btn small", onclick: (e) => decide(r, true, e.currentTarget) }, "Allow"))));
+    h("button", { class: "btn small", onclick: (e) => decide(r, true, e.currentTarget) }, "Allow"))), "request", r.id));
 }
+
+/** Marks an element with what it shows (data-request="12"), so live updates can tell which ones are new. */
+function tagged(el, key, value) { el.dataset[key] = value; return el; }
 
 /** Answers a request: a message says so, and its row folds away before the page is drawn again. */
 async function decide(r, approve, btn) {
@@ -2233,6 +2280,7 @@ function alertRow(a, onOpen, { ago: relative } = {}) {
       h("div", { class: "sub" }, [a.childName, alertWhere(a)].filter(Boolean).join(" · ")),
       a.message ? h("div", { class: "clamp preview" }, a.kind === "photo" ? "A picture that may show nudity" : a.message) : null));
   r.classList.add("alert-row");
+  r.dataset.alert = a.id; // live updates (arrived()) slide new ones in
   if (!a.seen) { r.classList.add("unread"); r.setAttribute("aria-label", `New: ${t.title}, ${alertWhere(a)}`); }
   return r;
 }
@@ -2739,6 +2787,7 @@ function deleteDialog() {
 // On Windows and Linux the app's window has no system title bar: this strip is its own, in ReThink's look, with
 // the window's buttons on the right. On a Mac, the Mac's own three buttons sit over its left end. Dragging the
 // strip moves the window, and double-clicking it fills the screen with it, or not.
+if (window.RETHINK_DESKTOP) document.documentElement.classList.add("desktop-app"); // style.css: no scrollbars there
 async function windowFrame() {
   const ipc = window.__TAURI_INTERNALS__;
   if (window.RETHINK_DESKTOP?.frame !== "buttons" || !ipc?.invoke) return;

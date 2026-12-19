@@ -149,11 +149,12 @@ struct AccountFormView: View {
                     ErrorText(message: error)
                     if mode == .signUp {
                         Text("Use 8 or more characters for your password.")
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        HStack(alignment: .center, spacing: 10) {
                             Button { agreed.toggle() } label: {
                                 Image(systemName: agreed ? "checkmark.circle.fill" : "circle")
                                     .font(.title3)
-                                    .foregroundStyle(agreed ? Color.blue : Color.secondary)
+                                    .foregroundStyle(agreed ? Color.ink : Color.secondary)
+                                    .contentTransition(.symbolEffect(.replace))
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Agree to the Terms of Service and Privacy Policy")

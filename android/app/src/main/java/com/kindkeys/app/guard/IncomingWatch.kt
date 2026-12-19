@@ -30,6 +30,8 @@ class IncomingWatch : NotificationListenerService() {
         if (n.category in NOT_MESSAGES || n.extras?.getString(Notification.EXTRA_TEMPLATE)?.endsWith("MediaStyle") == true) return
         for ((sender, text, time) in messages(n, sbn.packageName)) {
             if (text.isBlank() || PLACEHOLDER.matches(text.trim().lowercase())) continue
+            // "You: ..." is the child's own message in the conversation's notification, not one they got.
+            if (SELF_PREFIX.containsMatchIn(text)) continue
             // The same message comes back each time the conversation's notification is updated: each is checked once.
             val id = hash("${sbn.packageName}|$sender|$time|$text")
             if (!seen.add(id)) continue
@@ -56,18 +58,32 @@ class IncomingWatch : NotificationListenerService() {
         }
     }
 
-    /** The messages in a notification, as (who sent it, what it says, when): chat apps list them; others have one. */
+    /**
+     * The messages in a notification that the child got, as (who sent it, what it says, when): chat apps list them;
+     * others have one. A chat app's conversation also lists the child's own replies (after they answer from the
+     * notification, say): those were sent, not received, so they're left out here. The keyboard checks what the
+     * child sends.
+     */
     private fun messages(n: Notification, pkg: String): List<Triple<String?, String, Long>> {
         val extras = n.extras ?: return emptyList()
         val group = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
         @Suppress("DEPRECATION")
         val list = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
         if (list != null && list.isNotEmpty()) {
+            // The phone's own user, as the app names them in the conversation.
+            @Suppress("DEPRECATION")
+            val me = runCatching { extras.getParcelable<android.app.Person>(Notification.EXTRA_MESSAGING_PERSON) }.getOrNull()
+            val myName = me?.name?.toString() ?: extras.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME)?.toString()
             return list.filterIsInstance<Bundle>().takeLast(5).mapNotNull { b ->
                 val text = b.getCharSequence("text")?.toString() ?: return@mapNotNull null
                 @Suppress("DEPRECATION")
-                val person = runCatching { b.getParcelable<android.app.Person>("sender_person")?.name?.toString() }.getOrNull()
-                val sender = person ?: b.getCharSequence("sender")?.toString()
+                val p = runCatching { b.getParcelable<android.app.Person>("sender_person") }.getOrNull()
+                val named = b.getCharSequence("sender")?.toString()
+                // Android leaves the sender out of the user's own messages, or names them as the phone's user.
+                if (p == null && named == null) return@mapNotNull null
+                if (me != null && p != null && ((me.key != null && p.key == me.key) || p === me)) return@mapNotNull null
+                val sender = p?.name?.toString() ?: named
+                if (myName != null && sender == myName) return@mapNotNull null
                 Triple(listOfNotNull(sender, group?.takeIf { it != sender }).joinToString(" in ").ifEmpty { null }, text, b.getLong("time"))
             }
         }
@@ -95,6 +111,9 @@ class IncomingWatch : NotificationListenerService() {
             Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_PROGRESS, Notification.CATEGORY_SERVICE, Notification.CATEGORY_STATUS,
             Notification.CATEGORY_SYSTEM, Notification.CATEGORY_NAVIGATION, Notification.CATEGORY_EMAIL, Notification.CATEGORY_REMINDER,
         )
+
+        /** How apps show the child's own message in a conversation's notification: "You: ...", "Me: ...". */
+        val SELF_PREFIX = Regex("^(you|me)\\s*:", RegexOption.IGNORE_CASE)
 
         /** What an app shows in place of the message itself ("Sent a video", "3 new messages"): nothing to check. */
         val PLACEHOLDER = Regex("(sent|shared|replied with|reacted .*to) (you )?(a |an )?(photo|picture|video|snap|chat|sticker|gif|reel|post|story|voice message|audio|attachment|link|tiktok|message)s?\\.?|\\d+ new (messages|chats|snaps)|.* is typing.*|.* (liked|loved|started following|followed) .*|.* (posted|uploaded|went live|is live|shared a (video|post|reel)).*")

@@ -88,3 +88,7 @@ html.framed body { padding-top: 32px; }
 .frame-button:hover { background: var(--fill); color: var(--label); }
 .frame-button:active { background: var(--fill2); }
 .frame-button.close:hover { background: var(--red); color: #fff; }
+
+/* No scrollbars, like an app: pages still scroll with the wheel, the trackpad and the keys. */
+html, html * { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; }

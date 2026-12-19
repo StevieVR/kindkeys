@@ -140,13 +140,15 @@ class ParentActivity : IosActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        live = this
         refresh()
-        main.postDelayed(timer, 20_000)
+        main.postDelayed(timer, 4_000)
         if (mapView != null) { pollLive(); locateMe(ask = false, center = false) }
     }
 
     override fun onPause() {
         resumed = false
+        if (live === this) live = null
         main.removeCallbacks(timer)
         main.removeCallbacks(livePoll)
         stopMe()
@@ -158,17 +160,56 @@ class ParentActivity : IosActivity() {
         super.onDestroy()
     }
 
+    // While ReThink is open on a tab, it asks every 4 seconds whether anything changed in the family (a tiny answer:
+    // /v1/family/pulse) and fetches the rest only then, so a new alert, request or minute of screen time shows up
+    // within seconds, sliding in. Everything is fetched again once a minute too, for what the pulse doesn't cover.
+    // An SOS or alert wake-up from the server (PushService) checks at once.
+    private var pulseSeen: String? = null
+    private var lastFull = 0L
     private val timer = object : Runnable {
         override fun run() {
-            if (pushed == null) refresh()
-            main.postDelayed(this, 20_000)
+            pulse()
+            main.postDelayed(this, 4_000)
         }
+    }
+
+    private fun pulse() {
+        val t = token ?: return
+        if (pushed != null || tab == "map" || family == null) return
+        bg({ api.get("/v1/family/pulse", t).optString("v") }) { r ->
+            r.onSuccess { v ->
+                val changed = pulseSeen != null && v != pulseSeen
+                pulseSeen = v
+                if (changed || android.os.SystemClock.uptimeMillis() - lastFull > 60_000) refresh(live = true)
+            }
+        }
+    }
+
+    /** Ids of what's shown, as the rows are tagged ("alert:12", "request:3"). */
+    private fun idsOf(list: JSONArray, kind: String) = (0 until list.length()).mapTo(HashSet()) { "$kind:${list.optJSONObject(it)?.optLong("id")}" }
+
+    /** After a live update: rows that weren't there before slide in where they now are. */
+    private fun arrived(before: Set<String>) {
+        if (Motion.reduced(this)) return
+        val root = page?.content ?: return
+        fun walk(v: View) {
+            val tag = v.tag as? String
+            if (tag != null && (tag.startsWith("alert:") || tag.startsWith("request:")) && tag !in before) {
+                v.alpha = 0f
+                v.translationY = -dpf(10f)
+                v.animate().alpha(1f).translationY(0f).setDuration(420).setInterpolator(Motion.emphasizedIn).start()
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(root)
     }
 
     // ---- data and navigation -----------------------------------------------------------------------
 
-    private fun refresh(then: () -> Unit = {}) {
+    private fun refresh(live: Boolean = false, then: () -> Unit = {}) {
         val t = token ?: return
+        lastFull = android.os.SystemClock.uptimeMillis()
+        val before = if (live && family != null) idsOf(alerts, "alert") + idsOf(requests, "request") else null
         bg({ Triple(api.get("/v1/family", t), api.get("/v1/alerts?limit=200", t), api.get("/v1/requests", t)) }) { r ->
             r.onSuccess { (f, a, q) ->
                 family = f; alerts = a.optJSONArray("alerts") ?: JSONArray(); requests = q.optJSONArray("requests") ?: JSONArray()
@@ -179,7 +220,10 @@ class ParentActivity : IosActivity() {
                     prefs.myPhoto = if (me.isNull("photo")) null else me.optString("photo").ifEmpty { null }
                 }
                 loadError = null
-                if (pushed == null && tab != "map") render(keepScroll = true)
+                if (pushed == null && tab != "map") {
+                    render(keepScroll = true)
+                    before?.let { arrived(it) }
+                }
                 then()
             }.onFailure {
                 if (it is ApiException && it.code == 401) return@onFailure signOut()
@@ -295,7 +339,7 @@ class ParentActivity : IosActivity() {
     }
 
     private fun requestRow(s: Section, r: JSONObject, childName: String? = null) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "request:${r.optLong("id")}" }
         val who = childName ?: r.optString("childName").ifEmpty { "Your child" }
         val title = TextView(this).apply {
             text = "$who is asking"; textSize = 16f; typeface = Fonts.medium; setTextColor(col(R.color.ink))
@@ -1441,6 +1485,7 @@ class ParentActivity : IosActivity() {
         val preview = if (a.optString("kind") == "photo") "A picture that may show nudity" else a.optString("message")
         val r = s.row(t.title, sub = listOfNotNull(a.str("childName"), whereOf(a)).joinToString(" · ") + if (preview.isNotEmpty()) "\n$preview" else "",
             icon = alertMark(a), chevron = true, bold = !seen, titleColor = if (a.optString("level") == "sos") R.color.danger else R.color.ink, onClick = open)
+        r.tag = "alert:${a.optLong("id")}" // live updates slide new ones in (arrived())
         r.gravity = Gravity.TOP
         val texts = r.getChildAt(1) as LinearLayout
         (texts.getChildAt(1) as TextView).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END }
@@ -1993,6 +2038,12 @@ class ParentActivity : IosActivity() {
     private fun ago(ms: Long): String = if (ms <= 0) "never" else DateUtils.getRelativeTimeSpanString(ms, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
 
     companion object {
+        /** The parent screen on show right now, if any, for a wake-up from the server to update it at once. */
+        @Volatile private var live: ParentActivity? = null
+
+        /** An SOS or alert just came in (PushService): the screen on show, if any, fetches it now and slides it in. */
+        fun liveUpdate() { live?.let { a -> a.runOnUiThread { if (a.pushed == null && a.tab != "map") a.refresh(live = true) } } }
+
         /** The family, alerts and requests last shown, for drawing the screen again after a theme change. */
         private var shown: Triple<JSONObject, JSONArray, JSONArray>? = null
         val DAYS = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")

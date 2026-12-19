@@ -729,7 +729,7 @@ class MainActivity : IosActivity() {
                 onClick = if (rules.requestsOn) ({ profile() }) else null)
         }
         p.section {
-            if (ready) row("ReThink Is On", sub = "Linked to ${prefs.familyName?.takeIf { it.isNotEmpty() } ?: "your family"} as ${prefs.deviceName}", icon = icon("checkmark"))
+            if (ready) row("ReThink Is On", sub = "Linked to ${prefs.familyName?.takeIf { it.isNotEmpty() } ?: "your family"}", icon = icon("checkmark"))
             else row("Finish Setting Up", sub = "Some protections are off. Your parent can see this.", icon = icon("exclamationmark.triangle"), chevron = true) { setup() }
             if (prefs.locked) row("This Phone Is Locked", sub = "Your parent locked it for now. Calls still work.", icon = icon("lock"))
         }

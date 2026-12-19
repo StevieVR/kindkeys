@@ -78,7 +78,7 @@ struct BirthDateRow: View {
             Button("Remove Date of Birth", role: .destructive) { withAnimation(.smooth) { date = nil } }
         } else {
             Button { withAnimation(.smooth) { date = Self.start } } label: {
-                LabeledContent("Date of Birth") { Text("Add").foregroundStyle(Color.accentColor) }
+                LabeledContent("Date of Birth") { Text("Add").foregroundStyle(Color.secondary) }
             }
             .foregroundStyle(.primary)
         }
@@ -189,7 +189,7 @@ struct ProfileEditor: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !pushed { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            if !pushed { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(Color.ink) } }
             ToolbarItem(placement: .confirmationAction) {
                 if saving { ProgressView().tint(Color(.systemGray)) } else {
                     Button(saveLabel) { Task { await doSave() } }

@@ -63,8 +63,10 @@ class PushService : FirebaseMessagingService() {
             prefs.isLinkedChild -> runCatching { Sync.run(applicationContext) }
             // A parent's phone: an SOS or a worrying alert. The feed check shows its notification now; if it can't get
             // through this moment, it tries again as soon as there's a connection.
-            prefs.role == Prefs.ROLE_PARENT && prefs.parentToken != null && prefs.parentNotifications ->
+            prefs.role == Prefs.ROLE_PARENT && prefs.parentToken != null && prefs.parentNotifications -> {
+                com.kindkeys.app.ui.ParentActivity.liveUpdate() // ReThink open: what came in shows up there now too
                 runCatching { ParentFeedWorker.check(applicationContext) }.onFailure { ParentFeedWorker.soon(applicationContext) }
+            }
         }
     }
 

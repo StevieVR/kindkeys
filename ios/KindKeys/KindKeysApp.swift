@@ -173,17 +173,36 @@ final class AppModel: ObservableObject {
         if granted { await ParentFeed.check() }
     }
 
-    func refreshAll() async {
-        await refreshFamily()
-        await refreshAlerts()
-        await refreshRequests()
+    /// [animated]: a live update while the parent watches, so new alerts and requests slide into the lists and
+    /// numbers roll to their new values, rather than appearing all at once.
+    func refreshAll(animated: Bool = false) async {
+        lastFull = Date()
+        await refreshFamily(animated: animated)
+        await refreshAlerts(animated: animated)
+        await refreshRequests(animated: animated)
     }
 
-    func refreshFamily() async {
+    /// The family's pulse as last seen: a short fingerprint of what's changed (GET /v1/family/pulse).
+    private var pulseSeen: String?
+    private var lastFull = Date.distantPast
+
+    /// While the app is open, every few seconds: has anything changed in the family (a new alert or request, a phone
+    /// checking in with new screen time)? Then everything is fetched and shows up, moving into place. Once a minute
+    /// it's all fetched anyway, for what the pulse doesn't cover (another parent reading or deleting an alert).
+    func pulse() async {
+        guard let token, family != nil else { return }
+        struct Reply: Codable { let v: String }
+        guard let r: Reply = try? await api.get("/v1/family/pulse", token: token) else { return }
+        let changed = pulseSeen != nil && r.v != pulseSeen
+        pulseSeen = r.v
+        if changed || Date().timeIntervalSince(lastFull) > 60 { await refreshAll(animated: true) }
+    }
+
+    func refreshFamily(animated: Bool = false) async {
         guard let token else { return }
         do {
             let got: FamilyReply = try await api.get("/v1/family", token: token)
-            family = got
+            withAnimation(animated ? .smooth : nil) { family = got }
             // For the greeting when ReThink is opened with Face ID or Touch ID.
             store.myName = got.me.name
             store.myPhoto = got.me.photo
@@ -195,16 +214,20 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func refreshAlerts() async {
+    func refreshAlerts(animated: Bool = false) async {
         guard let token else { return }
         struct Reply: Codable { let alerts: [AlertItem] }
-        if let r: Reply = try? await api.get("/v1/alerts?limit=200", token: token) { alerts = r.alerts }
+        if let r: Reply = try? await api.get("/v1/alerts?limit=200", token: token) {
+            withAnimation(animated ? .smooth : nil) { alerts = r.alerts }
+        }
     }
 
-    func refreshRequests() async {
+    func refreshRequests(animated: Bool = false) async {
         guard let token else { return }
         struct Reply: Codable { let requests: [RequestItem] }
-        if let r: Reply = try? await api.get("/v1/requests", token: token) { requests = r.requests }
+        if let r: Reply = try? await api.get("/v1/requests", token: token) {
+            withAnimation(animated ? .smooth : nil) { requests = r.requests }
+        }
     }
 
     func decide(_ r: RequestItem, approve: Bool, minutes: Int? = nil) async {

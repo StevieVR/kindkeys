@@ -912,6 +912,22 @@ async function deleteMe(c: Ctx, who: Parent): Promise<Result> {
 
 // ---- the family ------------------------------------------------------------------------------------
 
+// What the apps check every few seconds while a parent has them open: a short fingerprint of what's changed in the
+// family (a new alert or request, one answered, a phone checking in with new screen time, a child or phone added), so
+// they fetch the rest, and show it arriving, only when there's something new. A handful of index lookups, nothing more.
+async function pulse(c: Ctx, who: Parent): Promise<Result> {
+  const f = who.familyId;
+  const r = await c.db.first(
+    `SELECT (SELECT MAX(id) FROM alerts WHERE family_id = ?) AS a,
+            (SELECT MAX(id) FROM requests WHERE family_id = ?) AS r,
+            (SELECT COUNT(*) FROM requests WHERE family_id = ? AND status = 'pending') AS p,
+            (SELECT MAX(last_seen) FROM devices WHERE family_id = ?) AS d,
+            (SELECT COUNT(*) FROM devices WHERE family_id = ?) AS dn,
+            (SELECT COUNT(*) FROM children WHERE family_id = ?) AS cn`,
+    f, f, f, f, f, f);
+  return [200, { v: [r?.a, r?.r, r?.p, r?.d, r?.dn, r?.cn].map((x) => x ?? 0).join(".") }];
+}
+
 async function family(c: Ctx, who: Parent): Promise<Result> {
   await noticeQuietPhones(c, who.familyId);
   const fam = await c.db.first("SELECT * FROM families WHERE id = ?", who.familyId);
@@ -1996,6 +2012,7 @@ const ROUTES: Route[] = [
   ["DELETE", /^\/v1\/me\/photo$/, "parent", removeMyPhoto],
   ["GET", new RegExp(`^/v1/photos/${ID}$`), "either", getPhoto],
   ["GET", /^\/v1\/family$/, "parent", family],
+  ["GET", /^\/v1\/family\/pulse$/, "parent", pulse],
   ["PATCH", /^\/v1\/family$/, "parent", renameFamily],
   ["POST", /^\/v1\/family\/invites$/, "parent", invite],
   ["POST", /^\/v1\/family\/join$/, "parent", join],

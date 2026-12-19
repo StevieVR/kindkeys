@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 
 /// ReThink's look: Apple's own — inset grouped lists, SF Symbols, SF Pro, Liquid Glass on iOS 26 and later and
-/// iOS's own animations — in black and white, except iOS's own colours for the controls: blue buttons, green
-/// switches, red for destructive things. Icon tiles are plain grey; the tab bar, symbols and ticks are black.
+/// iOS's own animations — in black and white. Blue only where Apple's own apps use it: a screen's main button,
+/// confirm buttons (Done, Add, Save), links and "Add ..." rows. Green switches, red for destructive things. Icon
+/// tiles are plain grey; the tab bar, toolbar buttons like Cancel and Edit, symbols and ticks are black.
 extension Color {
     /// Black in light mode, white in dark (iOS's label colour): symbols, ticks, the tab bar.
     static let ink = Color(uiColor: .label)
@@ -32,12 +33,13 @@ extension View {
         }
     }
 
-    /// A secondary button: Liquid Glass with blue words on iOS 26+, a tinted capsule before.
+    /// A secondary button: Liquid Glass with black words (white in dark mode) on iOS 26+, a grey capsule before,
+    /// as in Apple's own setup screens. Only the main button on a screen is blue.
     @ViewBuilder func glassButton() -> some View {
         if #available(iOS 26.0, *) {
-            self.buttonStyle(.glass).controlSize(.large).foregroundStyle(Color.accent)
+            self.buttonStyle(.glass).controlSize(.large).foregroundStyle(Color.ink)
         } else {
-            self.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).tint(.accent)
+            self.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).tint(Color.ink)
         }
     }
 
@@ -158,10 +160,12 @@ struct SettingsRow: View {
     let symbol: String
     let title: String
     var value: String?
+    @Environment(\.isEnabled) private var enabled
     var body: some View {
         HStack(spacing: 14) {
             SettingsIcon(symbol: symbol)
-            Text(title)
+            // Black even when the row is a button, as in Settings; grey when it's turned off.
+            Text(title).foregroundStyle(enabled ? Color.ink : Color.secondary)
             Spacer(minLength: 8)
             if let value {
                 Text(value).foregroundStyle(.secondary).lineLimit(1)

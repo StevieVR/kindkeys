@@ -6,6 +6,7 @@ import SwiftUI
 /// A parent's ReThink: Family, Map, Alerts and Settings tabs, like Apple's own apps.
 struct ParentRootView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView {
@@ -29,10 +30,12 @@ struct ParentRootView: View {
         }
         .tint(Color.ink) // the tab bar: black, as the user chose
         .task {
-            // While the app is open, keep up with the family every 20 seconds.
+            // While the app is open: everything once, then a quick check every 4 seconds, and what's new (an alert, a
+            // request, more screen time) slides in within seconds (AppModel.pulse).
+            await model.refreshAll()
             while !Task.isCancelled {
-                await model.refreshAll()
-                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                if scenePhase == .active { await model.pulse() }
             }
         }
     }
@@ -222,7 +225,7 @@ struct AddChildView: View {
             .navigationTitle("Add Child")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(Color.ink) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") { Task { await add() } }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || busy)
@@ -434,7 +437,7 @@ struct ChildDetailView: View {
         .navigationTitle(detail?.child.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if detail != nil { ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } } }
+            if detail != nil { ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true }.tint(Color.ink) } }
         }
         .navigationDestination(isPresented: $editing) {
             if let child = detail?.child {
@@ -742,12 +745,12 @@ struct ChildDetailView: View {
                         Label("See on Map", systemImage: "map")
                     }
                     NavigationLink { DayTimelineView(child: d.child, placesOnly: true) } label: {
-                        Label("Location History", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                        SettingsRow(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: "Location History")
                     }
                 } else {
                     Text("No location yet. \(d.child.name)'s phone will ask them to allow it.").foregroundStyle(.secondary)
                 }
-                Button { Task { await locate(d) } } label: { Label("Update Location Now", systemImage: "location.magnifyingglass") }
+                Button { Task { await locate(d) } } label: { SettingsRow(symbol: "location.magnifyingglass", title: "Update Location Now") }
                 Toggle(isOn: Binding(get: { policy.wrappedValue.location.placeAlerts ?? true }, set: { policy.wrappedValue.location.placeAlerts = $0 })) {
                     SettingsRow(symbol: "mappin.and.ellipse", title: "Arrive & Leave Alerts")
                 }
@@ -1252,6 +1255,7 @@ struct AlertsList: View {
                         Label("Filter", systemImage: type == nil && child == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     }
                     .accessibilityIdentifier("alerts.filter")
+                    .tint(Color.ink)
                 }
             }
         }
@@ -1377,7 +1381,7 @@ struct AlertDetailView: View {
             if !tips.isEmpty {
                 Section("What You Can Do") {
                     ForEach(Array(tips.enumerated()), id: \.offset) { i, tip in
-                        Label { Text(tip) } icon: { Image(systemName: "\(i + 1).circle.fill").foregroundStyle(.blue) }
+                        Label { Text(tip) } icon: { Image(systemName: "\(i + 1).circle.fill").foregroundStyle(Color.secondary) }
                     }
                 }
             }
@@ -1407,7 +1411,8 @@ struct AlertDetailView: View {
                     Label(a.saved == true ? "Saved" : "Save", systemImage: a.saved == true ? "bookmark.fill" : "bookmark")
                 }
                 .accessibilityIdentifier("alert.save")
-                ShareLink(item: shareText(a)) { Label("Share", systemImage: "square.and.arrow.up") }
+                .tint(Color.ink)
+                ShareLink(item: shareText(a)) { Label("Share", systemImage: "square.and.arrow.up") }.tint(Color.ink)
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
                     .accessibilityIdentifier("alert.delete")
             }
@@ -1455,8 +1460,8 @@ struct AlertDetailView: View {
                 .padding(.vertical, 6)
         }
         .buttonStyle(.borderedProminent)
-        .tint(picked ? Color.blue : Color(uiColor: .tertiarySystemFill))
-        .foregroundStyle(picked ? Color.white : Color.blue)
+        .tint(picked ? Color.ink : Color(uiColor: .tertiarySystemFill))
+        .foregroundStyle(picked ? Color.onInk : Color.ink)
         .buttonBorderShape(.capsule)
         .accessibilityAddTraits(picked ? .isSelected : [])
         .animation(.easeInOut(duration: 0.24), value: picked) // the colour fades in and out, rather than jumping

@@ -304,8 +304,7 @@ class BlockOverlay(private val service: AccessibilityService) {
         main.removeCallbacks(leaveLater)
         view?.let { v ->
             Usage.coverGone(service)
-            if (com.kindkeys.app.ui.Motion.reduced(ctx)) runCatching { wm.removeView(v) }
-            else v.animate().alpha(0f).setDuration(220).withEndAction { runCatching { wm.removeView(v) } }.start()
+            wm.fadeAway(v, 220) // OverlayFade.kt: no flash back at the end
         }
         view = null
         shownKey = null

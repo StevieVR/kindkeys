@@ -44,6 +44,9 @@ class WarningOverlay(private val service: AccessibilityService, private val list
     private var lastKey = ""
     private var move: android.animation.ValueAnimator? = null
     private var moveTo = 0
+    /** When the card last faded away, and what it said: a late update from the app mustn't bring it straight back. */
+    private var fadedAt = 0L
+    private var fadedKey = ""
 
     /** Is anything of the warning on screen? */
     val showing get() = card != null || shield != null
@@ -56,7 +59,11 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         main.removeCallbacks(hideLater) // back before a "soon" hide happened: it simply stays, no flicker
         // The card is made again only when what it says changes (a worry about the child, or "Are you sure?"),
         // not each time the next word makes the message a little more or less hurtful.
-        val key = "${verdict.level == Level.WELLBEING}|$parentWillKnow|$minimized|$confirming"
+        val base = "${verdict.level == Level.WELLBEING}|$parentWillKnow|$minimized"
+        val key = "$base|$confirming"
+        // Just faded away (the message was sent or deleted): the app's screen can lag behind for a moment and still
+        // show the old words. The same card doesn't come straight back for that; it does once they're really there.
+        if (card == null && shield == null && base == fadedKey && android.os.SystemClock.uptimeMillis() - fadedAt < 450) return
         if (card == null || key != lastKey) {
             removeCard()
             if (!minimized || confirming) addCard(verdict, parentWillKnow)
@@ -80,6 +87,7 @@ class WarningOverlay(private val service: AccessibilityService, private val list
     }
 
     private fun hideNow() {
+        if (card != null) { fadedAt = android.os.SystemClock.uptimeMillis(); fadedKey = lastKey.substringBeforeLast('|') }
         confirming = false
         removeCard(fade = true)
         removeShield()
@@ -205,8 +213,8 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         move?.cancel()
         val v = card ?: return
         card = null
-        if (!fade || com.kindkeys.app.ui.Motion.reduced(ctx)) { runCatching { wm.removeView(v) }; return }
-        v.animate().alpha(0f).setDuration(150).withEndAction { runCatching { wm.removeView(v) } }.start()
+        if (!fade) { runCatching { wm.removeView(v) }; return }
+        wm.fadeAway(v, 150) // OverlayFade.kt: no flash back at the end
     }
 
     // ---- the Send button shield --------------------------------------------------------------------
@@ -219,8 +227,10 @@ class WarningOverlay(private val service: AccessibilityService, private val list
         val existing = shield
         if (existing == null) {
             val view = View(ctx).apply {
+                // The outline follows the Send button's own box: its edges, with rounded corners, rather than a pill
+                // or circle drawn over it.
                 background = GradientDrawable().apply {
-                    cornerRadius = ctx.dpf(999f)
+                    cornerRadius = boxRadius(bounds)
                     setStroke(ctx.dp(2), ctx.col(R.color.danger))
                     setColor(0x22FF3B30)
                 }
@@ -237,10 +247,14 @@ class WarningOverlay(private val service: AccessibilityService, private val list
             val lp = existing.layoutParams as WindowManager.LayoutParams
             if (lp.x != bounds.left || lp.y != bounds.top || lp.width != bounds.width() || lp.height != bounds.height()) {
                 lp.x = bounds.left; lp.y = bounds.top; lp.width = bounds.width(); lp.height = bounds.height()
+                (existing.background as? GradientDrawable)?.cornerRadius = boxRadius(bounds)
                 wm.updateViewLayout(existing, lp)
             }
         }
     }
+
+    /** The corners of the Send button's box: rounded like a button's, never so far that it turns into a circle. */
+    private fun boxRadius(r: Rect) = (minOf(r.width(), r.height()) * 0.28f).coerceIn(ctx.dpf(6f), ctx.dpf(18f))
 
     private fun removeShield() {
         shield?.let { runCatching { wm.removeView(it) } }

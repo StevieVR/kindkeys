@@ -395,6 +395,22 @@ test("rules: checked, versioned, and sent to the phone only when changed", async
   assert.equal(next.body.policy.apps.limits["com.example.game"], 30);
 });
 
+test("the family's pulse changes when something new happens, and only then", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const v = async () => (await s.call("GET", "/v1/family/pulse", undefined, token)).body.v as string;
+  const before = await v();
+  assert.match(before, /^[\d.]+$/);
+  assert.equal(await v(), before); // nothing new: the same
+  const { deviceToken } = await linkedPhone(s, token, childId);
+  const linked = await v();
+  assert.notEqual(linked, before); // a phone joined
+  await s.call("POST", "/v1/device/alerts", { level: "alert", message: "you are awful", score: 0.93, clientId: "p1" }, deviceToken);
+  const alerted = await v();
+  assert.notEqual(alerted, linked); // an alert came in
+  assert.equal((await s.call("GET", "/v1/family/pulse")).status, 401); // parents only
+});
+
 test("alerts follow the parent's choices", async () => {
   const s = server();
   const { token, childId } = await parentWithChild(s);
