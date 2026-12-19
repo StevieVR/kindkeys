@@ -2,9 +2,9 @@ import SwiftUI
 import UIKit
 
 /// ReThink's look: Apple's own — inset grouped lists, SF Symbols, SF Pro, Liquid Glass on iOS 26 and later and
-/// iOS's own animations — in black and white. Blue only where Apple's own apps use it: a screen's main button,
-/// confirm buttons (Done, Add, Save), links and "Add ..." rows. Green switches, red for destructive things. Icon
-/// tiles are plain grey; the tab bar, toolbar buttons like Cancel and Edit, symbols and ticks are black.
+/// iOS's own animations — in black and white, except iOS's own colours for the controls: blue buttons, green
+/// switches, red for destructive things. Icon tiles are plain grey; the tab bar and symbols are black. Rows with a
+/// grey icon have black words even when they're buttons, as in Settings (blue words beside a grey icon looked off).
 extension Color {
     /// Black in light mode, white in dark (iOS's label colour): symbols, ticks, the tab bar.
     static let ink = Color(uiColor: .label)
@@ -33,13 +33,12 @@ extension View {
         }
     }
 
-    /// A secondary button: Liquid Glass with black words (white in dark mode) on iOS 26+, a grey capsule before,
-    /// as in Apple's own setup screens. Only the main button on a screen is blue.
+    /// A secondary button: Liquid Glass with blue words on iOS 26+, a tinted capsule before.
     @ViewBuilder func glassButton() -> some View {
         if #available(iOS 26.0, *) {
-            self.buttonStyle(.glass).controlSize(.large).foregroundStyle(Color.ink)
+            self.buttonStyle(.glass).controlSize(.large).foregroundStyle(Color.accent)
         } else {
-            self.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).tint(Color.ink)
+            self.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).tint(.accent)
         }
     }
 

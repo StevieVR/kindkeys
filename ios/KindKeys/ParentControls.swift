@@ -70,8 +70,8 @@ struct DayPicker: View {
                 Text(Calendar.current.veryShortWeekdaySymbols[i])
                     .font(.subheadline.weight(.semibold))
                     .frame(width: 36, height: 36)
-                    .foregroundStyle(on ? Color.onInk : Color.primary)
-                    .background(Circle().fill(on ? Color.ink : Color(.tertiarySystemFill)))
+                    .foregroundStyle(on ? Color.white : Color.primary)
+                    .background(Circle().fill(on ? Color.accent : Color(.tertiarySystemFill)))
                     .onTapGesture {
                         if on { days.removeAll { $0 == i } } else { days = (days + [i]).sorted() }
                     }
@@ -294,7 +294,7 @@ struct AddPlaceView: View {
             .navigationTitle("Add Place")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(Color.ink) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
                         guard let center else { return }
@@ -636,7 +636,7 @@ struct JoinFamilyView: View {
             .navigationTitle("Join a Family")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(Color.ink) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Join") {
                         Task {
@@ -687,7 +687,7 @@ struct DeleteAccountView: View {
             }
             .navigationTitle("Delete Account")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(Color.ink) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }
 }

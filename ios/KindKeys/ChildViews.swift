@@ -236,7 +236,7 @@ struct QRScannerSheet: View {
             }
             .navigationTitle("Scan Code")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(Color.ink) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .task {
                 if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
                     denied = !(await AVCaptureDevice.requestAccess(for: .video))
@@ -608,7 +608,7 @@ struct UnlinkView: View {
             .navigationTitle("Unlink This iPhone")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !done { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(Color.ink) } }
+                if !done { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             }
             .onAppear { focused = true }
         }
@@ -687,7 +687,7 @@ struct AskView: View {
             .navigationTitle(kind == .time ? "More Time" : "Website")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(sent ? "Done" : "Cancel") { dismiss() }.tint(Color.ink) }
+                ToolbarItem(placement: .cancellationAction) { Button(sent ? "Done" : "Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Send") { Task { await send() } }.disabled(sent || (kind == .site && !site.contains(".")))
                 }

@@ -110,7 +110,7 @@ private struct RobotCheckView: View {
             .navigationTitle("Quick Check")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { finish(nil) }.tint(Color.ink) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { finish(nil) } }
             }
             .task {
                 try? await Task.sleep(for: .seconds(15))

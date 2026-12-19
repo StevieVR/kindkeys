@@ -408,8 +408,8 @@ struct RoutineEditor: View {
                             Image(systemName: s)
                                 .font(.system(size: 15, weight: .semibold))
                                 .frame(width: 34, height: 34)
-                                .foregroundStyle(on ? Color.onInk : Color.primary)
-                                .background(Circle().fill(on ? Color.ink : Color(.tertiarySystemFill)))
+                                .foregroundStyle(on ? Color.white : Color.primary)
+                                .background(Circle().fill(on ? Color.accent : Color(.tertiarySystemFill)))
                         }
                         .buttonStyle(.borderless)
                         .frame(maxWidth: .infinity)

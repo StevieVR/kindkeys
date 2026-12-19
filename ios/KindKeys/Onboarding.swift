@@ -153,7 +153,7 @@ struct AccountFormView: View {
                             Button { agreed.toggle() } label: {
                                 Image(systemName: agreed ? "checkmark.circle.fill" : "circle")
                                     .font(.title3)
-                                    .foregroundStyle(agreed ? Color.ink : Color.secondary)
+                                    .foregroundStyle(agreed ? Color.blue : Color.secondary)
                                     .contentTransition(.symbolEffect(.replace))
                             }
                             .buttonStyle(.plain)

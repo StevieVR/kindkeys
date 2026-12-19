@@ -225,7 +225,7 @@ struct AddChildView: View {
             .navigationTitle("Add Child")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(Color.ink) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") { Task { await add() } }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || busy)
@@ -437,7 +437,7 @@ struct ChildDetailView: View {
         .navigationTitle(detail?.child.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if detail != nil { ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true }.tint(Color.ink) } }
+            if detail != nil { ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } } }
         }
         .navigationDestination(isPresented: $editing) {
             if let child = detail?.child {
@@ -1255,7 +1255,6 @@ struct AlertsList: View {
                         Label("Filter", systemImage: type == nil && child == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     }
                     .accessibilityIdentifier("alerts.filter")
-                    .tint(Color.ink)
                 }
             }
         }
@@ -1381,7 +1380,7 @@ struct AlertDetailView: View {
             if !tips.isEmpty {
                 Section("What You Can Do") {
                     ForEach(Array(tips.enumerated()), id: \.offset) { i, tip in
-                        Label { Text(tip) } icon: { Image(systemName: "\(i + 1).circle.fill").foregroundStyle(Color.secondary) }
+                        Label { Text(tip) } icon: { Image(systemName: "\(i + 1).circle.fill").foregroundStyle(.blue) }
                     }
                 }
             }
@@ -1411,8 +1410,7 @@ struct AlertDetailView: View {
                     Label(a.saved == true ? "Saved" : "Save", systemImage: a.saved == true ? "bookmark.fill" : "bookmark")
                 }
                 .accessibilityIdentifier("alert.save")
-                .tint(Color.ink)
-                ShareLink(item: shareText(a)) { Label("Share", systemImage: "square.and.arrow.up") }.tint(Color.ink)
+                ShareLink(item: shareText(a)) { Label("Share", systemImage: "square.and.arrow.up") }
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
                     .accessibilityIdentifier("alert.delete")
             }
@@ -1460,8 +1458,8 @@ struct AlertDetailView: View {
                 .padding(.vertical, 6)
         }
         .buttonStyle(.borderedProminent)
-        .tint(picked ? Color.ink : Color(uiColor: .tertiarySystemFill))
-        .foregroundStyle(picked ? Color.onInk : Color.ink)
+        .tint(picked ? Color.blue : Color(uiColor: .tertiarySystemFill))
+        .foregroundStyle(picked ? Color.white : Color.blue)
         .buttonBorderShape(.capsule)
         .accessibilityAddTraits(picked ? .isSelected : [])
         .animation(.easeInOut(duration: 0.24), value: picked) // the colour fades in and out, rather than jumping
