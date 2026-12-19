@@ -700,3 +700,11 @@ html.framed .nav { top: var(--frame); }
 html.desktop-app, html.desktop-app * { scrollbar-width: none; }
 html.desktop-app ::-webkit-scrollbar { display: none; }
 .num { transform-origin: 0 50%; } /* a live update pop (app.js arrived) grows from the start of the number */
+
+/* What ReThink is, in index.html for search engines and AI assistants that don't run JavaScript; hidden when it runs. */
+.js .about { display: none; }
+.about { max-width: 640px; margin: 0 auto; padding: 40px 20px 56px; line-height: 1.55; color: var(--label); }
+.about h1 { font-size: 34px; margin: 0 0 12px; }
+.about h2 { font-size: 20px; margin: 28px 0 8px; }
+.about li { margin-bottom: 8px; }
+.about a { color: inherit; }

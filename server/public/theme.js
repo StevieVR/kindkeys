@@ -24,4 +24,6 @@
   };
   dark.addEventListener("change", apply);
   apply();
+  // JavaScript runs: the plain description in index.html (for readers that don't run it) stays hidden.
+  document.documentElement.classList.add("js");
 })();
