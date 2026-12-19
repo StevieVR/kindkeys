@@ -1842,7 +1842,7 @@ class ParentActivity : IosActivity() {
             }
             action("Delete Account", destructive = true) { deleteAccount() }
         }
-        p.text("ReThink ${com.kindkeys.app.data.Sync.appVersion(this)}", 13f, R.color.muted, center = true)
+        p.text("ReThink ${com.kindkeys.app.data.Sync.appVersion(this)} (built ${com.kindkeys.app.BuildConfig.BUILT})", 13f, R.color.muted, center = true)
     }
 
     // ---- profiles ---------------------------------------------------------------------------------------

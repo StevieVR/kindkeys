@@ -1,3 +1,7 @@
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 plugins {
     id("com.android.application")
 }
@@ -31,12 +35,15 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = "2.0.0"
+        // When this copy was built, shown at the foot of Settings, so which one is on a phone can be told.
+        buildConfigField("String", "BUILT", "\"" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.UK)) + "\"")
         // The names Firebase looks for when the app starts.
         firebase?.forEach { (name, value) -> resValue("string", name, value) }
     }
 
     buildFeatures {
         resValues = true
+        buildConfig = true
     }
 
     buildTypes {

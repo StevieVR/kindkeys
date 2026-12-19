@@ -225,6 +225,12 @@ object Greeting {
         val first = name?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.takeIf { it.isNotEmpty() }
         return if (first != null) "$hello, $first" else hello
     }
+
+    /** The fingerprint screen's words, as on iPhone's Face ID screen: "Welcome back" and their first name. */
+    fun welcome(name: String?): String {
+        val first = name?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.takeIf { it.isNotEmpty() }
+        return if (first != null) "Welcome back, $first" else "Welcome back"
+    }
 }
 
 /**
@@ -257,7 +263,7 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
     private val ticker = Runnable { tick() }
     /** Their picture and a hello, while a fingerprint or face is asked for: gone once that doesn't work. */
     private var greeting: View? = null
-    private val hello = Greeting.line(if (isParent) prefs.myName else prefs.childName)
+    private val hello = Greeting.welcome(if (isParent) prefs.myName else prefs.childName)
 
     init {
         setBackgroundColor(a.col(R.color.bg))
@@ -329,27 +335,32 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
         }
         column.addView(forgot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, a.dp(48)).apply { topMargin = a.dp(12); bottomMargin = a.dp(12) })
 
-        // Opening ReThink with a fingerprint or face on: their picture and a hello above Android's own prompt.
+        // Opening ReThink with a fingerprint or face on: their picture and "Welcome back" in the middle while Android
+        // asks, as on iPhone's Face ID screen. Android's own prompt has the Use Passcode button; a tap here asks again.
         if (mode == Mode.UNLOCK && bioOn) greeting = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setBackgroundColor(a.col(R.color.bg))
             isClickable = true
-            addView(View(a), LinearLayout.LayoutParams(1, 0, 0.6f))
-            addView(a.avatar(if (isParent) prefs.myName else prefs.childName, 96, if (isParent) prefs.myPhoto else prefs.childPhoto))
+            setOnClickListener { biometric() }
+            // TalkBack still offers the passcode, as VoiceOver does on iPhone.
+            val usePasscode = View.generateViewId()
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(usePasscode, "Use Passcode"))
+                }
+                override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean =
+                    if (action == usePasscode) { showKeypad(); true } else super.performAccessibilityAction(host, action, args)
+            }
+            addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
+            addView(a.avatar(if (isParent) prefs.myName else prefs.childName, 84, if (isParent) prefs.myPhoto else prefs.childPhoto))
             addView(TextView(a).apply {
-                text = hello; textSize = 28f; typeface = Fonts.regular; setTextColor(a.col(R.color.ink)); gravity = Gravity.CENTER
+                text = hello; textSize = 24f; typeface = Fonts.bold; setTextColor(a.col(R.color.ink)); gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = a.dp(20); marginStart = a.dp(32); marginEnd = a.dp(32)
+                topMargin = a.dp(18); marginStart = a.dp(32); marginEnd = a.dp(32)
             })
-            addView(View(a), LinearLayout.LayoutParams(1, 0, 1.4f))
-            addView(TextView(a).apply {
-                text = "Use Passcode"; textSize = 14f; typeface = Fonts.medium; setTextColor(a.col(R.color.ink)); gravity = Gravity.CENTER
-                background = a.ripple(Color.TRANSPARENT, a.dpf(100f))
-                setPadding(a.dp(16), 0, a.dp(16), 0)
-                isClickable = true
-                setOnClickListener { showKeypad() }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, a.dp(48)).apply { bottomMargin = a.dp(12) })
+            addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
         }.also { addView(it, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
 
         setOnApplyWindowInsetsListener { v, insets ->
@@ -552,7 +563,9 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
     }
 
     private fun biometric() {
-        if (!bioOn || closing || !isAttachedToWindow) return
+        if (closing || !isAttachedToWindow) return
+        // Fingerprint turned off since (or no longer set up): straight to the keypad, never stuck on the greeting.
+        if (!bioOn) return showKeypad()
         Biometrics.ask(a, "Unlock ReThink", ok = { if (!closing) unlocked() }, no = { showKeypad() })
     }
 
