@@ -41,6 +41,9 @@ final class ReThinkParentTests: XCTestCase {
             password.tap()
             password.typeText("correct horse battery")
         }
+        // Continue waits for the terms to be agreed to.
+        XCTAssertFalse(app.buttons["account.submit"].isEnabled)
+        tap("account.agree", "the box agreeing to the terms")
         shot("parent-create-account")
         tap("account.submit", "the Continue button")
 
@@ -80,9 +83,6 @@ final class ReThinkParentTests: XCTestCase {
         type("child.name", "Alex")
         shot("parent-add-child")
         tap("child.add", "the Add button")
-        expect(app.buttons["features.next"], "the Choose What's On page", timeout: 20)
-        shot("parent-choose-features")
-        tap("features.next", "the Next button")
         expect(app.staticTexts["link.code"], "the link code", timeout: 20)
         sleep(1)
         shot("parent-link-code")

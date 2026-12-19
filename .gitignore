@@ -1,6 +1,6 @@
-# Training data and outputs (large; re-created by ml/train.py)
-ml/data/raw/
-ml/out/
+# Training data and outputs (large; re-created by checks/train.py)
+checks/data/raw/
+checks/out/
 __pycache__/
 
 # Server database (has family keys and alerts)

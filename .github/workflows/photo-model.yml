@@ -1,7 +1,7 @@
 name: Photo check model
 
 # Downloads GantMan's open nsfw_model (MIT) and turns it into the small models the apps use to check pictures
-# on the phone (Android: TFLite; iPhone: Core ML) and in ReThink for Computers (ONNX), each checked against the original. Pictures never leave the
+# on the phone (Android: TensorFlow Lite; iPhone: Apple's model format) and in ReThink for Computers (ONNX), each checked against the original. Pictures never leave the
 # phone; this only makes the model files. Run by hand:
 #   gh workflow run photo-model.yml [-f models=computer]
 on:
@@ -38,7 +38,7 @@ jobs:
       - name: Convert for Android
         run: |
           pip install --quiet "tensorflow-cpu==2.15.1" "tensorflow-hub==0.16.1" pillow
-          python ml/photo/convert.py src out tflite
+          python checks/photo/convert.py src out tflite
           cp src/LICENSE.md out/nsfw_model-LICENSE.md
       - uses: actions/upload-artifact@v4
         with:
@@ -63,7 +63,7 @@ jobs:
       - name: Convert for iPhone
         run: |
           pip install --quiet "tensorflow==2.15.1" "tensorflow-hub==0.16.1" "coremltools==8.1" pillow
-          python ml/photo/convert.py src out coreml
+          python checks/photo/convert.py src out coreml
           cp src/LICENSE.md out/nsfw_model-LICENSE.md
       - uses: actions/upload-artifact@v4
         with:
@@ -91,7 +91,7 @@ jobs:
       - name: Convert for computers
         run: |
           pip install --quiet "tensorflow-cpu==2.15.1" "tensorflow-hub==0.16.1" "tf2onnx==1.16.1" "onnx==1.16.2" "onnxruntime==1.18.1" "numpy<2" pillow
-          python ml/photo/convert.py src out onnx
+          python checks/photo/convert.py src out onnx
           cp src/LICENSE.md out/nsfw_model-LICENSE.md
       - uses: actions/upload-artifact@v4
         with:

@@ -9,8 +9,8 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "label": "main",
-        "title": "ReThink",
+        "label": "setup",
+        "title": "ReThink: iPhone Checks",
         "width": 480,
         "height": 700,
         "minWidth": 380,
@@ -27,11 +27,19 @@
     "active": true,
     "targets": "all",
     "category": "Utility",
-    "shortDescription": "Checks your child's iPhone for worrying messages",
-    "longDescription": "ReThink for Computers backs up your child's iPhone over Wi-Fi, encrypted, and checks its messages on this computer. Only alerts are sent to ReThink.",
+    "shortDescription": "ReThink's dashboard, and checks for your child's iPhone",
+    "longDescription": "ReThink for Computers shows your family's ReThink dashboard, and can back up your child's iPhone over Wi-Fi, encrypted, and check its messages and pictures on this computer. Only alerts are sent to ReThink.",
     "copyright": "ReThink",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "resources": ["resources/*"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": [
+      "resources/*"
+    ],
     "macOS": {
       "minimumSystemVersion": "11.0",
       "signingIdentity": "-"

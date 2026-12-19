@@ -2,9 +2,9 @@
 Text normalisation + feature hashing for the KindKeys message classifier.
 
 THIS FILE IS THE SPEC. The exact same steps are re-implemented in
-  android/app/src/main/java/com/kindkeys/app/ml/ToxicityClassifier.kt
+  android/app/src/main/java/com/kindkeys/app/check/ToxicityClassifier.kt
   ios/Shared/ToxicityClassifier.swift
-and checked against ml/out/parity_vectors.json by unit tests on both platforms.
+and checked against checks/out/parity_vectors.json by unit tests on both platforms.
 If you change anything here, change it there too and retrain.
 
 Steps

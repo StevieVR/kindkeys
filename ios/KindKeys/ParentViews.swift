@@ -230,7 +230,7 @@ struct AddChildView: View {
                 }
             }
             .navigationDestination(item: $created) { child in
-                ChooseFeaturesView(child: child) { dismiss() }
+                LinkPhoneView(child: child) { dismiss() }
             }
         }
     }
@@ -253,108 +253,6 @@ struct AddChildView: View {
 }
 
 // MARK: - Linking a phone
-
-/// Shows a QR code and a 6-digit code for the child's phone, then asks the parent to approve it.
-/// Straight after Add Child: everything ReThink can do on the child's phone, on or off, before a phone is linked.
-struct ChooseFeaturesView: View {
-    let child: Child
-    let done: () -> Void
-    @EnvironmentObject private var model: AppModel
-    @State private var policy: Policy?
-    @State private var busy = false
-    @State private var error: String?
-    @State private var linking = false
-
-    init(child: Child, done: @escaping () -> Void) {
-        self.child = child
-        self.done = done
-        _policy = State(initialValue: child.policy)
-    }
-
-    var body: some View {
-        Form {
-            Section {
-                Text("You can change these later on \(child.name)'s page.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-            }
-            if let p = Binding($policy) {
-                Section {
-                    Toggle(isOn: p.warns) { SettingsRow(symbol: "hand.raised.fill", title: "Message Warnings") }
-                    Toggle(isOn: p.keyboard.alerts) { SettingsRow(symbol: "exclamationmark.bubble.fill", title: "Hurtful Message Alerts") }
-                    Toggle(isOn: p.keyboard.wellbeing) { SettingsRow(symbol: "heart.fill", title: "Wellbeing Alerts") }
-                    Toggle(isOn: p.incomingOn) { SettingsRow(symbol: "tray.and.arrow.down.fill", title: "Incoming Messages", value: "Android") }
-                    Toggle(isOn: p.photosOn) { SettingsRow(symbol: "photo.fill", title: "Photo Checks") }
-                } header: {
-                    Text("Messages")
-                } footer: {
-                    Text("Wellbeing Alerts tell you if \(child.name) seems to be struggling. Photo Checks tell you if a new picture on their phone may show nudity; the picture never leaves the phone.")
-                }
-                Section {
-                    Toggle(isOn: p.dailyLimitsOn) { SettingsRow(symbol: "hourglass", title: "Daily Limits") }
-                    Toggle(isOn: p.screenTime.downtime.enabled) { SettingsRow(symbol: "moon.fill", title: "Downtime") }
-                    Toggle(isOn: p.screenTime.schoolTime.enabled) { SettingsRow(symbol: "graduationcap.fill", title: "School Time") }
-                    Toggle(isOn: p.apps.approveNew) { SettingsRow(symbol: "checkmark.seal.fill", title: "Ask to Use New Apps") }
-                } header: {
-                    Text("Screen Time")
-                } footer: {
-                    Text("Daily limits start at 2 hours on school days and 3 at weekends.")
-                }
-                Section {
-                    Toggle(isOn: p.web.blockAdult) { SettingsRow(symbol: "hand.raised.slash.fill", title: "Block Adult Websites") }
-                    Toggle(isOn: p.web.safeSearch) { SettingsRow(symbol: "magnifyingglass", title: "SafeSearch") }
-                    Toggle(isOn: p.searchAlertsOn) { SettingsRow(symbol: "exclamationmark.magnifyingglass", title: "Worrying Searches") }
-                } header: {
-                    Text("Websites")
-                } footer: {
-                    Text("You're told about worrying searches straight away.")
-                }
-                Section {
-                    Toggle(isOn: p.location.enabled) { SettingsRow(symbol: "location.fill", title: "Share Location") }
-                    Toggle(isOn: p.placeAlertsOn) { SettingsRow(symbol: "mappin.circle.fill", title: "Arrive & Leave Alerts") }
-                } header: {
-                    Text("Location")
-                } footer: {
-                    Text("For places you add, like Home or School.")
-                }
-                Section {
-                    Toggle(isOn: p.sosButton) { SettingsRow(symbol: "sos.circle.fill", title: "SOS Button") }
-                    Toggle(isOn: p.requestsOn) { SettingsRow(symbol: "hand.raised.fill", title: "Requests") }
-                    Toggle(isOn: p.uninstallProtection) { SettingsRow(symbol: "lock.fill", title: "Uninstall Protection", value: "Android") }
-                } header: {
-                    Text("On \(child.name)'s Phone")
-                } footer: {
-                    Text("Requests let \(child.name) ask for more time, an app or a website.")
-                }
-            }
-            if let error { Section { ErrorText(message: error) } }
-        }
-        .navigationTitle("Choose What's On")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Next") { Task { await next() } }
-                    .disabled(busy)
-                    .accessibilityIdentifier("features.next")
-            }
-        }
-        .navigationDestination(isPresented: $linking) { LinkPhoneView(child: child, done: done) }
-    }
-
-    private func next() async {
-        guard let token = model.token else { return }
-        guard let policy else { linking = true; return }
-        busy = true
-        defer { busy = false }
-        do {
-            try await model.api.put("/v1/children/\(child.id)/policy", token: token, value: ["policy": policy])
-            linking = true
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-}
 
 struct LinkPhoneView: View {
     let child: Child
@@ -1166,7 +1064,16 @@ struct AlertType {
         "notice": AlertType(title: "Notice", symbol: "shield.fill", tips: [:]),
     ]
 
-    static func of(_ a: AlertItem) -> AlertType { all[a.category ?? ""] ?? all["bullying"]! }
+    static func of(_ a: AlertItem) -> AlertType { all[category(a)]! }
+    /// What an alert is about, worked out as the server does when it didn't say, so a notice is never called Bullying.
+    static func category(_ a: AlertItem) -> String {
+        if let c = a.category, all[c] != nil { return c }
+        if a.level == "sos" || a.kind == "sos" { return "sos" }
+        if a.kind == "place" { return "places" }
+        if a.kind == "photo" { return "nudity" }
+        if a.level == "info" { return "notice" }
+        return a.level == "wellbeing" ? "mental_health" : "bullying"
+    }
     /// Which way it went: something the child sent, something they got, or a search.
     static func way(_ a: AlertItem) -> String { a.kind == "incoming" ? "received" : a.kind == "search" ? "search" : "sent" }
     static func tips(_ a: AlertItem) -> [String] { let t = of(a).tips; return t[way(a)] ?? t["any"] ?? t["sent"] ?? [] }
@@ -1236,14 +1143,22 @@ struct AlertsList: View {
     /// The one just opened from Unread: it stays in that list until the list is shown afresh.
     @State private var justRead: Int?
 
-    private var mine: [AlertItem] { model.alerts.filter { childId == nil || $0.childId == childId } }
+    /// The child the list is showing, when it's for the whole family.
+    @State private var child: String?
+    private var kids: [Child] {
+        guard childId == nil else { return [] }
+        return (model.family?.children ?? []).filter { k in model.alerts.contains { $0.childId == k.id } }
+    }
+    private var mine: [AlertItem] {
+        model.alerts.filter { childId != nil ? $0.childId == childId : child == nil || $0.childId == child }
+    }
     private var unread: Int { mine.filter { $0.seen != true }.count }
     /// Nothing's come yet: the family is still loading.
     private var loading: Bool { mine.isEmpty && model.family == nil && model.loadError == nil }
-    private var types: [String] { AlertType.order.filter { k in mine.contains { $0.category == k } } }
+    private var types: [String] { AlertType.order.filter { k in mine.contains { AlertType.category($0) == k } } }
     private var items: [AlertItem] {
         mine.filter { a in
-            (show == "unread" ? (a.seen != true || a.id == justRead) : show == "saved" ? a.saved == true : true) && (type == nil || a.category == type)
+            (show == "unread" ? (a.seen != true || a.id == justRead) : show == "saved" ? a.saved == true : true) && (type == nil || AlertType.category(a) == type)
         }
         .sorted { oldest ? when($0) < when($1) : when($0) > when($1) }
     }
@@ -1263,7 +1178,7 @@ struct AlertsList: View {
                         HStack(alignment: .top, spacing: 12) {
                             RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(uiColor: .systemGray5)).frame(width: 40, height: 40)
                             VStack(alignment: .leading, spacing: 3) {
-                                HStack { Text(i % 2 == 0 ? "Bullying" : "Mental Health").font(.headline); Spacer(); Text("3:11 PM").font(.footnote) }
+                                HStack(spacing: 6) { Text(i % 2 == 0 ? "Bullying" : "Mental Health").font(.headline); Text("3:11 PM").font(.footnote) }
                                 Text("Name · Message in an app").font(.footnote)
                                 Text(i % 2 == 0 ? "A message that was sent today" : "A search from this afternoon").font(.subheadline)
                             }
@@ -1319,6 +1234,12 @@ struct AlertsList: View {
                     Menu {
                         Button { Task { await model.readAllAlerts(childId: childId) } } label: { Label("Mark All as Read", systemImage: "envelope.open") }
                             .disabled(unread == 0)
+                        if kids.count > 1 {
+                            Picker("Child", selection: $child) {
+                                Text("All Children").tag(String?.none)
+                                ForEach(kids) { k in Label(k.name, systemImage: "person").tag(String?.some(k.id)) }
+                            }
+                        }
                         if types.count > 1 {
                             Picker("Type", selection: $type) {
                                 Text("All Types").tag(String?.none)
@@ -1330,7 +1251,7 @@ struct AlertsList: View {
                             Label("Oldest First", systemImage: "arrow.up").tag(true)
                         }
                     } label: {
-                        Label("Filter", systemImage: type == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        Label("Filter", systemImage: type == nil && child == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     }
                     .accessibilityIdentifier("alerts.filter")
                 }
@@ -1369,9 +1290,8 @@ struct AlertRow: View {
                 HStack(spacing: 6) {
                     if alert.seen != true { Circle().fill(Color.blue).frame(width: 9, height: 9).accessibilityLabel("New") }
                     Text(type.title).font(.headline).foregroundStyle(alert.isSOS ? Color.red : Color.ink)
-                    Spacer(minLength: 4)
-                    if alert.saved == true { Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Saved") }
                     Text(dateFrom(ms: alert.occurredAt ?? alert.receivedAt).formatted(date: .omitted, time: .shortened)).font(.footnote).foregroundStyle(.secondary)
+                    if alert.saved == true { Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Saved") }
                 }
                 Text(AlertType.subtitle(alert)).font(.footnote).foregroundStyle(.secondary)
                 if !alert.message.isEmpty {

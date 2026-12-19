@@ -132,7 +132,8 @@ class ParentActivity : IosActivity() {
         }
         render()
         intent.getIntExtra("scroll", 0).takeIf { it > 0 }?.let { page?.scrollTo(it) }
-        if (intent.getBooleanExtra("welcome", false)) setNotifications(true)
+        // Alerts and requests show as notifications from the start, on every parent's phone, unless they turn them off.
+        if (!prefs.parentNotificationsSet) { prefs.parentNotificationsSet = true; setNotifications(true) }
         else Push.sendParentSoon(this) // so an SOS reaches this phone in seconds (only calls the server if something changed)
     }
 
@@ -378,60 +379,10 @@ class ParentActivity : IosActivity() {
                 born?.let { body.put("birthDate", it) }
                 call({ a, t -> a.post("/v1/children", t, body) }) { j ->
                     refresh()
-                    open { chooseFeatures(j.getJSONObject("child")) }
+                    open { linkPhone(j.getJSONObject("child")) }
                 }
             },
         ), listOf(name, date))
-    }
-
-    /** Straight after Add Child: everything ReThink can do on the child's phone, on or off, before a phone is linked. */
-    private fun chooseFeatures(child: JSONObject) {
-        val id = child.getString("id")
-        val name = child.optString("name")
-        val policy = child.optJSONObject("policy") ?: JSONObject().also { child.put("policy", it) }
-        fun group(k: String) = policy.optJSONObject(k) ?: JSONObject().also { policy.put(k, it) }
-        val kb = group("keyboard"); val st = group("screenTime"); val apps = group("apps")
-        val web = group("web"); val loc = group("location"); val phone = group("phone")
-        fun schedule(k: String) = st.optJSONObject(k) ?: JSONObject().also { st.put(k, it) }
-        val p = page(Page(this, "Choose What's On", back = { close() }))
-        p.subtitle("You can change these later on $name's page.")
-        p.section("Messages") {
-            toggle("Message Warnings", kb.optBoolean("warn", true), icon("hand"), sub = "Asks “Are you sure?” before a hurtful message is sent") { kb.put("warn", it) }
-            toggle("Hurtful Message Alerts", kb.optBoolean("alerts", true), icon("exclamationmark.triangle"), sub = "Tells you when one is sent anyway") { kb.put("alerts", it) }
-            toggle("Wellbeing Alerts", kb.optBoolean("wellbeing", true), icon("heart"), sub = "Tells you if $name seems to be struggling") { kb.put("wellbeing", it) }
-            toggle("Incoming Messages", kb.optBoolean("incoming"), icon("tray"), sub = "Android: checks messages $name receives for bullying") { kb.put("incoming", it) }
-            toggle("Photo Checks", kb.optBoolean("photos"), icon("photo"), sub = "Tells you if a new picture on $name's phone may show nudity. The picture never leaves the phone.") { kb.put("photos", it) }
-        }
-        p.section("Screen Time") {
-            toggle("Daily Limits", st.optBoolean("enabled"), icon("hourglass"), sub = "2 hours on school days, 3 at weekends") { on -> st.put("enabled", on); if (on) startingLimits(st) }
-            toggle("Downtime", schedule("downtime").optBoolean("enabled"), icon("moon"), sub = "Bedtime, 9 pm to 7 am") { schedule("downtime").put("enabled", it) }
-            toggle("School Time", schedule("schoolTime").optBoolean("enabled"), icon("book"), sub = "Lessons, 8:30 am to 3 pm on weekdays") { schedule("schoolTime").put("enabled", it) }
-            toggle("Ask to Use New Apps", apps.optBoolean("approveNew"), icon("checkmark.seal")) { apps.put("approveNew", it) }
-        }
-        p.section("Websites") {
-            toggle("Block Adult Websites", web.optBoolean("blockAdult", true), icon("shield")) { web.put("blockAdult", it) }
-            toggle("SafeSearch", web.optBoolean("safeSearch", true), icon("globe")) { web.put("safeSearch", it) }
-            toggle("Worrying Searches", web.optBoolean("searchAlerts", true), icon("magnifyingglass"), sub = "Tells you about worrying ones straight away") { web.put("searchAlerts", it) }
-        }
-        p.section("Location") {
-            toggle("Share Location", loc.optBoolean("enabled"), icon("location")) { loc.put("enabled", it) }
-            toggle("Arrive & Leave Alerts", loc.optBoolean("placeAlerts", true), icon("mappin"), sub = "For places you add, like Home or School") { loc.put("placeAlerts", it) }
-        }
-        p.section("On $name's Phone") {
-            toggle("SOS Button", phone.optBoolean("sos", true), icon("sos"), sub = "Tells you right away, with where the phone is") { phone.put("sos", it) }
-            toggle("Requests", phone.optBoolean("requests", true), icon("bubble"), sub = "$name can ask for more time, an app or a website") { phone.put("requests", it) }
-            toggle("Uninstall Protection", phone.optBoolean("uninstallProtection", true), icon("lock"), sub = "Android: you're told if ReThink is removed") { phone.put("uninstallProtection", it) }
-        }
-        p.button("Continue") { b ->
-            b.enabled(false)
-            val t = token ?: return@button signOut()
-            val a = api
-            bg({ a.put("/v1/children/$id/policy", t, JSONObject().put("policy", policy)) }) { r ->
-                b.enabled(true)
-                r.onSuccess { open { linkPhone(child) } }
-                    .onFailure { iosAlert("Something Went Wrong", friendly(it), listOf(AlertButton("OK"))) }
-            }
-        }
     }
 
     /** Daily limits being turned on with no hours chosen yet: 2 hours on school days, 3 at weekends. */
@@ -1394,6 +1345,9 @@ class ParentActivity : IosActivity() {
     /** How the alerts list is shown: which ones, which type, newest or oldest first. Kept while the app is open. */
     private var alertShow = "all"
     private var alertFilter: String? = null
+    private fun childrenOf(): List<JSONObject> = family?.optJSONArray("children")?.let { l -> (0 until l.length()).map { l.getJSONObject(it) } } ?: emptyList()
+    /** The child the Alerts tab is showing, or null for all of them. */
+    private var alertChild: String? = null
     private var alertOldest = false
     /** The alert just opened from the Unread list: it stays in that list until the list is drawn afresh. */
     private var justRead = -1L
@@ -1431,23 +1385,29 @@ class ParentActivity : IosActivity() {
     }
 
     private fun alertList(p: Page, childId: String?) {
-        val mine = alertsOf(childId)
+        val all = alertsOf(childId)
+        val kids = if (childId != null) emptyList() else childrenOf().filter { k -> all.any { it.optString("childId") == k.optString("id") } }
+        if (alertChild != null && kids.none { it.optString("id") == alertChild }) alertChild = null
+        val mine = all.filter { alertChild == null || it.optString("childId") == alertChild }
         if (mine.isEmpty() && family == null && loadError == null) { p.loading(Bones.ALERTS); return }
         if (mine.isEmpty()) {
             p.hero("bell", "No Alerts", "Alerts about hurtful messages, searches, SOS and places show up here.", tint = R.color.muted, still = true)
             return
         }
-        val types = ALERT_TYPES.keys.filter { k -> mine.any { it.optString("category") == k } }
+        val types = ALERT_TYPES.keys.filter { k -> mine.any { categoryOf(it) == k } }
         if (alertFilter != null && alertFilter !in types) alertFilter = null
         val list = mine.filter { a ->
             (when (alertShow) { "unread" -> !a.optBoolean("seen") || a.optLong("id") == justRead; "saved" -> a.optBoolean("saved"); else -> true }) &&
-                (alertFilter == null || a.optString("category") == alertFilter)
+                (alertFilter == null || categoryOf(a) == alertFilter)
         }.let { l -> if (alertOldest) l.sortedBy { whenOf(it) } else l.sortedByDescending { whenOf(it) } }
         val unread = mine.count { !it.optBoolean("seen") }
 
         // Material's filter chips, in a row that scrolls sideways, edge to edge.
         val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), 0, dp(16), 0) }
         fun chip(label: String, on: Boolean, symbol: String? = null, click: () -> Unit) = chips.addView(filterChip(label, on, symbol, click))
+        if (kids.size > 1) for (k in kids) k.optString("id").let { id ->
+            chip(k.optString("name"), alertChild == id, "person") { alertChild = if (alertChild == id) null else id; redrawAlerts(childId) }
+        }
         chip("All", alertShow == "all" && alertFilter == null) { alertShow = "all"; alertFilter = null; redrawAlerts(childId) }
         chip(if (unread > 0) "Unread $unread" else "Unread", alertShow == "unread") { alertShow = if (alertShow == "unread") "all" else "unread"; justRead = -1; redrawAlerts(childId) }
         chip("Saved", alertShow == "saved", "bookmark") { alertShow = if (alertShow == "saved") "all" else "saved"; redrawAlerts(childId) }
@@ -1479,22 +1439,37 @@ class ParentActivity : IosActivity() {
         val seen = a.optBoolean("seen")
         val time = Instant.ofEpochMilli(whenOf(a)).atZone(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
         val preview = if (a.optString("kind") == "photo") "A picture that may show nudity" else a.optString("message")
-        val r = s.row(t.title, value = time, sub = listOfNotNull(a.str("childName"), whereOf(a)).joinToString(" · ") + if (preview.isNotEmpty()) "\n$preview" else "",
+        val r = s.row(t.title, sub = listOfNotNull(a.str("childName"), whereOf(a)).joinToString(" · ") + if (preview.isNotEmpty()) "\n$preview" else "",
             icon = alertMark(a), chevron = true, bold = !seen, titleColor = if (a.optString("level") == "sos") R.color.danger else R.color.ink, onClick = open)
         r.gravity = Gravity.TOP
         val texts = r.getChildAt(1) as LinearLayout
         (texts.getChildAt(1) as TextView).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END }
-        // A new one has a dot before its title; a saved one, a bookmark after it.
+        // A new one has a dot before its title; the time follows the title, and a saved one has a bookmark after that.
         (texts.getChildAt(0) as TextView).apply {
             val dot = if (seen) null else android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(col(R.color.ink)); setSize(dp(8), dp(8))
             }
-            val mark = if (a.optBoolean("saved")) Glyph(this@ParentActivity, "bookmark", col(R.color.muted), filled = true).apply { setBounds(0, 0, dp(16), dp(16)) } else null
             dot?.setBounds(0, 0, dp(8), dp(8))
-            setCompoundDrawablesRelative(dot, null, mark, null)
+            setCompoundDrawablesRelative(dot, null, null, null)
             compoundDrawablePadding = dp(8)
+            val line = android.text.SpannableStringBuilder(t.title).append("  ")
+            val from = line.length
+            line.append(time)
+            line.setSpan(android.text.style.ForegroundColorSpan(col(R.color.muted)), from, line.length, 0)
+            line.setSpan(android.text.style.AbsoluteSizeSpan(13, true), from, line.length, 0)
+            line.setSpan(object : android.text.style.MetricAffectingSpan() {
+                override fun updateMeasureState(p: android.text.TextPaint) { p.typeface = Fonts.regular }
+                override fun updateDrawState(p: android.text.TextPaint) { p.typeface = Fonts.regular }
+            }, from, line.length, 0)
+            if (a.optBoolean("saved")) {
+                val mark = Glyph(this@ParentActivity, "bookmark", col(R.color.muted), filled = true).apply { setBounds(0, 0, dp(14), dp(14)) }
+                line.append("  ")
+                val at = line.length
+                line.append("\u00A0")
+                line.setSpan(android.text.style.ImageSpan(mark, android.text.style.DynamicDrawableSpan.ALIGN_BASELINE), at, line.length, 0)
+            }
+            text = line
         }
-        (r.getChildAt(2) as? TextView)?.setPadding(0, dp(2), 0, 0)
         r.contentDescription = (if (seen) "" else "New: ") + "${t.title}, ${whereOf(a)}, $time"
     }
 
@@ -1563,7 +1538,20 @@ class ParentActivity : IosActivity() {
 
     private fun JSONObject.str(k: String): String? = if (has(k) && !isNull(k)) optString(k).ifEmpty { null } else null
 
-    private fun typeOf(a: JSONObject) = ALERT_TYPES[a.optString("category")] ?: ALERT_TYPES.getValue("bullying")
+    private fun typeOf(a: JSONObject) = ALERT_TYPES.getValue(categoryOf(a))
+    /** What an alert is about, worked out as the server does when it didn't say, so a notice is never called Bullying. */
+    private fun categoryOf(a: JSONObject): String {
+        a.optString("category").takeIf { it in ALERT_TYPES }?.let { return it }
+        val level = a.optString("level"); val kind = a.optString("kind")
+        return when {
+            level == "sos" || kind == "sos" -> "sos"
+            kind == "place" -> "places"
+            kind == "photo" -> "nudity"
+            level == "info" -> "notice"
+            level == "wellbeing" -> "mental_health"
+            else -> "bullying"
+        }
+    }
     /** Which way it went: something the child sent, something they got, or a search. */
     private fun wayOf(a: JSONObject) = when (a.optString("kind")) { "incoming" -> "received"; "search" -> "search"; else -> "sent" }
     private fun tipsOf(a: JSONObject) = typeOf(a).tips.let { it[wayOf(a)] ?: it["any"] ?: it["sent"] ?: emptyList() }
@@ -1787,6 +1775,9 @@ class ParentActivity : IosActivity() {
         p.section("Privacy") {
             row("Privacy Policy", icon = icon("doc.text"), chevron = true) {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(prefs.serverUrl.trimEnd('/') + "/privacy.html"))) }
+            }
+            row("Terms of Service", icon = icon("doc.text"), chevron = true) {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(prefs.serverUrl.trimEnd('/') + "/terms.html"))) }
             }
             action("Download My Family's Data", icon = icon("download")) {
                 call({ a, t -> a.get("/v1/me/export", t) }) { j ->

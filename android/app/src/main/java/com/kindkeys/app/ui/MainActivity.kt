@@ -22,7 +22,7 @@ import android.widget.ImageView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.kindkeys.app.ml.PhotoCheck
+import com.kindkeys.app.check.PhotoCheck
 import com.kindkeys.app.R
 import com.kindkeys.app.data.Api
 import com.kindkeys.app.data.ApiException
@@ -151,27 +151,31 @@ class MainActivity : IosActivity() {
         if (signUp) {
             p.text("Use 8 or more characters for your password.", 14f, R.color.muted, bottom = 8)
                 .apply { setPadding(dp(16), 0, dp(16), 0) }
-            // Parents only, and the policy a tap away.
-            val policy = "Privacy Policy"
-            val words = android.text.SpannableString("By creating an account, you confirm you're 18 or over and have read the $policy.")
-            val at = words.indexOf(policy)
-            words.setSpan(object : android.text.style.ClickableSpan() {
-                override fun onClick(v: View) {
-                    runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(prefs.serverUrl.trimEnd('/') + "/privacy.html"))) }
-                }
-                override fun updateDrawState(ds: android.text.TextPaint) { ds.color = col(R.color.ink); ds.isUnderlineText = true }
-            }, at, at + policy.length, 0)
-            p.text(words, 14f, R.color.muted, bottom = 16).apply {
-                setPadding(dp(16), 0, dp(16), 0)
-                movementMethod = android.text.method.LinkMovementMethod.getInstance()
-            }
         }
+        // Parents only: a box to tick, agreeing to the terms and the privacy policy, each a tap away.
+        val agree = if (!signUp) null else android.widget.CheckBox(this).apply {
+            val words = android.text.SpannableString("I'm 18 or over and agree to the Terms of Service and Privacy Policy.")
+            for ((label, page) in listOf("Terms of Service" to "/terms.html", "Privacy Policy" to "/privacy.html")) {
+                val at = words.indexOf(label)
+                words.setSpan(object : android.text.style.ClickableSpan() {
+                    override fun onClick(v: View) {
+                        runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(prefs.serverUrl.trimEnd('/') + page))) }
+                    }
+                    override fun updateDrawState(ds: android.text.TextPaint) { ds.color = col(R.color.ink); ds.isUnderlineText = true }
+                }, at, at + label.length, 0)
+            }
+            text = words; textSize = 14f; setTextColor(col(R.color.muted)); typeface = Fonts.regular
+            movementMethod = android.text.method.LinkMovementMethod.getInstance()
+            buttonTintList = android.content.res.ColorStateList.valueOf(col(R.color.ink))
+            setPadding(dp(8), 0, 0, 0)
+        }.also { p.add(it, bottom = 16) }
         val err = p.error()
-        p.button(if (signUp) "Continue" else "Sign In") { b ->
+        val go = p.button(if (signUp) "Continue" else "Sign In") { b ->
             b.enabled(false)
             val address = email.text.toString().trim()
             val body = JSONObject().put("email", address).put("password", password.text.toString())
             name?.let { body.put("name", it.text.toString().trim()) }
+            if (agree != null) body.put("acceptTerms", agree.isChecked)
             if (signUp) {
                 // A code goes to the email first, to show it's theirs: the account is made on the next page.
                 bg({ prefs.api.post("/v1/auth/signup/code", null, body) }) { r ->
@@ -187,6 +191,7 @@ class MainActivity : IosActivity() {
                     .onFailure { err.showError(friendly(it)) }
             }
         }
+        agree?.let { box -> go.enabled(false); box.setOnCheckedChangeListener { _, on -> go.enabled(on) } }
         if (!signUp) p.add(TextView(this).apply {
             text = "Forgot Password?"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(8)); setOnClickListener { hint(IosActivity.Move.PUSH); forgotPassword(email.text.toString().trim()) }

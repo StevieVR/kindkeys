@@ -5,6 +5,7 @@ pub mod api;
 pub mod backup;
 pub mod check;
 pub mod classifier;
+pub mod heic;
 pub mod iphone;
 pub mod messages;
 pub mod photos;

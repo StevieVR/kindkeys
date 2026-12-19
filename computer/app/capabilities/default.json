@@ -1,6 +1,11 @@
 {
   "identifier": "default",
-  "description": "The app's one window: its own commands, events, and opening at login.",
-  "windows": ["main"],
-  "permissions": ["core:default", "autostart:default"]
+  "description": "The setup window (this app's own pages): its commands, events, and opening at login. The dashboard window gets none.",
+  "windows": [
+    "setup"
+  ],
+  "permissions": [
+    "core:default",
+    "autostart:default"
+  ]
 }

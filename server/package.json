@@ -7,9 +7,10 @@
     "start": "node src/node.ts",
     "test": "node --test test/api.test.ts test/push.test.ts",
     "demo": "node scripts/demo.ts",
+    "release": "node scripts/release.ts",
     "db:create": "npx wrangler d1 create rethink",
     "db:migrate": "npx wrangler d1 migrations apply rethink --remote",
-    "deploy": "npx wrangler deploy && cd pages && npx wrangler pages deploy --branch main"
+    "deploy": "node scripts/release.ts && npx wrangler deploy && cd pages && npx wrangler pages deploy --branch main"
   },
   "engines": { "node": ">=22.18" }
 }

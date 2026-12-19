@@ -13,7 +13,7 @@ pub const NUDITY: f32 = 0.8;
 const MAX_BYTES: usize = 40 * 1024 * 1024;
 
 pub struct PhotoCheck {
-    model: TypedRunnableModel<TypedModel>,
+    model: Arc<TypedRunnableModel>,
 }
 
 /// drawings, hentai, neutral, porn, sexy.
@@ -33,7 +33,7 @@ impl PhotoCheck {
     pub fn chances_rgb(&self, rgb: &[f32]) -> TractResult<Chances> {
         let input: Tensor = tract_ndarray::Array4::from_shape_vec((1, SIZE, SIZE, 3), rgb.to_vec())?.into();
         let out = self.model.run(tvec!(input.into()))?;
-        let v = out[0].to_array_view::<f32>()?;
+        let v = out[0].to_plain_array_view::<f32>()?;
         let v: Vec<f32> = v.iter().copied().collect();
         if v.len() != 5 {
             return Err(TractError::msg(format!("the model gave {} answers, not 5", v.len())));
@@ -46,7 +46,9 @@ impl PhotoCheck {
         if file.len() > MAX_BYTES {
             return None;
         }
-        let img = image::load_from_memory(file).ok()?;
+        // HEIC (the iPhone camera's usual kind) is read with the computer's own HEIC support.
+        let jpeg = if crate::heic::is_heif(file) { Some(crate::heic::to_jpeg(file)?) } else { None };
+        let img = image::load_from_memory(jpeg.as_deref().unwrap_or(file)).ok()?;
         let small = img.resize_exact(SIZE as u32, SIZE as u32, image::imageops::FilterType::Triangle).to_rgb8();
         let rgb: Vec<f32> = small.as_raw().iter().map(|&b| b as f32 / 255.0).collect();
         self.chances_rgb(&rgb).ok()

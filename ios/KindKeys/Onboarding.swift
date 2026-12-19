@@ -82,6 +82,8 @@ struct AccountFormView: View {
     @State private var error: String?
     @State private var showForgot = false
     @State private var codeSent = false
+    /// The box for agreeing to the terms, which has to be ticked before an account can be made.
+    @State private var agreed = false
     @FocusState private var focus: Field?
     enum Field { case name, email, password }
 
@@ -94,16 +96,18 @@ struct AccountFormView: View {
         return mode == .signUp ? .newPassword : .password
     }
 
-    /// Parents only, with the privacy policy a tap away.
+    /// Parents only, with the terms and the privacy policy a tap away.
     private var agreement: AttributedString {
         let base = SharedStore.shared.api.base
-        let policy = base.hasPrefix("http") ? "[Privacy Policy](\(base)/privacy.html)" : "Privacy Policy"
-        let words = "By creating an account, you confirm you're 18 or over and have read the \(policy)."
+        let web = base.hasPrefix("http")
+        let terms = web ? "[Terms of Service](\(base)/terms.html)" : "Terms of Service"
+        let policy = web ? "[Privacy Policy](\(base)/privacy.html)" : "Privacy Policy"
+        let words = "I'm 18 or over and agree to the \(terms) and \(policy)."
         return (try? AttributedString(markdown: words)) ?? AttributedString(words)
     }
 
     private var ready: Bool {
-        email.contains("@") && password.count >= 8 && (mode == .signIn || !name.trimmingCharacters(in: .whitespaces).isEmpty)
+        email.contains("@") && password.count >= 8 && (mode == .signIn || (agreed && !name.trimmingCharacters(in: .whitespaces).isEmpty))
     }
 
     /// Laid out like the Android app's: a large title, the fields together in one card, a short note, and the
@@ -139,7 +143,19 @@ struct AccountFormView: View {
                     ErrorText(message: error)
                     if mode == .signUp {
                         Text("Use 8 or more characters for your password.")
-                        Text(agreement)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Button { agreed.toggle() } label: {
+                                Image(systemName: agreed ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(agreed ? Color.blue : Color.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Agree to the Terms of Service and Privacy Policy")
+                            .accessibilityAddTraits(agreed ? .isSelected : [])
+                            .accessibilityIdentifier("account.agree")
+                            Text(agreement)
+                        }
+                        .padding(.top, 4)
                     }
                 }
             }
@@ -182,7 +198,7 @@ struct AccountFormView: View {
             if mode == .signUp {
                 // A code goes to the email first, to show it's theirs: the account is made on the next page.
                 let _: Empty = try await api.post("/v1/auth/signup/code", token: nil,
-                    json: ["name": name, "email": email.trimmingCharacters(in: .whitespaces), "password": password])
+                    json: ["name": name, "email": email.trimmingCharacters(in: .whitespaces), "password": password, "acceptTerms": agreed])
                 codeSent = true
             } else {
                 let r: AuthReply = try await api.post("/v1/auth/signin", token: nil,
@@ -253,7 +269,7 @@ struct SignUpCodeView: View {
         .onAppear { focused = true }
     }
 
-    private var account: [String: String] { ["name": name, "email": email, "password": password] }
+    private var account: [String: Any] { ["name": name, "email": email, "password": password, "acceptTerms": true] }
 
     private func create() async {
         busy = true

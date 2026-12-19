@@ -62,7 +62,8 @@ const PAGE_HEADERS = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cache-Control": "no-store",
 };
-const publicDir = join(root, "public");
+// --public dist serves the release copy (scripts/release.ts), to check it.
+const publicDir = resolve(arg("public", join(root, "public")));
 
 const server = createServer(async (req, res) => {
   try {

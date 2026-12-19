@@ -4,7 +4,7 @@ import UIKit
 import Vision
 
 /// Photo Checks on a child's iPhone: new pictures are checked for nudity here, on the iPhone, with an open model
-/// (GantMan's nsfw_model, MIT; made small by ml/photo/convert.py). If one may show nudity, the parent gets an alert
+/// (GantMan's nsfw_model, MIT; made small by checks/photo/convert.py). If one may show nudity, the parent gets an alert
 /// saying only that. The picture is never sent anywhere, and nothing about the others is kept.
 /// Only while the parent has Photo Checks on and the child allowed ReThink to see all their photos. iOS lets ReThink look
 /// only while it's open or when iOS gives it a little time in the background, so pictures are checked then.

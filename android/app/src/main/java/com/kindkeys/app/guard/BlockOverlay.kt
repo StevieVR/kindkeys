@@ -286,7 +286,7 @@ class BlockOverlay(private val service: AccessibilityService) {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, // takes Back
-            PixelFormat.OPAQUE,
+            PixelFormat.TRANSLUCENT, // so it can fade; what it draws is never see-through
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             // The whole screen, under the status bar too, so the app behind doesn't show above it.
@@ -294,12 +294,19 @@ class BlockOverlay(private val service: AccessibilityService) {
             if (android.os.Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
         })
         view = frame
+        // It fades in, as the phone's own pop-ups do (unless the phone's animations are off).
+        if (!com.kindkeys.app.ui.Motion.reduced(ctx)) { frame.alpha = 0f; frame.animate().alpha(1f).setDuration(180).start() }
         Usage.coverShown(service) // what's behind isn't being used: it's left out of screen time
     }
 
+    /** Takes the screen away, fading it out (unless the phone's animations are off). */
     fun hide() {
         main.removeCallbacks(leaveLater)
-        view?.let { runCatching { wm.removeView(it) }; Usage.coverGone(service) }
+        view?.let { v ->
+            Usage.coverGone(service)
+            if (com.kindkeys.app.ui.Motion.reduced(ctx)) runCatching { wm.removeView(v) }
+            else v.animate().alpha(0f).setDuration(220).withEndAction { runCatching { wm.removeView(v) } }.start()
+        }
         view = null
         shownKey = null
         target = null

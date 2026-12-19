@@ -503,6 +503,9 @@ struct ParentSettingsTab: View {
                     if let policyURL = URL(string: model.api.base + "/privacy.html"), policyURL.scheme?.hasPrefix("http") == true {
                         Link(destination: policyURL) { SettingsRow(symbol: "hand.raised.fill", title: "Privacy Policy") }
                     }
+                    if let termsURL = URL(string: model.api.base + "/terms.html"), termsURL.scheme?.hasPrefix("http") == true {
+                        Link(destination: termsURL) { SettingsRow(symbol: "doc.text.fill", title: "Terms of Service") }
+                    }
                     Button { Task { await download() } } label: {
                         SettingsRow(symbol: "square.and.arrow.down.fill", title: "Download My Family's Data")
                     }

@@ -327,7 +327,14 @@ const ALERT_TYPES = {
   places: { title: "Places", icon: "map-pin", tips: {} },
   notice: { title: "Notice", icon: "shield", tips: {} },
 };
-const alertType = (a) => ALERT_TYPES[a.category] || ALERT_TYPES.bullying;
+/** An alert with what it's about, worked out as the server does when it didn't say, so a notice is never called Bullying. */
+function withCategory(a) {
+  if (ALERT_TYPES[a.category]) return a;
+  const c = a.level === "sos" || a.kind === "sos" ? "sos" : a.kind === "place" ? "places" : a.kind === "photo" ? "nudity"
+    : a.level === "info" ? "notice" : a.level === "wellbeing" ? "mental_health" : "bullying";
+  return { ...a, category: c };
+}
+const alertType = (a) => ALERT_TYPES[a.category] || ALERT_TYPES.notice;
 /** Which way it went: something the child sent, something they got, or a search. */
 const alertWay = (a) => (a.kind === "incoming" ? "received" : a.kind === "search" ? "search" : "sent");
 const alertTips = (a) => { const t = alertType(a).tips; return t[alertWay(a)] || t.any || t.sent || []; };
@@ -342,8 +349,6 @@ function alertWhere(a) {
   if (a.level === "info") return a.deviceName || "Notice";
   return `Message${a.recipient ? ` to ${a.recipient}` : ""}${app}`;
 }
-/** An alert's icon and where it came from, in words (for the places that show it small). */
-const alertKind = (a) => [alertType(a).icon, alertWhere(a)];
 const alertTime = (a) => a.occurredAt || a.receivedAt;
 /** A map icon that shows a place on ReThink's own map (where SOS was pressed, say), not in another app. */
 const mapLink = (lat, lon, title, at, sos) => h("button", {
@@ -1032,13 +1037,16 @@ function authPage(mode = "signin", sentTo = "", account = null) {
   const code = h("input", { type: "text", placeholder: "6-digit code", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7" });
   const submit = h("button", { class: "btn", type: "submit" }, { signup: "Continue", verify: "Create Account", forgot: "Send Code", code: "Reset Password" }[mode] ?? "Sign In");
   if (mode === "signup" && account) password.value = account.password;
+  // Agreeing to the terms: a box that has to be ticked before an account can be made.
+  const agree = h("input", { type: "checkbox", id: "agree", "aria-label": "I agree to the Terms of Service and Privacy Policy", checked: !!account?.acceptTerms, onchange: () => { submit.disabled = !agree.checked; } });
+  if (mode === "signup") submit.disabled = !agree.checked;
   const form = h("form", {
     onsubmit: async (e) => {
       e.preventDefault();
       submit.disabled = true;
       try {
         if (mode === "signup") {
-          const typed = { name: name.value, email: email.value.trim(), password: password.value };
+          const typed = { name: name.value, email: email.value.trim(), password: password.value, acceptTerms: agree.checked };
           await api("POST", "/v1/auth/signup/code", typed);
           move = "push";
           authPage("verify", typed.email, typed);
@@ -1067,9 +1075,10 @@ function authPage(mode = "signin", sentTo = "", account = null) {
     },
   },
   section(null, (mode === "code" ? [row(code), row(password)] : mode === "verify" ? [row(code)] : mode === "forgot" ? [row(email)]
-    : [mode === "signup" ? row(name) : null, row(email), row(password)]).filter(Boolean),
-    mode === "signup" ? ["By creating an account, you confirm you're 18 or over and have read the ",
-      h("a", { href: "/privacy.html", target: "_blank", rel: "noopener" }, "Privacy Policy"), "."] : null),
+    : [mode === "signup" ? row(name) : null, row(email), row(password),
+      mode === "signup" ? h("label", { class: "row agree", for: "agree" }, agree, h("span", { class: "grow" }, "I'm 18 or over and agree to the ",
+        h("a", { href: "/terms.html", target: "_blank", rel: "noopener" }, "Terms of Service"), " and ",
+        h("a", { href: "/privacy.html", target: "_blank", rel: "noopener" }, "Privacy Policy"), ".")) : null]).filter(Boolean)),
   err, submit);
   show(h("div", { class: "center-page" },
     logo(),
@@ -1136,7 +1145,7 @@ async function refresh() {
   const first = !state.family;
   try {
     const [family, alerts, requests] = await Promise.all([api("GET", "/v1/family"), api("GET", "/v1/alerts?limit=200"), api("GET", "/v1/requests")]);
-    Object.assign(state, { family, alerts: alerts.alerts, requests: requests.requests });
+    Object.assign(state, { family, alerts: alerts.alerts.map(withCategory), requests: requests.requests });
   } catch (e) { state.loadError = e.message; }
   if (state.view) return;
   // A page still arriving (just gone back to, say) isn't drawn again until it's in place, or it would jump there.
@@ -1524,12 +1533,6 @@ function sosSection() {
   "In an emergency, call 112 or 999.");
 }
 
-function childSummary(c) {
-  const parts = [deviceCount(c)];
-  if (c.todayMinutes) parts.push(`${minutes(c.todayMinutes)} today`);
-  if (c.alertsToday) parts.push(c.alertsToday === 1 ? "1 alert" : `${c.alertsToday} alerts`);
-  return parts.join(" · ");
-}
 
 /**
  * An alert: a title, a message and its buttons (side by side when there are two). Resolves with the value
@@ -1574,7 +1577,7 @@ function addChildDialog() {
         const r = await api("POST", "/v1/children", { name: name.value, birthDate: born.read() ?? undefined });
         dismiss(dlg);
         await refresh();
-        open(() => choosePage(r.child));
+        open(() => (DESKTOP ? whichPhonePage(r.child) : linkPage(r.child)));
       } catch (e2) { showError(err, e2); }
     },
   }, h("h1", { class: "large", style: "font-size:28px" }, "Add Child"),
@@ -1584,53 +1587,6 @@ function addChildDialog() {
   document.body.append(dlg);
   dlg.showModal();
   name.focus();
-}
-
-/** Straight after Add Child: everything ReThink can do on the child's phone, on or off, before a phone is linked. */
-function choosePage(child) {
-  state.childId = child.id;
-  const p = child.policy, n = child.name, err = errorBox();
-  p.phone = p.phone || {};
-  const sw = (glyphName, title, sub, value, change) => row(icon(glyphName),
-    h("div", { class: "grow" }, h("div", {}, title), sub ? h("div", { class: "sub" }, sub) : null), toggle(value, change));
-  const next = h("button", { class: "btn", onclick: async () => {
-    next.disabled = true;
-    try { await api("PUT", `/v1/children/${child.id}/policy`, { policy: p }); open(() => linkPage(child)); }
-    catch (e) { showError(err, e); next.disabled = false; }
-  } }, "Next");
-  show(nav("", close), h("h1", { class: "large" }, "Choose What's On"),
-    h("p", { class: "subtitle" }, `You can change these later on ${n}'s page.`),
-    section("Messages", [
-      sw("hand", "Message Warnings", "Asks “Are you sure?” before a hurtful message is sent", p.keyboard.warn !== false, (v) => { p.keyboard.warn = v; }),
-      sw("triangle-alert", "Hurtful Message Alerts", "Tells you when one is sent anyway", p.keyboard.alerts, (v) => { p.keyboard.alerts = v; }),
-      sw("heart", "Wellbeing Alerts", `Tells you if ${n} seems to be struggling`, p.keyboard.wellbeing, (v) => { p.keyboard.wellbeing = v; }),
-      sw("inbox", "Incoming Messages", `Android: checks messages ${n} receives for bullying`, p.keyboard.incoming, (v) => { p.keyboard.incoming = v; }),
-      sw("image", "Photo Checks", `Tells you if a new picture on ${n}'s phone may show nudity. The picture never leaves the phone.`, p.keyboard.photos, (v) => { p.keyboard.photos = v; }),
-    ]),
-    section("Screen Time", [
-      sw("hourglass", "Daily Limits", null, p.screenTime.enabled, (v) => {
-        p.screenTime.enabled = v;
-        if (v && p.screenTime.dailyMinutes.every((m) => m == null)) p.screenTime.dailyMinutes = [180, 120, 120, 120, 120, 120, 180];
-      }),
-      sw("moon", "Downtime", "Bedtime, 9 pm to 7 am", p.screenTime.downtime.enabled, (v) => { p.screenTime.downtime.enabled = v; }),
-      sw("book-open", "School Time", "Lessons, 8:30 am to 3 pm on weekdays", p.screenTime.schoolTime.enabled, (v) => { p.screenTime.schoolTime.enabled = v; }),
-      sw("badge-check", "Approve New Apps", null, p.apps.approveNew, (v) => { p.apps.approveNew = v; }),
-    ], "Daily limits start at 2 hours on school days and 3 at weekends."),
-    section("Websites", [
-      sw("shield", "Block Adult Websites", null, p.web.blockAdult, (v) => { p.web.blockAdult = v; }),
-      sw("globe", "SafeSearch", null, p.web.safeSearch, (v) => { p.web.safeSearch = v; }),
-      sw("search", "Worrying Searches", "Tells you about worrying ones straight away", p.web.searchAlerts, (v) => { p.web.searchAlerts = v; }),
-    ]),
-    section("Location", [
-      sw("navigation", "Share Location", null, p.location.enabled, (v) => { p.location.enabled = v; }),
-      sw("map-pin", "Arrive & Leave Alerts", "For places you add, like Home or School", p.location.placeAlerts, (v) => { p.location.placeAlerts = v; }),
-    ]),
-    section(`On ${n}'s Phone`, [
-      sw("siren", "SOS Button", "Tells you right away, with where the phone is", p.phone.sos !== false, (v) => { p.phone.sos = v; }),
-      sw("message-square", "Requests", `${n} can ask for more time, an app or a website`, p.phone.requests !== false, (v) => { p.phone.requests = v; }),
-      sw("lock", "Uninstall Protection", "Android: you're told if ReThink is removed", p.phone.uninstallProtection !== false, (v) => { p.phone.uninstallProtection = v; }),
-    ]),
-    err, h("div", { class: "buttons" }, next));
 }
 
 /** The QR code a child's phone scans, black on a white card (cameras need dark on light, even in dark mode). */
@@ -1647,6 +1603,68 @@ function qrCard(text, label) {
 }
 
 // Linking a phone: a code for the child's phone, then approving it.
+/** In ReThink for Computers (the desktop app), which shows this website as its dashboard. */
+const DESKTOP = !!window.RETHINK_DESKTOP?.iphoneChecks;
+
+/** In the desktop app, straight after Add Child: an iPhone can also be checked from this computer, so it asks which. */
+function whichPhonePage(child) {
+  const choice = (mark, title, sub, go) => linkRow(go, icon(mark), h("div", { class: "grow" }, h("div", {}, title), h("div", { class: "sub" }, sub)));
+  show(nav("", close), h("h1", { class: "large" }, `What Phone Does ${child.name} Use?`),
+    h("p", { class: "subtitle" }, "Each works a little differently, so ReThink sets it up to suit."),
+    section(null, [
+      choice("smartphone", "iPhone", `Link ${child.name}'s iPhone, then check its messages from this computer`, () => open(() => linkPage(child))),
+      choice("smartphone", "Android", `Link ${child.name}'s phone`, () => open(() => linkPage(child))),
+    ]));
+}
+
+/**
+ * In the desktop app: checking a child's iPhone from this computer, as Bark's computer app does. A link code for
+ * this computer is handed to the app (by going to /desktop/iphone, which the app catches; the page stays here), and
+ * when the app claims it, it's approved here, as the parent is the one at this computer. The app's own window then
+ * asks the iPhone questions: the cable, trusting this computer, and the backups' password.
+ */
+function desktopIphonePage(child) {
+  let offer = null, timer = null, done = false;
+  const current = state.view;
+  const err = errorBox();
+  const back = () => { clearInterval(timer); close(); };
+  const finished = () => show(nav("", back), h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, successCheck(),
+    h("h1", { class: "large" }, "This Computer Is Linked"),
+    h("p", { class: "subtitle" }, `Now follow the steps in ReThink's iPhone Checks window: connect ${child.name}'s iPhone to this computer with a cable, tap Trust on the iPhone, and ReThink sets up its backups. After that, it checks over Wi-Fi.`),
+    h("button", { class: "btn", onclick: back }, "Done")));
+  const poll = async () => {
+    if (state.view !== current || done) return clearInterval(timer);
+    try {
+      const link = (await api("GET", `/v1/links/${offer.id}`)).link;
+      if (link?.status === "claimed" && link.device?.platform === "computer") {
+        await api("POST", `/v1/links/${link.id}/approve`);
+        done = true;
+        clearInterval(timer);
+        await refresh();
+        finished();
+      }
+    } catch { /* keep trying */ }
+  };
+  const go = h("button", { class: "btn", onclick: async () => {
+    go.disabled = true;
+    try {
+      offer = await api("POST", `/v1/children/${child.id}/links`);
+      location.href = `/desktop/iphone?code=${encodeURIComponent(offer.code)}`;
+      clearInterval(timer);
+      timer = setInterval(poll, 2000);
+      go.textContent = "Setting Up…";
+    } catch (e) { showError(err, e); go.disabled = false; }
+  } }, "Set Up on This Computer");
+  show(nav("", back), h("h1", { class: "large" }, `Check ${child.name}'s iPhone From This Computer`),
+    h("p", { class: "subtitle" }, `This computer backs up ${child.name}'s iPhone over Wi-Fi, encrypted, and checks its messages and pictures for bullying and other worries. Everything is read on this computer: only alerts are sent to ReThink.`),
+    section("You'll Need", [
+      row(icon("smartphone"), h("div", { class: "grow" }, h("div", {}, `${child.name}'s iPhone and its cable`), h("div", { class: "sub" }, "Once, to connect it the first time"))),
+      row(icon("lock"), h("div", { class: "grow" }, h("div", {}, "The iPhone's passcode"), h("div", { class: "sub" }, "To tap Trust on the iPhone"))),
+      row(icon("globe"), h("div", { class: "grow" }, h("div", {}, "The same Wi-Fi"), h("div", { class: "sub" }, "The iPhone is checked when it's on the same Wi-Fi as this computer"))),
+    ]),
+    err, h("div", { class: "buttons" }, h("button", { class: "btn secondary", onclick: back }, "Not Now"), go));
+}
+
 async function linkPage(child) {
   state.childId = child.id;
   let offer, link, approved = false, timer, shown = "", countdown = null;
@@ -1666,7 +1684,10 @@ async function linkPage(child) {
         h("p", { class: "subtitle" }, link?.device?.platform === "computer"
           ? `${link.device.name} will check ${child.name}'s iPhone. Next, connect the iPhone to it with a cable: the app shows you how.`
           : `${link?.device?.name || "The phone"} now belongs to ${child.name}. Next, ${child.name} turns on ${link?.device?.platform === "android" ? "ReThink Protection" : "ReThink Keyboard"}: the app shows them how.`),
-        h("button", { class: "btn", onclick: back }, "Done"))
+        DESKTOP && link?.device?.platform === "ios"
+          ? h("div", { class: "buttons" }, h("button", { class: "btn secondary", onclick: back }, "Not Now"),
+            h("button", { class: "btn", onclick: () => { clearInterval(timer); open(() => desktopIphonePage(child)); } }, "Next"))
+          : h("button", { class: "btn", onclick: back }, "Done"))
       : page.startsWith("claimed")
         ? h("div", { class: "center-page", style: "margin-top:4vh;text-align:center" }, h("h1", { class: "large" }, link.device.platform === "computer" ? "Approve This Computer?" : "Approve This Phone?"),
           h("p", { class: "subtitle" }, link.device.platform === "computer"
@@ -1808,6 +1829,8 @@ async function childPage(id) {
             }
           }) }, "Unlink")))),
         buttonRow("Add Phone", () => open(() => linkPage(c)), false, "plus"),
+        DESKTOP && !c.devices?.some((x) => x.platform === "computer")
+          ? buttonRow("Check iPhone From This Computer", () => open(() => desktopIphonePage(c)), false, "monitor") : null,
         c.devices?.length ? buttonRow("Unlink Code", attempt("Couldn't Make an Unlink Code", () => unlinkCodeDialog(c)), false, "key-round") : null,
       ].filter(Boolean), c.devices?.length ? `${c.name} needs an unlink code from you to unlink their phone.` : null),
       d.requests.length ? section("Requests", requestRows(d.requests.map((r) => ({ ...r, childName: c.name })))) : null,
@@ -2069,16 +2092,16 @@ function placeDialog(child, last, add) {
 }
 
 /** How the alerts list is shown: which ones, which type, and newest or oldest first. Kept while the site is open. */
-const alertView = { show: "all", type: null, oldest: false };
+const alertView = { show: "all", type: null, oldest: false, child: null };
 
 /** One alert in a list: the app and child, what it's about, where, and the start of the message. Opens its page. */
 function alertRow(a, onOpen, { ago: relative } = {}) {
   const t = alertType(a), at = alertTime(a);
   const r = linkRow(onOpen, alertMark(a),
     h("div", { class: "grow" },
-      h("div", { class: "alert-top" }, h("strong", { class: "grow" + (a.level === "sos" ? " sos-title" : "") }, t.title),
-        a.saved ? h("span", { class: "saved-mark", title: "Saved", "aria-label": "Saved" }, glyph("bookmark", 14, 2.2)) : null,
-        h("span", { class: "notice" }, relative ? ago(at) : new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))),
+      h("div", { class: "alert-top" }, h("strong", { class: a.level === "sos" ? "sos-title" : null }, t.title),
+        h("span", { class: "notice" }, relative ? ago(at) : new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })),
+        a.saved ? h("span", { class: "saved-mark", title: "Saved", "aria-label": "Saved" }, glyph("bookmark", 14, 2.2)) : null),
       h("div", { class: "sub" }, [a.childName, alertWhere(a)].filter(Boolean).join(" · ")),
       a.message ? h("div", { class: "clamp preview" }, a.kind === "photo" ? "A picture that may show nudity" : a.message) : null));
   r.classList.add("alert-row");
@@ -2088,7 +2111,9 @@ function alertRow(a, onOpen, { ago: relative } = {}) {
 
 function alertsPage(childId) {
   const v = alertView;
-  const mine = state.alerts.filter((a) => !childId || a.childId === childId);
+  const kids = childId ? [] : (state.family?.children ?? []).filter((k) => state.alerts.some((a) => a.childId === k.id));
+  if (v.child && !kids.some((k) => k.id === v.child)) v.child = null;
+  const mine = state.alerts.filter((a) => (childId ? a.childId === childId : !v.child || a.childId === v.child));
   const unread = mine.filter((a) => !a.seen).length;
   const types = Object.keys(ALERT_TYPES).filter((k) => mine.some((a) => a.category === k));
   if (v.type && !types.includes(v.type)) v.type = null;
@@ -2108,6 +2133,7 @@ function alertsPage(childId) {
   }
   const chip = (label, on, onclick, mark) => h("button", { type: "button", class: "chip" + (on ? " on" : ""), "aria-pressed": String(!!on), onclick }, mark ? glyph(mark, 16, 2.2) : null, label);
   const chips = mine.length ? h("div", { class: "chips", role: "toolbar", "aria-label": "Show" },
+    kids.length > 1 ? kids.map((k) => chip(k.name, v.child === k.id, () => { v.child = v.child === k.id ? null : k.id; redraw(); }, "user")) : null,
     chip("All", v.show === "all" && !v.type, () => { v.show = "all"; v.type = null; redraw(); }),
     chip(unread ? `Unread ${unread}` : "Unread", v.show === "unread", () => { v.show = v.show === "unread" ? "all" : "unread"; v.justRead = null; redraw(); }),
     chip("Saved", v.show === "saved", () => { v.show = v.show === "saved" ? "all" : "saved"; redraw(); }, "bookmark"),
@@ -2410,6 +2436,7 @@ function settingsPage() {
     ),
     section("Privacy", [
       linkRow(() => { location.href = "/privacy.html"; }, icon("file-text"), h("div", { class: "grow" }, "Privacy Policy")),
+      linkRow(() => { location.href = "/terms.html"; }, icon("shield-check"), h("div", { class: "grow" }, "Terms of Service")),
       buttonRow("Download My Family's Data", attempt("Couldn't Download Your Data", async () => {
         const data = await api("GET", "/v1/me/export");
         const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })), download: `rethink-data-${new Date().toISOString().slice(0, 10)}.json` });

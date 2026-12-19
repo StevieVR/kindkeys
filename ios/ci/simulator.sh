@@ -82,7 +82,7 @@ nohup node server/src/node.ts --host 127.0.0.1 --port 8787 --db "$RESULTS/test.d
 for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/healthz > /dev/null && break; sleep 1; done
 api() { curl -sf -X "$1" -H "Content-Type: application/json" ${PARENT_TOKEN:+-H "Authorization: Bearer $PARENT_TOKEN"}   ${3:+-d "$3"} "http://127.0.0.1:8787$2"; }
 field() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval('d$1'))"; }
-PARENT='"name":"Test Parent","email":"parent@example.com","password":"test password 1"'
+PARENT='"name":"Test Parent","email":"parent@example.com","password":"test password 1","acceptTerms":true'
 api POST /v1/auth/signup/code "{$PARENT}" > /dev/null
 SIGNUP_CODE=$(curl -sf "http://127.0.0.1:8787/test/mail?to=parent@example.com" | field '["subject"][:6]')
 export PARENT_TOKEN=$(api POST /v1/auth/signup "{$PARENT,\"code\":\"$SIGNUP_CODE\"}" | field '["token"]')

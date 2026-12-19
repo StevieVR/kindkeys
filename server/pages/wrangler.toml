@@ -2,7 +2,8 @@
 # address has no account name in it, unlike workers.dev). Deploy with "npm run deploy" in server/.
 # The daily clean-up of old data runs from the Worker in ../wrangler.toml, which has no public address.
 name = "rethink-family"
-pages_build_output_dir = "../public"
+# The website as it ships: public/ without its code comments (made by scripts/release.ts in "npm run deploy").
+pages_build_output_dir = "../dist"
 compatibility_date = "2026-06-01"
 
 # The same database as the Worker's. Only usable by someone signed in to the Cloudflare account.

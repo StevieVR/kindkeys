@@ -14,8 +14,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.kindkeys.app.R
-import com.kindkeys.app.ml.Level
-import com.kindkeys.app.ml.Verdict
+import com.kindkeys.app.check.Level
+import com.kindkeys.app.check.Verdict
 import com.kindkeys.app.ui.Fonts
 import com.kindkeys.app.ui.Glyph
 import com.kindkeys.app.ui.col

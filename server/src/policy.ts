@@ -60,7 +60,7 @@ export const CATEGORIES = ["game", "social", "video", "audio", "image", "news"];
 
 export function defaultPolicy(): Policy {
   return {
-    keyboard: { warn: true, alerts: true, shareText: true, wellbeing: true, incoming: false, photos: false },
+    keyboard: { warn: true, alerts: true, shareText: true, wellbeing: true, incoming: true, photos: true },
     screenTime: {
       enabled: false,
       dailyMinutes: [null, null, null, null, null, null, null],
@@ -70,7 +70,7 @@ export function defaultPolicy(): Policy {
     },
     apps: { limits: {}, blocked: [], alwaysAllowed: [], approveNew: false, categoryLimits: {} },
     web: { safeSearch: true, blockAdult: true, allowListOnly: false, allowed: [], blocked: [], searchAlerts: true, history: true },
-    location: { enabled: false, places: [], placeAlerts: true },
+    location: { enabled: true, places: [], placeAlerts: true },
     phone: { sos: true, requests: true, uninstallProtection: true },
   };
 }

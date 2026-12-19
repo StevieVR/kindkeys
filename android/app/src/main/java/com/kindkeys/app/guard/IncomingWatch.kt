@@ -7,7 +7,7 @@ import android.service.notification.StatusBarNotification
 import com.kindkeys.app.data.AlertQueue
 import com.kindkeys.app.data.Prefs
 import com.kindkeys.app.data.Usage
-import com.kindkeys.app.ml.ToxicityClassifier
+import com.kindkeys.app.check.ToxicityClassifier
 import org.json.JSONObject
 import java.security.MessageDigest
 
@@ -26,8 +26,10 @@ class IncomingWatch : NotificationListenerService() {
         if (sbn.packageName == packageName || sbn.isOngoing) return
         val n = sbn.notification ?: return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        // Videos, posts, suggestions, music and the like aren't messages, even from an app people chat in.
+        if (n.category in NOT_MESSAGES || n.extras?.getString(Notification.EXTRA_TEMPLATE)?.endsWith("MediaStyle") == true) return
         for ((sender, text, time) in messages(n, sbn.packageName)) {
-            if (text.isBlank()) continue
+            if (text.isBlank() || PLACEHOLDER.matches(text.trim().lowercase())) continue
             // The same message comes back each time the conversation's notification is updated: each is checked once.
             val id = hash("${sbn.packageName}|$sender|$time|$text")
             if (!seen.add(id)) continue
@@ -69,8 +71,9 @@ class IncomingWatch : NotificationListenerService() {
                 Triple(listOfNotNull(sender, group?.takeIf { it != sender }).joinToString(" in ").ifEmpty { null }, text, b.getLong("time"))
             }
         }
-        // One message: from a chat app, or a notification that says it's a message or a conversation.
-        val chat = n.category == Notification.CATEGORY_MESSAGE || pkg in CHAT_APPS ||
+        // One message: from an app that's only for chatting, or a notification that says it's a message or a
+        // conversation. (TikTok, Instagram and the like also tell you about videos and posts, so theirs must say so.)
+        val chat = n.category == Notification.CATEGORY_MESSAGE || (pkg in CHAT_APPS && n.category == null) ||
             extras.getString(Notification.EXTRA_TEMPLATE)?.endsWith("MessagingStyle") == true
         if (!chat) return emptyList()
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
@@ -79,12 +82,22 @@ class IncomingWatch : NotificationListenerService() {
     }
 
     companion object {
-        /** Chat apps whose notifications are messages even when they don't say so. */
+        /** Apps that are only for chatting, whose notifications are messages even when they don't say so. */
         val CHAT_APPS = setOf(
-            "com.whatsapp", "com.whatsapp.w4b", "com.instagram.android", "com.snapchat.android", "com.facebook.orca", "com.discord",
-            "org.telegram.messenger", "org.thoughtcrime.securesms", "com.google.android.apps.messaging", "com.samsung.android.messaging",
-            "com.zhiliaoapp.musically", "com.twitter.android", "com.reddit.frontpage", "com.viber.voip", "jp.naver.line.android", "kik.android",
+            "com.whatsapp", "com.whatsapp.w4b", "com.facebook.orca", "org.telegram.messenger", "org.thoughtcrime.securesms",
+            "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.viber.voip", "jp.naver.line.android", "kik.android",
+            "com.snapchat.android", "com.discord",
         )
+
+        /** Kinds of notification that are never a message: posts, videos, suggestions, offers, music, progress. */
+        val NOT_MESSAGES = setOf(
+            Notification.CATEGORY_SOCIAL, Notification.CATEGORY_RECOMMENDATION, Notification.CATEGORY_PROMO, Notification.CATEGORY_EVENT,
+            Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_PROGRESS, Notification.CATEGORY_SERVICE, Notification.CATEGORY_STATUS,
+            Notification.CATEGORY_SYSTEM, Notification.CATEGORY_NAVIGATION, Notification.CATEGORY_EMAIL, Notification.CATEGORY_REMINDER,
+        )
+
+        /** What an app shows in place of the message itself ("Sent a video", "3 new messages"): nothing to check. */
+        val PLACEHOLDER = Regex("(sent|shared|replied with|reacted .*to) (you )?(a |an )?(photo|picture|video|snap|chat|sticker|gif|reel|post|story|voice message|audio|attachment|link|tiktok|message)s?\\.?|\\d+ new (messages|chats|snaps)|.* is typing.*|.* (liked|loved|started following|followed) .*|.* (posted|uploaded|went live|is live|shared a (video|post|reel)).*")
     }
 
     private fun hash(s: String): String =

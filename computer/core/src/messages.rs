@@ -21,8 +21,8 @@ impl Attachment {
     /// A picture the photo check can read (HEIC isn't: decoding it needs a library under the LGPL).
     pub fn is_checkable_picture(&self) -> bool {
         let p = self.path.to_ascii_lowercase();
-        let by_mime = matches!(self.mime.as_deref(), Some("image/jpeg") | Some("image/png"));
-        by_mime || p.ends_with(".jpg") || p.ends_with(".jpeg") || p.ends_with(".png")
+        let by_mime = matches!(self.mime.as_deref(), Some("image/jpeg") | Some("image/png") | Some("image/heic") | Some("image/heif"));
+        by_mime || [".jpg", ".jpeg", ".png", ".heic", ".heif"].iter().any(|e| p.ends_with(e))
     }
 }
 

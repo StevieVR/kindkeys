@@ -633,3 +633,8 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-tile.small { width: 32px; height: 32px; border-radius: 8px; flex: none; }
 .chips.icons .chip { padding: 0; width: 40px; justify-content: center; }
+
+/* Agreeing to the terms when creating an account: a box to tick, then the words, with their links. */
+.row.agree { align-items: flex-start; font-size: 14px; line-height: 1.45; color: var(--label2); cursor: pointer; }
+.row.agree input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--label); cursor: pointer; }
+.row.agree a { color: var(--label); }

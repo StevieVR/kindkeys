@@ -183,7 +183,7 @@ class Glyph(ctx: Context, name: String, private var color: Int, filled: Boolean 
             "eye.slash" to R.drawable.ms_visibility_off,
             "photo" to R.drawable.ms_image,
             "bolt" to R.drawable.ms_bolt,
-            "bubble.warning" to R.drawable.ms_sms_failed,
+            "bubble.warning" to R.drawable.ms_chat_error,
             "person.slash" to R.drawable.ms_person_off,
             "pill" to R.drawable.ms_pill,
             "clock.arrow" to R.drawable.ms_history,

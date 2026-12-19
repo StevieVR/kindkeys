@@ -1,7 +1,7 @@
 package com.kindkeys.app.guard
 
-import com.kindkeys.app.ml.Level
-import com.kindkeys.app.ml.Verdict
+import com.kindkeys.app.check.Level
+import com.kindkeys.app.check.Verdict
 
 /**
  * What a message or search is about, beyond hurtful (the model) and struggling (its wellbeing phrases): an adult

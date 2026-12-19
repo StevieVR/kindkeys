@@ -1,5 +1,5 @@
 //! The message check the phones use, line for line: a port of the Android app's ToxicityClassifier.kt (and so of
-//! ml/features.py, the spec): hashed word, word-pair and character n-gram features and logistic regression, plus the
+//! checks/features.py, the spec): hashed word, word-pair and character n-gram features and logistic regression, plus the
 //! phrase lists in model.json. Same model files, so the same message gets the same answer everywhere.
 
 use std::collections::HashSet;

@@ -1,4 +1,4 @@
-package com.kindkeys.app.ml
+package com.kindkeys.app.check
 
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
@@ -8,7 +8,7 @@ import java.io.File
 
 /**
  * The phone must make exactly the same decisions as the Python training code.
- * parity_vectors.json is written by ml/train.py next to the exported model.
+ * parity_vectors.json is written by checks/train.py next to the exported model.
  */
 class ToxicityClassifierParityTest {
     private val clf = ToxicityClassifier.fromBytes(

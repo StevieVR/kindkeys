@@ -3,7 +3,7 @@ Puts train.py's phrase lists into the exported model without training it again: 
 they are, only model.json's phrase lists change. Then runs train.py's checks and writes the parity
 vectors again (with a few more messages), so both apps' tests check the new phrases.
 
-    python ml/rephrase.py
+    python checks/rephrase.py
 
 Use it after changing only WELLBEING_PHRASES, ALERT_PHRASES, WARN_PHRASES, MUST_BE_OK or MUST_FLAG.
 """

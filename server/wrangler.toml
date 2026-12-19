@@ -10,7 +10,7 @@ preview_urls = false
 
 # The parent website.
 [assets]
-directory = "./public"
+directory = "./dist"
 binding = "ASSETS"
 
 [[d1_databases]]

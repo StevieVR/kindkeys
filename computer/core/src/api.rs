@@ -39,7 +39,7 @@ pub struct Policy {
 impl Policy {
     /// The server's defaults, until it sends the family's own.
     pub fn defaults() -> Policy {
-        Policy { keyboard: Keyboard { alerts: true, wellbeing: true, incoming: false, photos: false } }
+        Policy { keyboard: Keyboard { alerts: true, wellbeing: true, incoming: true, photos: true } }
     }
 }
 
@@ -102,11 +102,16 @@ pub struct Api {
     http: reqwest::Client,
 }
 
+/// The real server, or RETHINK_SERVER for testing against one on this computer.
+pub fn server() -> String {
+    let base = std::env::var("RETHINK_SERVER").ok().filter(|s| s.starts_with("https://") || s.starts_with("http://127.0.0.1:") || s.starts_with("http://localhost:"));
+    base.as_deref().unwrap_or(SERVER).trim_end_matches('/').to_string()
+}
+
 impl Api {
     /// The real server, or RETHINK_SERVER for testing against one on this computer.
     pub fn new() -> Api {
-        let base = std::env::var("RETHINK_SERVER").ok().filter(|s| s.starts_with("https://") || s.starts_with("http://127.0.0.1:") || s.starts_with("http://localhost:"));
-        Api::at(base.as_deref().unwrap_or(SERVER))
+        Api::at(&server())
     }
 
     pub fn at(base: &str) -> Api {

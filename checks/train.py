@@ -2,18 +2,18 @@
 Train the KindKeys "inappropriate / hurtful message" classifier and export it to
 the Android and iOS apps.
 
-    python ml/train.py
+    python checks/train.py
 
-Data (downloaded into ml/data/raw):
+Data (downloaded into checks/data/raw):
   * Wiki Toxic (Jigsaw Wikipedia talk-page comments, CC0)      long-form insults/threats
   * Davidson et al. hate/offensive tweets                       short, slang-heavy
   * TweetEval "offensive"                                       short tweets
-  * ml/data/curated_chat.tsv                                    kid/teen chat style, incl. hard negatives
+  * checks/data/curated_chat.tsv                                    kid/teen chat style, incl. hard negatives
   * templates() and openers()                                   synthetic chat sentences
   * prefixes()                                                  harmless messages cut off mid-typing,
                                                                 because the apps check every keystroke
 Model: logistic regression over hashed word / word-pair / character n-gram features
-(see ml/features.py for the exact spec shared with the apps).
+(see checks/features.py for the exact spec shared with the apps).
 """
 import csv
 import html

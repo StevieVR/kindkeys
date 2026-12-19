@@ -16,7 +16,7 @@ function server() {
   migrate(sqlite, (name) => readFileSync(new URL("../migrations/" + name, import.meta.url), "utf8"));
   const db = syncDb(sqlite);
   const clock = { now: Date.UTC(2026, 11, 6, 12) };
-  const sent: { to: string; subject: string; text: string }[] = []; // the emails the server sent
+  const sent: { to: string; subject: string; text: string; html?: string; headers?: Record<string, string> }[] = []; // the emails the server sent
   const pushed: { token: string; data: Record<string, string> }[] = []; // the wake-ups sent to phones
   const pending: Promise<unknown>[] = []; // work done after answering
   const gone = new Set<string>(); // push addresses Firebase says no longer work
@@ -26,20 +26,29 @@ function server() {
     const r = await handle(new Request("https://rethink.test" + path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
     }), { db, now: clock.now, ip, captcha: { siteKey: "test-site-key", verify: async (t) => t === HUMAN },
-      mail: { send: async (to, subject, text) => { sent.push({ to, subject, text }); return true } },
+      mail: { send: async (to, subject, text, html, headers) => { sent.push({ to, subject, text, html, headers }); return true } },
       push: { send: async (t, data) => { pushed.push({ token: t, data }); return gone.has(t) ? "gone" : "ok" } },
       later: (p) => { pending.push(p) } });
     assert.ok(r, `${path} isn't an API path`);
     const json = (r.headers.get("Content-Type") ?? "").includes("json");
     return { status: r.status, body: (json ? await r.json() : new Uint8Array(await r.arrayBuffer())) as any };
   }
+  /** A request that isn't JSON (a form, or a mail app's one-tap Unsubscribe), answered as it comes. */
+  async function raw(method: string, path: string, body?: string) {
+    const r = await handle(new Request("https://rethink.test" + path, {
+      method, headers: body ? { "Content-Type": "application/x-www-form-urlencoded" } : {}, body,
+    }), { db, now: clock.now, ip: "10.0.0.1", mail: { send: async () => true }, later: (p) => { pending.push(p) } });
+    assert.ok(r, `${path} isn't an API path`);
+    return r;
+  }
   /** Waits for what the server does after answering (sending wake-ups). */
   const settle = async () => { while (pending.length) await pending.shift(); };
-  return { call, db, clock, sent, pushed, gone, settle };
+  return { call, raw, db, clock, sent, pushed, gone, settle };
 }
 
 /** Makes an account as the apps do: a code by email, then the account with it. The email isn't kept in s.sent. */
 async function signUp(s: ReturnType<typeof server>, body: Record<string, unknown>) {
+  body = { acceptTerms: true, ...body };
   const asked = await s.call("POST", "/v1/auth/signup/code", body);
   if (asked.status !== 200) return asked;
   const code = s.sent.pop()!.subject.slice(0, 6);
@@ -223,9 +232,10 @@ test("reset codes: no account gets the same answer, codes run out, and guesses a
 
 test("a new account: an emailed code shows the email is theirs", async () => {
   const s = server();
-  const body = { email: "New.Parent@Example.com", password: "correct horse", name: "Sam Parent" };
+  const body = { email: "New.Parent@Example.com", password: "correct horse", name: "Sam Parent", acceptTerms: true };
   const email = "new.parent@example.com";
-  // What's wrong is said before any email is sent.
+  // What's wrong is said before any email is sent, starting with agreeing to the terms.
+  assert.match((await s.call("POST", "/v1/auth/signup/code", { ...body, acceptTerms: undefined })).body.error, /Terms of Service/);
   assert.equal((await s.call("POST", "/v1/auth/signup/code", { ...body, email: "nope" })).status, 400);
   assert.match((await s.call("POST", "/v1/auth/signup/code", { ...body, password: "password123" })).body.error, /too easy/);
   assert.equal(s.sent.length, 0);
@@ -261,7 +271,7 @@ test("a new account: an emailed code shows the email is theirs", async () => {
 
 test("sign-up codes run out, and guesses are limited", async () => {
   const s = server();
-  const body = { email: "parent@example.com", password: "correct horse", name: "Sam Parent" };
+  const body = { email: "parent@example.com", password: "correct horse", name: "Sam Parent", acceptTerms: true };
   // A code runs out after 15 minutes.
   await s.call("POST", "/v1/auth/signup/code", body);
   const old = s.sent.at(-1)!.subject.slice(0, 6);
@@ -296,7 +306,7 @@ test("without email set up, new accounts can't be made", async () => {
   migrate(sqlite, (name) => readFileSync(new URL("../migrations/" + name, import.meta.url), "utf8"));
   const r = await handle(new Request("https://rethink.test/v1/auth/signup/code", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: "parent@example.com", password: "correct horse", name: "Sam" }),
+    body: JSON.stringify({ email: "parent@example.com", password: "correct horse", name: "Sam", acceptTerms: true }),
   }), { db: syncDb(sqlite), ip: "10.0.0.1", captcha: { siteKey: "k", verify: async () => true } });
   assert.equal(r!.status, 503);
 });
@@ -530,6 +540,8 @@ test("screen time, location and protections", async () => {
   assert.equal(week.body.days[6].apps[0].name, "Game");
   assert.equal(week.body.days[6].apps[0].minutes, 50);
 
+  // Location sharing is on from the start; with it off, nothing is kept.
+  await s.call("PUT", `/v1/children/${childId}/policy`, { location: { enabled: false } }, token);
   assert.equal((await s.call("POST", "/v1/device/location", { lat: 51.5, lon: -0.12, accuracy: 20 }, deviceToken)).body.ignored, true);
   await s.call("PUT", `/v1/children/${childId}/policy`, { location: { enabled: true } }, token);
   await s.call("POST", "/v1/device/location", { lat: 51.5, lon: -0.12, accuracy: 20 }, deviceToken);
@@ -756,7 +768,9 @@ test("incoming messages and searches follow their own switches", async () => {
   const s = server();
   const { token, childId } = await parentWithChild(s);
   const { deviceToken } = await linkedPhone(s, token, childId, "qr");
-  // Incoming messages are off until the parent turns them on.
+  // Incoming messages are checked from the start; with that turned off, nothing is kept.
+  assert.equal((await s.call("GET", `/v1/children/${childId}/policy`, undefined, token)).body.policy.keyboard.incoming, true);
+  await s.call("PUT", `/v1/children/${childId}/policy`, { keyboard: { incoming: false, photos: false } }, token);
   const off = await s.call("POST", "/v1/device/alerts", { kind: "incoming", level: "alert", message: "nobody likes you", recipient: "Jordan", clientId: "i1" }, deviceToken);
   assert.equal(off.body.ignored, true);
   await s.call("PUT", `/v1/children/${childId}/policy`, { keyboard: { incoming: true, shareText: false } }, token);
@@ -769,7 +783,7 @@ test("incoming messages and searches follow their own switches", async () => {
   await s.call("PUT", `/v1/children/${childId}/policy`, { web: { searchAlerts: false } }, token);
   assert.equal((await s.call("POST", "/v1/device/alerts", { kind: "search", level: "alert", message: "x", clientId: "s2" }, deviceToken)).body.ignored, true);
   assert.equal((await s.call("POST", "/v1/device/alerts", { kind: "sos", level: "alert", message: "x" }, deviceToken)).status, 400);
-  // Photo checks are off until the parent turns them on, and only "may show nudity" is ever kept.
+  // Photo checks turned off keep nothing, and only "may show nudity" is ever kept.
   assert.equal((await s.call("POST", "/v1/device/alerts", { kind: "photo", level: "alert", message: "x", clientId: "p1" }, deviceToken)).body.ignored, true);
   await s.call("PUT", `/v1/children/${childId}/policy`, { keyboard: { photos: true, shareText: true } }, token);
   assert.equal((await s.call("GET", `/v1/children/${childId}/policy`, undefined, token)).body.policy.keyboard.photos, true);
@@ -1110,6 +1124,9 @@ test("the live map: looking makes phones send where they are, and stops a minute
   const { deviceToken } = await linkedPhone(s, token, childId, "qr");
   await s.call("POST", "/v1/device/checkin", { pushToken: "fcm-live" }, deviceToken);
   // Location sharing off: nothing to show, and the phone isn't asked.
+  await s.call("PUT", `/v1/children/${childId}/policy`, { location: { enabled: false } }, token);
+  await s.settle();
+  s.pushed.length = 0;
   let map = await s.call("POST", "/v1/family/live", {}, token);
   assert.equal(map.status, 200);
   assert.equal(map.body.children[0].sharing, false);
@@ -1159,12 +1176,15 @@ test("alert emails, a cap on them, and Sunday's weekly email", async () => {
   const s = server();
   const { token, childId } = await parentWithChild(s);
   const { deviceToken } = await linkedPhone(s, token, childId, "qr");
-  assert.equal((await s.call("GET", "/v1/me", undefined, token)).body.me.emailAlerts, false);
+  // On from the start; turned off, nothing is sent.
+  assert.equal((await s.call("GET", "/v1/me", undefined, token)).body.me.emailAlerts, true);
+  assert.equal((await s.call("GET", "/v1/me", undefined, token)).body.me.weeklyEmail, true);
+  await s.call("PATCH", "/v1/me", { emailAlerts: false }, token);
   const hurtful = (n: number, extra: Record<string, unknown> = {}) => s.call("POST", "/v1/device/alerts",
     { level: "alert", message: "you are so stupid", appName: "Messages", recipient: "555-1234", clientId: `m${n}`, ...extra }, deviceToken);
   await hurtful(0);
   await s.settle();
-  assert.equal(s.sent.length, 0); // off until the parent turns it on
+  assert.equal(s.sent.length, 0); // turned off
   const on = await s.call("PATCH", "/v1/me", { emailAlerts: true, weeklyEmail: true }, token);
   assert.equal(on.status, 200);
   assert.equal(on.body.me.emailAlerts, true);
@@ -1174,6 +1194,22 @@ test("alert emails, a cap on them, and Sunday's weekly email", async () => {
   assert.equal(s.sent.length, 1);
   assert.equal(s.sent[0].subject, "Drugs & Alcohol alert for Alex");
   assert.match(s.sent[0].text, /Alex sent a message that may be about drugs & alcohol to 555-1234 in Messages\./);
+  // Every alert email can be unsubscribed from, from the email or the mail app's own button, without signing in.
+  const off = s.sent[0].text.match(/Unsubscribe: (\S+)/)![1];
+  assert.equal(s.sent[0].headers?.["List-Unsubscribe"], `<${off}>`);
+  assert.equal(s.sent[0].headers?.["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
+  assert.match(s.sent[0].html ?? "", />Unsubscribe</);
+  const path = off.replace(/^https:\/\/[^/]+/, "");
+  const look = await s.raw("GET", path);
+  assert.equal(look.status, 200);
+  assert.match(await look.text(), /Stop Alert Emails\?/);
+  assert.equal((await s.call("GET", "/v1/me", undefined, token)).body.me.emailAlerts, true); // looking changes nothing
+  assert.equal((await s.raw("POST", path.replace(/k=[^&]+/, "k=" + "x".repeat(32)), "List-Unsubscribe=One-Click")).status, 404);
+  const done = await s.raw("POST", path, "List-Unsubscribe=One-Click");
+  assert.equal(done.status, 200);
+  assert.match(await done.text(), /You're Unsubscribed/);
+  assert.equal((await s.call("GET", "/v1/me", undefined, token)).body.me.emailAlerts, false);
+  await s.call("PATCH", "/v1/me", { emailAlerts: true }, token);
   assert.doesNotMatch(s.sent[0].text, /stupid/); // the message itself stays in ReThink
   // Notices aren't emailed; a bad day stops at MAIL_PER_DAY; an SOS always goes.
   await s.call("POST", "/v1/device/alerts", { level: "info", message: "ReThink was updated" }, deviceToken);

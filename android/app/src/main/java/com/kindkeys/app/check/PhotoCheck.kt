@@ -1,4 +1,4 @@
-package com.kindkeys.app.ml
+package com.kindkeys.app.check
 
 import android.Manifest
 import android.content.ContentUris
@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
 
 /**
  * Photo Checks: new pictures on the child's phone are checked for nudity here, on the phone, with an open model
- * (GantMan's nsfw_model, MIT; made small by ml/photo/convert.py). If one may show nudity, the parent gets an alert
+ * (GantMan's nsfw_model, MIT; made small by checks/photo/convert.py). If one may show nudity, the parent gets an alert
  * saying only that, and the app that saved it. The picture is never sent anywhere, and nothing about the others is kept.
  * Only while the parent has Photo Checks on and the child has allowed ReThink to see pictures.
  */

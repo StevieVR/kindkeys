@@ -1,4 +1,4 @@
-package com.kindkeys.app.ml
+package com.kindkeys.app.check
 
 import android.content.Context
 import org.json.JSONObject
@@ -26,7 +26,7 @@ data class Verdict(val level: Level, val score: Double, val reason: String, val 
 
 /**
  * On-device "inappropriate / hurtful message" classifier.
- * A port of ml/features.py (the spec): hashed word, word-pair and character n-gram
+ * A port of checks/features.py (the spec): hashed word, word-pair and character n-gram
  * features + logistic regression, plus phrase lists from model.json.
  * Runs in well under a millisecond, entirely on the phone.
  */

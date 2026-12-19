@@ -68,7 +68,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Linux libraries
         if: runner.os == 'Linux'
         run: |
@@ -99,6 +99,10 @@ jobs:
           if (-not (Test-Path "C:\Program Files\LLVM\bin\clang.exe")) { choco install llvm -y --no-progress }
           "C:\Program Files\LLVM\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           "CC_aarch64_pc_windows_msvc=clang" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: The window's pages, without code comments
+        working-directory: computer/app
+        shell: bash
+        run: node ../../server/scripts/release.ts ui ui-release && rm -rf ui && mv ui-release ui
       - name: Build
         working-directory: computer/app
         shell: bash

@@ -1,6 +1,6 @@
 package com.kindkeys.app.guard
 
-import com.kindkeys.app.ml.Level
+import com.kindkeys.app.check.Level
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

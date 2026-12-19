@@ -35,7 +35,7 @@ enum ModelError: Error {
 }
 
 /// On-device "inappropriate / hurtful message" classifier.
-/// A port of ml/features.py (the spec), checked against ml/out/parity_vectors.json in CI.
+/// A port of checks/features.py (the spec), checked against checks/out/parity_vectors.json in CI.
 final class ToxicityClassifier {
     let warnThreshold: Double
     let alertThreshold: Double
@@ -116,7 +116,7 @@ final class ToxicityClassifier {
         return Self.sigmoid(bias + sum * (1.0 / Double(feats.count).squareRoot()))
     }
 
-    // MARK: - The shared spec (ml/features.py)
+    // MARK: - The shared spec (checks/features.py)
 
     private static let leet: [UInt8: UInt8] = [
         48: 111, // 0 -> o

@@ -24,7 +24,7 @@ async function call(method: string, path: string, token: string | null, body?: u
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const day = (ago: number) => new Date(Date.now() - ago * 86400000).toLocaleDateString("en-CA", { timeZone: tz });
 
-const demo = { name: "Sam Rivera", email: "demo@example.com", password: "demo-password" };
+const demo = { name: "Sam Rivera", email: "demo@example.com", password: "demo-password", acceptTerms: true };
 await call("POST", "/v1/auth/signup/code", null, demo);
 const { subject } = await call("GET", "/test/mail?to=" + demo.email, null);
 const { token } = await call("POST", "/v1/auth/signup", null, { ...demo, code: subject.slice(0, 6) });

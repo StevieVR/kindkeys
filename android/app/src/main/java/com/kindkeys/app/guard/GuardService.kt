@@ -32,10 +32,10 @@ import com.kindkeys.app.data.Protections
 import com.kindkeys.app.data.Sync
 import com.kindkeys.app.data.SyncWorker
 import com.kindkeys.app.data.Usage
-import com.kindkeys.app.ml.Level
-import com.kindkeys.app.ml.PhotoCheck
-import com.kindkeys.app.ml.ToxicityClassifier
-import com.kindkeys.app.ml.Verdict
+import com.kindkeys.app.check.Level
+import com.kindkeys.app.check.PhotoCheck
+import com.kindkeys.app.check.ToxicityClassifier
+import com.kindkeys.app.check.Verdict
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalTime

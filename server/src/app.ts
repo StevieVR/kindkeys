@@ -52,18 +52,18 @@ export function turnstile(siteKey?: string, secret?: string): Captcha {
 }
 
 /** Sends ReThink's emails (the codes for a forgotten password). Says whether the email went. */
-export type Mailer = { send(to: string, subject: string, text: string, html: string): Promise<boolean> };
+export type Mailer = { send(to: string, subject: string, text: string, html: string, headers?: Record<string, string>): Promise<boolean> };
 
 /** Resend's email service, once its key (RESEND_API_KEY) and the address to send from (MAIL_FROM) are set. */
 export function resend(apiKey?: string, from?: string): Mailer | undefined {
   if (!apiKey || !from) return undefined;
   return {
-    async send(to, subject, text, html) {
+    async send(to, subject, text, html, headers) {
       try {
         const r = await fetch("https://api.resend.com/emails", {
           method: "POST",
           headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
-          body: JSON.stringify({ from, to: [to], subject, text, html }),
+          body: JSON.stringify({ from, to: [to], subject, text, html, ...(headers ? { headers } : {}) }),
         });
         return r.ok;
       } catch {
@@ -498,6 +498,7 @@ async function addAlert(c: Ctx, dev: Row, level: string, message: string,
 
 /** What a new account needs, checked before a code is sent and again when the account is made. */
 function newAccount(c: Ctx): { email: string; name: string; password: string } {
+  if (c.body.acceptTerms !== true) throw new HttpError(400, "Agree to the Terms of Service and Privacy Policy to create an account.");
   const email = cleanEmail(c.body.email);
   return { email, name: need(c.body.name, 60, "Your name"), password: checkPassword(c.body.password, email) };
 }
@@ -552,8 +553,9 @@ async function signUp(c: Ctx): Promise<Result> {
   await c.db.run("DELETE FROM signup_codes WHERE email = ?", email);
   await forgive(c, key);
   const id = randomId(), family = randomId();
-  await c.db.run("INSERT INTO parents (id, email, name, password, recovery, created_at) VALUES (?, ?, ?, ?, '', ?)",
-    id, email, name, await hashPassword(password), c.now);
+  // Alert emails and the weekly email are on from the start (each has an Unsubscribe link).
+  await c.db.run(`INSERT INTO parents (id, email, name, password, recovery, created_at, terms_at, email_alerts, weekly_email)
+    VALUES (?, ?, ?, ?, '', ?, ?, 1, 1)`, id, email, name, await hashPassword(password), c.now, c.now);
   const familyName = text(c.body.familyName, 60) || `${name.split(/\s+/)[0]}'s Family`;
   await c.db.run("INSERT INTO families (id, name, created_at) VALUES (?, ?, ?)", family, familyName, c.now);
   await c.db.run("INSERT INTO members (family_id, parent_id, role) VALUES (?, ?, 'organiser')", family, id);
@@ -1600,15 +1602,64 @@ const SITE = "https://rethink-family.pages.dev";
 const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
 /** An email in ReThink's plain black and white: a heading, some lines, and a button to open ReThink. */
-function mailHtml(heading: string, lines: string[], button: { label: string; href: string }, foot: string, extra = ""): string {
+function mailHtml(heading: string, lines: string[], button: { label: string; href: string }, foot: string, extra = "", unsubscribe?: string): string {
   return `<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f4f5f7;font-family:-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#111">
 <div style="max-width:480px;margin:0 auto;background:#fff;border-radius:24px;padding:32px">
 <p style="margin:0 0 16px;font-size:22px;font-weight:600;line-height:1.3">${esc(heading)}</p>
 ${lines.map((l) => `<p style="margin:0 0 12px;font-size:16px;line-height:1.5">${esc(l)}</p>`).join("\n")}
 ${extra}
 <p style="margin:24px 0"><a href="${esc(button.href)}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;font-weight:600;padding:14px 22px;border-radius:999px">${esc(button.label)}</a></p>
-<p style="margin:0;font-size:13px;line-height:1.5;color:#5e6573">${esc(foot)}</p>
+<p style="margin:0;font-size:13px;line-height:1.5;color:#5e6573">${esc(foot)}${unsubscribe ? ` <a href="${esc(unsubscribe)}" style="color:#5e6573">Unsubscribe</a>` : ""}</p>
 </div></body></html>`;
+}
+
+// ---- unsubscribing from ReThink's emails, without signing in --------------------------------------------
+
+/** The Unsubscribe link for one of a parent's emails ("alerts" or "weekly"), making their secret for it the first time. */
+async function unsubscribeLink(db: Db, parentId: string, what: "alerts" | "weekly"): Promise<string> {
+  let key = (await db.first("SELECT mail_key FROM parents WHERE id = ?", parentId))?.mail_key as string | null;
+  if (!key) {
+    await db.run("UPDATE parents SET mail_key = ? WHERE id = ? AND mail_key IS NULL", randomToken("", 24), parentId);
+    key = (await db.first("SELECT mail_key FROM parents WHERE id = ?", parentId))?.mail_key;
+  }
+  return `${SITE}/v1/mail/unsubscribe?p=${parentId}&w=${what}&k=${encodeURIComponent(key ?? "")}`;
+}
+
+/** What mail apps read to show their own Unsubscribe button, which unsubscribes in one tap (RFC 8058). */
+const unsubscribeHeaders = (link: string) => ({ "List-Unsubscribe": `<${link}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
+
+/**
+ * The Unsubscribe link: shows a button (a mail app's link checker opening it changes nothing), and turns that email
+ * off when it's pressed, or when a mail app's own Unsubscribe button sends its one-tap request.
+ */
+async function unsubscribe(c: Ctx): Promise<Result> {
+  const id = c.q.get("p") ?? "", key = c.q.get("k") ?? "", alerts = c.q.get("w") === "alerts";
+  const row = /^[0-9a-f]{18}$/.test(id) && key.length >= 20 ? await c.db.first("SELECT mail_key FROM parents WHERE id = ?", id) : null;
+  const what = alerts ? "alert emails" : "the weekly email";
+  if (!row?.mail_key || !sameText(row.mail_key, key)) {
+    return [404, mailPage("This link doesn't work", "It may be from an old email. You can turn ReThink's emails off in Settings.", undefined, 404)];
+  }
+  if (c.req.method === "POST") {
+    await c.db.run(`UPDATE parents SET ${alerts ? "email_alerts" : "weekly_email"} = 0 WHERE id = ?`, id);
+    return [200, mailPage("You're Unsubscribed", `You won't get ${what} from ReThink any more. You can turn ${alerts ? "them" : "it"} back on in ReThink's Settings.`)];
+  }
+  return [200, mailPage(`Stop ${alerts ? "Alert Emails" : "the Weekly Email"}?`, `ReThink will stop sending you ${what}. Alerts still show in ReThink.`, "Unsubscribe")];
+}
+
+/** A small page in ReThink's look, for the Unsubscribe link: a heading, a line, and a button that sends the form. */
+function mailPage(heading: string, line: string, button?: string, status = 200): Response {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(heading)} · ReThink</title></head>
+<body style="margin:0;padding:48px 16px;background:#f4f5f7;font-family:-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#111">
+<div style="max-width:420px;margin:0 auto;background:#fff;border-radius:24px;padding:32px">
+<p style="margin:0 0 12px;font-size:24px;font-weight:600;line-height:1.3">${esc(heading)}</p>
+<p style="margin:0 0 24px;font-size:16px;line-height:1.5;color:#333">${esc(line)}</p>
+${button ? `<form method="post"><button style="font:inherit;font-weight:600;background:#111;color:#fff;border:0;padding:14px 22px;border-radius:999px;cursor:pointer">${esc(button)}</button></form>` : ""}
+</div></body></html>`;
+  return new Response(html, { status, headers: {
+    "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  } });
 }
 
 /** A time as the child's phone shows it, e.g. "3:11 PM". */
@@ -1645,9 +1696,11 @@ async function mailParents(c: Ctx, dev: Row, a: { category: string; kind: string
     if (!sos && today >= MAIL_PER_DAY) continue;
     await c.db.run("UPDATE parents SET mail_day = ?, mail_count = ? WHERE id = ?", day, today + 1, p.id);
     const foot = "You get these because Email Me Each Alert is on in ReThink's Settings. The message itself is only in ReThink.";
+    const off = await unsubscribeLink(c.db, p.id, "alerts");
     c.later(mail.send(p.email, subject,
-      `${what}\n${when}\n\n${sos ? "If you think they're in danger, call 112 or 999 now.\n\n" : ""}Open ReThink to see it and what you can do: ${SITE}\n\n${foot}`,
-      mailHtml(subject, [what, when, ...(sos ? ["If you think they're in danger, call 112 or 999 now."] : [])], { label: "Open ReThink", href: SITE }, foot)));
+      `${what}\n${when}\n\n${sos ? "If you think they're in danger, call 112 or 999 now.\n\n" : ""}Open ReThink to see it and what you can do: ${SITE}\n\n${foot}\nUnsubscribe: ${off}`,
+      mailHtml(subject, [what, when, ...(sos ? ["If you think they're in danger, call 112 or 999 now."] : [])], { label: "Open ReThink", href: SITE }, foot, "", off),
+      unsubscribeHeaders(off)));
   }
 }
 
@@ -1693,9 +1746,11 @@ export async function weeklyEmails(db: Db, mail: Mailer | undefined, now = Date.
     }
     const first = String(p.name).split(/\s+/)[0];
     const foot = "You get this because Weekly Email is on in ReThink's Settings.";
+    const off = await unsubscribeLink(db, p.id, "weekly");
     const ok = await mail.send(p.email, "Your family's week in ReThink",
-      `Hi ${first},\n\nHere's how the week went.\n\n${lines.join("\n")}\nSee more in ReThink: ${SITE}\n\n${foot}`,
-      mailHtml(`Hi ${first}, here's your family's week`, [], { label: "Open ReThink", href: SITE }, foot, blocks.join("\n")));
+      `Hi ${first},\n\nHere's how the week went.\n\n${lines.join("\n")}\nSee more in ReThink: ${SITE}\n\n${foot}\nUnsubscribe: ${off}`,
+      mailHtml(`Hi ${first}, here's your family's week`, [], { label: "Open ReThink", href: SITE }, foot, blocks.join("\n"), off),
+      unsubscribeHeaders(off));
     if (ok) { await db.run("UPDATE parents SET weekly_sent_at = ? WHERE id = ?", now, p.id); sent++; }
   }
   return sent;
@@ -1784,6 +1839,8 @@ async function timeline(c: Ctx, who: Parent): Promise<Result> {
 
 const ROUTES: Route[] = [
   ["GET", /^\/healthz$/, "none", async () => [200, { ok: true, version: VERSION }]],
+  ["GET", /^\/v1\/mail\/unsubscribe$/, "none", unsubscribe],
+  ["POST", /^\/v1\/mail\/unsubscribe$/, "none", unsubscribe],
   ["POST", /^\/v1\/auth\/signup\/code$/, "none", signUpCode],
   ["POST", /^\/v1\/auth\/signup$/, "none", signUp],
   ["POST", /^\/v1\/auth\/signin$/, "none", signIn],
@@ -1878,7 +1935,8 @@ export async function handle(req: Request, env: Env): Promise<Response | null> {
       if (Number(req.headers.get("Content-Length") ?? 0) > MAX_BODY) throw new HttpError(413, "Too large");
       const raw = await req.text();
       if (raw.length > MAX_BODY) throw new HttpError(413, "Too large");
-      if (raw) {
+      // An Unsubscribe button's form, or a mail app's one-tap request, isn't JSON, and needs nothing from its body.
+      if (raw && !url.pathname.startsWith("/v1/mail/")) {
         try { body = JSON.parse(raw) } catch { throw new HttpError(400, "Invalid JSON") }
         if (typeof body !== "object" || body === null || Array.isArray(body)) throw new HttpError(400, "Expected a JSON object");
       }

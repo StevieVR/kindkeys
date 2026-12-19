@@ -1,8 +1,8 @@
 package com.kindkeys.app.guard
 
 import com.kindkeys.app.data.Rules
-import com.kindkeys.app.ml.Level
-import com.kindkeys.app.ml.Verdict
+import com.kindkeys.app.check.Level
+import com.kindkeys.app.check.Verdict
 
 /**
  * Searches a parent would want to know about, beyond what the message model catches: signs a child is struggling

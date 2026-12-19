@@ -1,4 +1,5 @@
-// ReThink for Computers' window: linking with the parent's code, the iPhone's first connection, then its checks.
+// ReThink for Computers' iPhone setup window: linking (with the code the dashboard hands over, or one typed in), the
+// iPhone's first connection, its backups, then its checks.
 "use strict";
 
 const T = window.__TAURI__;
@@ -104,7 +105,7 @@ function link() {
     h("div", { class: "section" },
       h("div", { class: "header" }, "Link This Computer"),
       h("div", { class: "list" }, h("div", { class: "row" }, input)),
-      h("div", { class: "footer" }, "In ReThink, open your child, choose to link a phone, and type the 6-digit code here.")),
+      h("div", { class: "footer" }, "In ReThink's window, add your child and choose iPhone, and this computer links by itself. Or open your child in ReThink on your phone, choose to link a phone, and type the 6-digit code here.")),
     go, err,
   );
   setTimeout(() => input.focus(), 50);
@@ -116,7 +117,7 @@ function approve() {
   const status = h("div", { class: "sub" }, "Waiting…");
   const err = h("div", { class: "error", role: "alert" });
   page.append(
-    ...title("link", "Approve This Computer", `In ReThink on your phone or the website, approve “${state.computerName}”. This page moves on by itself.`),
+    ...title("link", "Approve This Computer", `Started from ReThink's window on this computer, it's approved by itself. Otherwise, approve “${state.computerName}” in ReThink on your phone or the website. This page moves on by itself.`),
     h("div", { class: "list" }, h("div", { class: "row" }, h("div", { class: "spinner" }), h("div", { class: "grow" }, h("div", {}, `Linking to ${state.childName || "your child"}`), status))),
     err,
     h("button", { class: "btn secondary", style: "margin-top:16px", onclick: async () => { await invoke("cancel_claim"); await refresh(); } }, "Use a Different Code"),
@@ -257,6 +258,19 @@ listen("live", (ev) => {
 });
 listen("changed", () => refresh());
 
+/** The parent chose, in the dashboard, to check their child's iPhone from this computer: link with that code. */
+async function takeLink() {
+  const code = await invoke("take_pending_link");
+  if (!code) return;
+  if (state && ["connect", "backups", "home"].includes(state.screen)) {
+    return alert(`This computer already checks ${state.childName || "a child"}'s iPhone. To check another, unlink it here first.`);
+  }
+  if (state?.screen === "approve") await invoke("cancel_claim").catch(() => {});
+  try { await invoke("claim", { code }); } catch (e) { alert(e?.message || String(e)); }
+  await refresh();
+}
+listen("pending-link", () => takeLink());
+
 // ---- a stand-in for looking at the pages outside the app ----------------------------------------------------------
 
 async function fake(cmd) {
@@ -273,4 +287,4 @@ async function fake(cmd) {
   return null;
 }
 
-refresh().catch((e) => { page.textContent = e?.message || String(e); });
+refresh().then(takeLink).catch((e) => { page.textContent = e?.message || String(e); });
