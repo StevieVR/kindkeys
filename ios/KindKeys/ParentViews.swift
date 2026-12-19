@@ -212,7 +212,10 @@ struct ChildRow: View {
             Avatar(name: child.name, size: 48, photo: child.photo)
             VStack(alignment: .leading, spacing: 3) {
                 Text(child.name).font(.headline)
+                // Its screen time rolls to the new minutes as it goes up while you look.
                 Text(summary).font(.subheadline).foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .animation(.smooth, value: summary)
             }
             Spacer()
         }

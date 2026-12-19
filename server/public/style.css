@@ -312,7 +312,7 @@ dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
   background: var(--label); color: var(--bg); font-size: 15px; font-weight: 500; box-shadow: var(--lift);
   animation: toast-in .4s cubic-bezier(.34, 1.4, .64, 1); }
 .toast.closing { animation: toast-out .16s ease-in forwards; }
-@keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(.94); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(.94); filter: blur(4px); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(.97); } }
 
 /* Done: a circle drawn round, then a tick, and a little bounce: out, then smoothly back (on its own layer, so the
@@ -675,7 +675,15 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 
 /* Agreeing to the terms when creating an account: a box to tick, then the words, with their links. */
 .row.agree { align-items: flex-start; font-size: 14px; line-height: 1.45; color: var(--label2); cursor: pointer; }
-.row.agree input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--label); cursor: pointer; }
+/* The box itself: black when ticked (white in dark mode), the tick drawing itself on from left to right. */
+.row.agree input { flex: none; position: relative; width: 20px; height: 20px; margin: 1px 0 0; cursor: pointer; appearance: none; -webkit-appearance: none;
+  border-radius: 6px; border: 1.5px solid var(--label3); background: var(--cell); transition: background .15s ease-out, border-color .15s ease-out; }
+.row.agree input:checked { background: var(--label); border-color: var(--label); }
+.row.agree input::after { content: ""; position: absolute; inset: 1px; background: var(--cell); clip-path: inset(0 100% 0 0);
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><path d='M5 12.5l4.5 4.5L19 7.5'/></svg>") center / contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><path d='M5 12.5l4.5 4.5L19 7.5'/></svg>") center / contain no-repeat; }
+.row.agree input:checked::after { clip-path: inset(0 0 0 0); transition: clip-path .3s cubic-bezier(.65, 0, .35, 1) .05s; }
+@media (prefers-reduced-motion: reduce) { .row.agree input, .row.agree input::after { transition: none !important; } }
 .row.agree a { color: var(--label); }
 
 /* ---- ReThink for Computers (app.js windowFrame): its own title bar in place of the system's. The page starts
@@ -708,3 +716,8 @@ html.desktop-app ::-webkit-scrollbar { display: none; }
 .about h2 { font-size: 20px; margin: 28px 0 8px; }
 .about li { margin-bottom: 8px; }
 .about a { color: inherit; }
+
+/* A digit turning over when a number changes (app.js rollDigits): the old one rolls away above the new one. */
+.roll { display: inline-block; position: relative; perspective: 200px; }
+.roll > span { display: inline-block; backface-visibility: hidden; }
+.roll > .roll-old { position: absolute; left: 0; top: 0; }

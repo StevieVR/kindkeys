@@ -51,8 +51,14 @@ function show(...kids) {
   if (animate) leave(m);
   $app.replaceChildren(...parts);
   sidebar();
-  // Numbers marked to count up (the overview's, the first time it's shown) count from 0 to their value.
+  // Numbers marked to count up (the overview's, the first time it's shown) count from 0 to their value; after that, a
+  // number that's changed while you look (more screen time, a new request) rolls its changed digits into place.
   for (const el of $app.querySelectorAll("[data-count]")) countUp(el, Number(el.dataset.count), el.dataset.unit === "min" ? minutes : String);
+  for (const el of $app.querySelectorAll(".num[data-key]")) {
+    const was = shownNumbers.get(el.dataset.key), now = el.textContent;
+    shownNumbers.set(el.dataset.key, now);
+    if (was !== undefined && was !== now && !el.hasAttribute("data-count")) rollDigits(el, was);
+  }
   if (bar) {
     const appears = withTabs && bar.nav.hidden;
     bar.nav.hidden = !withTabs;
@@ -915,6 +921,31 @@ function countUp(el, to, format) {
   requestAnimationFrame(step);
 }
 
+/** What each marked number last showed, to tell which ones have changed when the page is drawn again. */
+const shownNumbers = new Map();
+/**
+ * A number that's changed in front of you ("1 hr 5 min" to "1 hr 6 min"): each digit that's different turns over like
+ * a drum, the old one rolling up and away and the new one coming up from below with a small bounce. Matched from the
+ * right, where numbers change.
+ */
+function rollDigits(el, was) {
+  if (still()) return;
+  const now = el.textContent;
+  const shift = now.length - was.length; // lined up from the right: "9 min" and "10 min" end the same way
+  el.replaceChildren(...[...now].map((ch, i) => {
+    const old = was[i - shift];
+    if (!/\d/.test(ch) || old === ch) return ch;
+    const box = h("span", { class: "roll" }, h("span", { class: "roll-new" }, ch));
+    if (old && /\d/.test(old)) box.prepend(h("span", { class: "roll-old", "aria-hidden": "true" }, old));
+    return box;
+  }));
+  el.querySelectorAll(".roll-old").forEach((o) => o.animate([{ transform: "none", opacity: 1, filter: "blur(0)" },
+    { transform: "translateY(-60%) rotateX(70deg)", opacity: 0, filter: "blur(2px)" }], { duration: 220, easing: "ease-in", fill: "forwards" }));
+  el.querySelectorAll(".roll-new").forEach((n, k) => n.animate([{ transform: "translateY(60%) rotateX(-70deg)", opacity: 0, filter: "blur(2px)" },
+    { transform: "none", opacity: 1, filter: "blur(0)" }], { duration: 460, delay: 40 * k, easing: "cubic-bezier(.34, 1.56, .64, 1)", fill: "backwards" }));
+  setTimeout(() => { if (el.isConnected) el.textContent = now; }, 700); // plain words again once it's settled
+}
+
 /** Empties a text box by letting what's typed blur and drift apart, as after a wrong password. */
 function dissolveClear(input) {
   if (!input.value) return;
@@ -1433,7 +1464,7 @@ function familyPage() {
   if (counting) overviewCounted = true;
   const cell = (mark, label, n, unit, onclick) => h(onclick ? "button" : "div", { class: "cell", type: onclick ? "button" : null, onclick },
     h("div", { class: "label" }, glyph(mark, 14, 2.2), label),
-    h("div", { class: "num", "data-count": counting ? n : null, "data-unit": unit || null }, unit === "min" ? minutes(n) : String(n)));
+    h("div", { class: "num", "data-key": `phone:${label}`, "data-count": counting ? n : null, "data-unit": unit || null }, unit === "min" ? minutes(n) : String(n)));
   const when = (a) => a.occurredAt || a.receivedAt;
   const recent = state.alerts.filter((a) => a.level !== "info").sort((a, b) => when(b) - when(a)).slice(0, 3);
   return h("div", { class: "top" },
@@ -1549,7 +1580,7 @@ function childCard(c) {
     h("div", { class: "head" }, avatar(c, 40),
       h("div", { class: "grow" }, h("div", { class: "name" }, c.name), h("div", { class: "sub" }, n ? about.join(" · ") : "No phone linked"))),
     n ? h("div", { class: "foot" },
-      h("div", {}, h("div", { class: "num" }, minutes(c.todayMinutes || 0)), h("div", { class: "sub" }, "Today")), miniBars(c.id))
+      h("div", {}, h("div", { class: "num", "data-key": `child:${c.id}` }, minutes(c.todayMinutes || 0)), h("div", { class: "sub" }, "Today")), miniBars(c.id))
       : h("div", { class: "foot" }, h("div", { class: "sub" }, `Link ${c.name}'s phone to see their screen time.`)));
 }
 
@@ -1566,9 +1597,9 @@ function familyDashboard() {
   // The numbers count up the first time the overview is shown, not each time you come back to it.
   const counting = !!f && !overviewCounted;
   if (counting) overviewCounted = true;
-  const number = (n, unit) => h("div", { class: "num", "data-count": counting ? n : null, "data-unit": unit || null }, unit === "min" ? minutes(n) : String(n));
+  const number = (n, unit, key) => h("div", { class: "num", "data-key": `wide:${key}`, "data-count": counting ? n : null, "data-unit": unit || null }, unit === "min" ? minutes(n) : String(n));
   const stat = (mark, label, n, unit, sub, onclick, extra) => h(onclick ? "button" : "div", { class: "stat", type: onclick ? "button" : null, onclick },
-    h("div", { class: "label" }, glyph(mark, 16, 2.2), label), number(n, unit), h("div", { class: "sub" }, sub), extra || null);
+    h("div", { class: "label" }, glyph(mark, 16, 2.2), label), number(n, unit, label), h("div", { class: "sub" }, sub), extra || null);
   // Something waiting has cards stacked behind it, out of sight until the pointer's over it, then fanning out.
   const stacked = (n, card) => (n ? h("div", { class: "stack" }, n > 1 ? h("i", { class: "far", "aria-hidden": "true" }) : null, h("i", { class: "near", "aria-hidden": "true" }), card) : card);
   // The children's pictures overlap, and slide apart under the pointer.

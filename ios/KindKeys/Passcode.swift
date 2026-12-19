@@ -616,8 +616,8 @@ private struct KeyStyle: ButtonStyle {
     }
 }
 
-/// Side to side, settling: one full shake each time [travel] goes up by 1.
-private struct Shake: GeometryEffect {
+/// Side to side, settling: one full shake each time [travel] goes up by 1. (A wrong passcode; a sign-in that didn't work.)
+struct Shake: GeometryEffect {
     var travel: CGFloat
     var animatableData: CGFloat {
         get { travel }

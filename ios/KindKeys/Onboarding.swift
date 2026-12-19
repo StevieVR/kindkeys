@@ -82,6 +82,8 @@ struct AccountFormView: View {
     @State private var password = ""
     @State private var busy = false
     @State private var error: String?
+    /// Goes up by one each time signing in or up fails: the fields shake, as a head shakes no (as the website's do).
+    @State private var shakes: CGFloat = 0
     @State private var showForgot = false
     @State private var codeSent = false
     /// The box for agreeing to the terms, which has to be ticked before an account can be made.
@@ -139,12 +141,14 @@ struct AccountFormView: View {
                     .submitLabel(.next)
                     .onSubmit { focus = .password }
                     .accessibilityIdentifier("account.email")
+                    .modifier(Shake(travel: shakes))
                 SecureField("Password", text: $password)
                     .textContentType(passwordType)
                     .focused($focus, equals: .password)
                     .submitLabel(.go)
                     .onSubmit { if ready { Task { await submit() } } }
                     .accessibilityIdentifier("account.password")
+                    .modifier(Shake(travel: shakes))
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     ErrorText(message: error)
@@ -287,6 +291,8 @@ struct AccountFormView: View {
             }
         } catch {
             self.error = error.localizedDescription
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            if !UIAccessibility.isReduceMotionEnabled { withAnimation(.linear(duration: 0.4)) { shakes += 1 } }
         }
     }
 }
