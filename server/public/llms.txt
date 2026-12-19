@@ -1,0 +1,37 @@
+# ReThink
+
+> ReThink is a parental controls and family safety app for Android and iPhone, with a website for parents. It gently warns a child before they send a message that might hurt someone, tells parents about bullying, self-harm and other worrying messages, and helps a family manage screen time, apps, websites and location. Messages are checked on the child's own phone, and only the worrying ones ever reach a parent. ReThink is free while it's being tested.
+
+ReThink is built for parents who want to keep their children safer online without reading everything they do. A child's phone is linked only when a parent approves it, and the child can always see that ReThink is on.
+
+## What it does
+
+- **Think before sending:** when a child types something that might hurt someone, ReThink shows a gentle warning before it's sent. It works in the apps they type in on Android, and through ReThink Keyboard on iPhone.
+- **Alerts for parents:** parents are told when a message the child was warned about is sent anyway, or a message suggests they're struggling (bullying, self-harm, eating worries). Alerts show in the parent app and on the website, and can come by email too, with a summary every Sunday.
+- **Messages a child receives (Android):** checked on the phone from its notifications; only hurtful or worrying ones are sent to the parent, with who sent them.
+- **Pictures:** checked on the device for nudity. The picture never leaves the device; the parent is told only that one may show nudity.
+- **Searches:** searches for things like self-harm or adult content are flagged, never everything searched.
+- **Screen time (Android):** daily limits, downtime, limits for single apps or whole categories (like games), routines such as School, and extra time when a parent gives it. A child can ask for more time, an app or a website from their phone.
+- **Websites (Android):** adult websites are blocked in every app using Cloudflare's family DNS (1.1.1.3), plus the family's own website rules.
+- **Location:** a live map of where each child's phone is, alerts when a child arrives at or leaves places the parent adds, and an SOS button the child can press to send their location.
+- **ReThink for Computers:** a computer app with the parent dashboard, which can also check a child's iPhone from the computer.
+
+## Privacy
+
+- Messages, pictures and searches are checked on the child's phone (or, for an iPhone checked from a computer, on that computer). Nothing leaves it unless it's worrying.
+- Parents can turn off "Include the Message", so an alert says only that a worrying message was sent, not what it said. Passwords are never read.
+- Only the family's own parents see the family's data. It's never sold, never used for ads, and there are no trackers.
+- Data deletes itself: alerts after 30 days, locations after 7 and screen time after 35. Parents can download or delete all of it at any time.
+
+## Platforms and price
+
+- Android: the full set of protections, including screen time limits and website blocking.
+- iPhone: ReThink Keyboard warns before hurtful messages and checks searches typed with it; alerts, location, SOS and requests work too.
+- The parent app runs on Android and iPhone, the parent website works in any browser, and ReThink for Computers runs on a computer.
+- ReThink is free while it's being tested. If it ever costs money, the price is shown before anyone pays, and nothing renews without warning.
+
+## Links
+
+- [ReThink for parents](https://rethink-family.pages.dev/): create a family account or sign in
+- [Privacy Policy](https://rethink-family.pages.dev/privacy): what ReThink keeps, why, and for how long
+- [Terms of Service](https://rethink-family.pages.dev/terms)
