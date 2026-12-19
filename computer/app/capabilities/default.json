@@ -1,11 +1,14 @@
 {
   "identifier": "default",
-  "description": "The setup window (this app's own pages): its commands, events, and opening at login. The dashboard window gets none.",
+  "description": "The setup window (this app's own pages): its commands, events, opening at login, and moving, minimising and closing it from its own title bar. The dashboard window gets only its title bar's (see main.rs).",
   "windows": [
     "setup"
   ],
   "permissions": [
     "core:default",
-    "autostart:default"
+    "autostart:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-close"
   ]
 }

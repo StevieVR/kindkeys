@@ -70,6 +70,11 @@ class Prefs(context: Context) {
     }
     private fun putSecret(k: String, v: String?) = put(k, v?.let { runCatching { Sealed.seal(it) }.getOrDefault(it) })
 
+    /** A Sign in with Google on its way through the browser: its state and secret (JSON), until it comes back. */
+    var googleSignIn: String?
+        get() = secret("google_sign_in")
+        set(v) = putSecret("google_sign_in", v)
+
     /** "parent", "child" or null (not set up yet). */
     var role: String?
         get() = str("role")

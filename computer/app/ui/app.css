@@ -78,3 +78,13 @@ h1 { font-size: 30px; line-height: 1.15; font-weight: 700; letter-spacing: -.025
   background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .2); transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
 .switch input:checked + span { background: var(--tint); }
 .switch input:checked + span::after { transform: translateX(18px); background: var(--thumb-on); }
+
+/* The window's own title bar (app.js windowFrame), on Windows and Linux. */
+html.framed body { padding-top: 32px; }
+.frame { position: fixed; top: 0; left: 0; right: 0; height: 32px; z-index: 50; display: flex; justify-content: flex-end; background: var(--bg); }
+.frame-buttons { display: flex; height: 100%; }
+.frame-button { width: 44px; height: 100%; border: 0; padding: 0; background: none; color: var(--label2); display: grid; place-items: center;
+  cursor: default; transition: background .12s, color .12s; }
+.frame-button:hover { background: var(--fill); color: var(--label); }
+.frame-button:active { background: var(--fill2); }
+.frame-button.close:hover { background: var(--red); color: #fff; }

@@ -283,7 +283,7 @@ if [ "$FLOW" = true ]; then
   xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone-parent.mp4" > /dev/null 2>&1 &
   prec=$!
   sleep 2
-  run_tests parent 8 KindKeysUITests/ReThinkParentTests || true
+  run_tests parent 11 KindKeysUITests/ReThinkParentTests || true
   kill -INT $prec 2>/dev/null
   for i in $(seq 1 20); do kill -0 $prec 2>/dev/null || break; sleep 0.5; done
   kill -0 $prec 2>/dev/null && kill -TERM $prec 2>/dev/null

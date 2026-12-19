@@ -3,7 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { handle, ipKey, MAIL_PER_DAY, purge, weeklyEmails } from "../src/app.ts";
+import type { GoogleUser } from "../src/app.ts";
 import { migrate, syncDb } from "../src/db.ts";
 
 const MIN = 60_000, DAY = 86_400_000;
@@ -20,6 +22,7 @@ function server() {
   const pushed: { token: string; data: Record<string, string> }[] = []; // the wake-ups sent to phones
   const pending: Promise<unknown>[] = []; // work done after answering
   const gone = new Set<string>(); // push addresses Firebase says no longer work
+  const googleUsers: Record<string, GoogleUser> = {}; // who each made-up Google code is
   async function call(method: string, path: string, body?: unknown, token?: string, ip = "10.0.0.1") {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (token) headers.Authorization = "Bearer " + token;
@@ -28,10 +31,11 @@ function server() {
     }), { db, now: clock.now, ip, captcha: { siteKey: "test-site-key", verify: async (t) => t === HUMAN },
       mail: { send: async (to, subject, text, html, headers) => { sent.push({ to, subject, text, html, headers }); return true } },
       push: { send: async (t, data) => { pushed.push({ token: t, data }); return gone.has(t) ? "gone" : "ok" } },
+      google: { clientId: "test-client", exchange: async (code, uri) => uri === "https://rethink.test/v1/auth/google/callback" ? googleUsers[code] ?? null : null },
       later: (p) => { pending.push(p) } });
     assert.ok(r, `${path} isn't an API path`);
     const json = (r.headers.get("Content-Type") ?? "").includes("json");
-    return { status: r.status, body: (json ? await r.json() : new Uint8Array(await r.arrayBuffer())) as any };
+    return { status: r.status, location: r.headers.get("Location"), body: (json ? await r.json() : new Uint8Array(await r.arrayBuffer())) as any };
   }
   /** A request that isn't JSON (a form, or a mail app's one-tap Unsubscribe), answered as it comes. */
   async function raw(method: string, path: string, body?: string) {
@@ -43,7 +47,7 @@ function server() {
   }
   /** Waits for what the server does after answering (sending wake-ups). */
   const settle = async () => { while (pending.length) await pending.shift(); };
-  return { call, raw, db, clock, sent, pushed, gone, settle };
+  return { call, raw, db, clock, sent, pushed, gone, settle, googleUsers };
 }
 
 /** Makes an account as the apps do: a code by email, then the account with it. The email isn't kept in s.sent. */
@@ -1287,4 +1291,90 @@ test("websites, videos and searches, and the child's day in order", async () => 
     { name: "", start: "16:00" },
   ] } }, token);
   assert.deepEqual(saved.body.policy.screenTime.routines, [{ id: "routine1", name: "Homework", icon: "book", block: ["game", "social"], enabled: true, start: "16:00", end: "18:00", days: [1, 2, 3, 4] }]);
+});
+
+test("Sign in with Google: a new account with the terms agreed, the same account again, and an account by email", async () => {
+  const s = server();
+  assert.deepEqual((await s.call("GET", "/v1/auth/options")).body, { google: true });
+  s.googleUsers["g-new"] = { sub: "111", email: "Gale@Example.com", emailVerified: true, name: "Gale" };
+  s.googleUsers["g-unverified"] = { sub: "222", email: "someone@example.com", emailVerified: false, name: "Someone" };
+  const challengeOf = (v: string) => createHash("sha256").update(v).digest("base64url");
+  /** Starts a sign-in as an app would, and comes back from Google with the given made-up code. */
+  async function viaGoogle(googleCode: string | null, o: { app?: string; terms?: boolean; port?: number; verifier?: string } = {}) {
+    s.clock.now += MIN; // starting again and again within a minute waits a minute
+    const verifier = o.verifier ?? "v".repeat(20) + Math.random().toString(36).slice(2);
+    const state = "state" + Math.random().toString(36).slice(2) + "xxxxxxxxxxxxxxxx";
+    const q = new URLSearchParams({ app: o.app ?? "web", state, challenge: challengeOf(verifier), ...(o.terms ? { terms: "1" } : {}), ...(o.port ? { port: String(o.port) } : {}) });
+    const start = await s.call("GET", "/v1/auth/google/start?" + q);
+    assert.equal(start.status, 302);
+    const to = new URL(start.location!);
+    assert.equal(to.origin + to.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
+    assert.equal(to.searchParams.get("client_id"), "test-client");
+    assert.equal(to.searchParams.get("redirect_uri"), "https://rethink.test/v1/auth/google/callback");
+    assert.equal(to.searchParams.get("scope"), "openid email profile");
+    const back = await s.call("GET", "/v1/auth/google/callback?" + new URLSearchParams({ state: to.searchParams.get("state")!, ...(googleCode ? { code: googleCode } : { error: "access_denied" }) }));
+    assert.equal(back.status, 302);
+    const loc = back.location!;
+    const answer = new URLSearchParams(loc.slice(loc.search(/[?&#]code=|[?&#]error=/) + 1).replace(/^google&/, ""));
+    assert.equal(answer.get("state"), state); // the app's own check
+    return { loc, verifier, code: answer.get("code"), error: answer.get("error") };
+  }
+
+  // Links that aren't right, or Google not set up, never start a sign-in.
+  assert.equal((await s.call("GET", "/v1/auth/google/start?app=web&state=short&challenge=x")).status, 400);
+  assert.equal((await s.call("GET", "/v1/auth/google/start?" + new URLSearchParams({ app: "desktop", state: "s".repeat(20), challenge: challengeOf("a") }))).status, 400); // no port
+
+  // A new Google account, but the terms weren't agreed to (Sign In rather than Create Account): no account is made.
+  const noTerms = await viaGoogle("g-new");
+  assert.equal(noTerms.error, "terms");
+  assert.ok(noTerms.loc.startsWith("https://rethink.test/#google&"));
+  // Cancelled at Google, or an email Google hasn't checked: no sign-in.
+  assert.equal((await viaGoogle(null, { terms: true })).error, "cancelled");
+  assert.equal((await viaGoogle("g-unverified", { terms: true })).error, "google");
+  assert.equal((await s.db.first("SELECT COUNT(*) AS n FROM parents")).n, 0);
+
+  // With the terms agreed: an account, signed in once the app shows the secret it started with, and only once.
+  const made = await viaGoogle("g-new", { terms: true });
+  assert.ok(made.code);
+  assert.equal((await s.call("POST", "/v1/auth/google/finish", { code: made.code, verifier: "not-the-one" })).status, 401);
+  assert.equal((await s.call("POST", "/v1/auth/google/finish", { code: made.code, verifier: made.verifier })).status, 401); // used up by the wrong try
+  s.clock.now += MIN;
+  const again = await viaGoogle("g-new", { terms: true });
+  const signedIn = await s.call("POST", "/v1/auth/google/finish", { code: again.code, verifier: again.verifier });
+  assert.equal(signedIn.status, 200);
+  assert.equal(signedIn.body.me.email, "gale@example.com");
+  assert.equal(signedIn.body.me.name, "Gale");
+  assert.equal(signedIn.body.me.role, "organiser");
+  assert.equal((await s.call("GET", "/v1/family", undefined, signedIn.body.token)).body.family.name, "Gale's Family");
+  assert.equal((await s.call("POST", "/v1/auth/google/finish", { code: again.code, verifier: again.verifier })).status, 401); // once only
+  assert.equal((await s.db.first("SELECT COUNT(*) AS n FROM parents")).n, 1);
+  const p = await s.db.first("SELECT terms_at, email_alerts FROM parents");
+  assert.ok(p.terms_at && p.email_alerts);
+  // No password yet: asking for it again says how to set one.
+  const del = await s.call("DELETE", "/v1/me", { password: "anything at all" }, signedIn.body.token);
+  assert.equal(del.status, 403);
+  assert.match(del.body.error, /Forgot Password/);
+
+  // The same Google account from Sign In later, from the phone and the computer apps: the same account.
+  const phone = await viaGoogle("g-new", { app: "android" });
+  assert.ok(phone.loc.startsWith("rethink://auth?code="));
+  assert.equal((await s.call("POST", "/v1/auth/google/finish", { code: phone.code, verifier: phone.verifier })).body.me.id, signedIn.body.me.id);
+  const computer = await viaGoogle("g-new", { app: "desktop", port: 51234 });
+  assert.ok(computer.loc.startsWith("http://127.0.0.1:51234/google?code="));
+  assert.equal((await s.call("POST", "/v1/auth/google/finish", { code: computer.code, verifier: computer.verifier })).body.me.id, signedIn.body.me.id);
+
+  // An account made with a password: Google with the same (checked) email signs in to it.
+  const pw = await signUp(s, { email: "sam@example.com", password: "correct horse", name: "Sam Parent" });
+  s.googleUsers["g-sam"] = { sub: "333", email: "sam@example.com", emailVerified: true, name: "Samuel" };
+  const sam = await viaGoogle("g-sam", { app: "ios" });
+  const samIn = await s.call("POST", "/v1/auth/google/finish", { code: sam.code, verifier: sam.verifier });
+  assert.equal(samIn.body.me.id, pw.body.me.id);
+  assert.equal(samIn.body.me.name, "Sam Parent");
+  assert.equal((await s.call("POST", "/v1/auth/signin", { email: "sam@example.com", password: "correct horse" })).status, 200); // the password still works
+
+  // A sign-in left too long at Google runs out.
+  const verifier = "w".repeat(30);
+  const start = await s.call("GET", "/v1/auth/google/start?" + new URLSearchParams({ app: "web", state: "s".repeat(20), challenge: challengeOf(verifier) }));
+  s.clock.now += 11 * MIN;
+  assert.equal((await s.call("GET", "/v1/auth/google/callback?" + new URLSearchParams({ state: new URL(start.location!).searchParams.get("state")!, code: "g-new" }))).status, 400);
 });

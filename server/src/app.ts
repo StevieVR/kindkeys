@@ -78,11 +78,41 @@ export function resend(apiKey?: string, from?: string): Mailer | undefined {
  * an SOS or a worrying alert (Firebase, once set up).
  * later: runs work after the answer is sent (Cloudflare's waitUntil), so a parent isn't kept waiting for it.
  */
-export type Env = { db: Db; now?: number; ip?: string; captcha?: Captcha; mail?: Mailer; push?: Pusher; later?: (p: Promise<unknown>) => void };
+export type Env = { db: Db; now?: number; ip?: string; captcha?: Captcha; mail?: Mailer; push?: Pusher; google?: Google; later?: (p: Promise<unknown>) => void };
 type Ctx = {
   db: Db; now: number; ip: string; origin: string; req: Request; p: string[]; q: URLSearchParams; body: any; captcha: Captcha; mail: Mailer | null;
-  push: Pusher | null; later: (p: Promise<unknown>) => void;
+  push: Pusher | null; google: Google | null; later: (p: Promise<unknown>) => void;
 };
+
+/** Sign in with Google: who a Google account is, from the code Google sends back after the parent picks one. */
+export type Google = {
+  clientId: string; exchange(code: string, redirectUri: string): Promise<GoogleUser | null>;
+  authorize?: string; // where the parent picks their account: Google's own page, unless pretending on a test computer
+};
+export type GoogleUser = { sub: string; email: string; emailVerified: boolean; name: string };
+
+/** Google's sign-in, once GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set (a Google Cloud "Web application" key). */
+export function googleSignIn(clientId?: string, secret?: string): Google | undefined {
+  if (!clientId || !secret) return undefined;
+  return {
+    clientId,
+    async exchange(code, redirectUri) {
+      const r = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ code, client_id: clientId, client_secret: secret, redirect_uri: redirectUri, grant_type: "authorization_code" }),
+      });
+      if (!r.ok) return null;
+      const idToken = String(((await r.json()) as any).id_token ?? "");
+      // Straight from Google over HTTPS, so who sent it is known; what it says is still checked.
+      const part = idToken.split(".")[1];
+      if (!part) return null;
+      const t = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
+      if (t.aud !== clientId || !["accounts.google.com", "https://accounts.google.com"].includes(t.iss) || t.exp * 1000 < Date.now()) return null;
+      return { sub: String(t.sub), email: String(t.email ?? ""), emailVerified: t.email_verified === true || t.email_verified === "true",
+        name: String(t.given_name || t.name || "").slice(0, 60) };
+    },
+  };
+}
 type Parent = { id: string; email: string; name: string; familyId: string; role: string; photo: string | null; emailAlerts: boolean; weeklyEmail: boolean };
 type Result = [number, unknown];
 type Route = [string, RegExp, "none" | "parent" | "device" | "either", (c: Ctx, who: any) => Promise<Result>];
@@ -582,6 +612,106 @@ async function signIn(c: Ctx): Promise<Result> {
 
 let dummyHash: Promise<string> | null = null;
 
+// ---- Sign in with Google -------------------------------------------------------------------------
+//
+// The same for the website and the apps: the app opens /v1/auth/google/start (in the browser), Google asks the parent
+// which account, and sends them back to /v1/auth/google/callback, which hands the app a one-time code. The app then
+// swaps the code for a sign-in with /v1/auth/google/finish, showing the secret whose hash it gave at the start, so a
+// code caught by anything else is no use. A new account needs the terms agreed to, as with a password.
+
+const GOOGLE_APPS = new Set(["web", "android", "ios", "desktop"]);
+const GOOGLE_FOR = 10 * MIN;
+
+async function b64urlSha256(s: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+  return btoa(String.fromCharCode(...d)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** What the sign-in pages need to know: whether to show the Google button. */
+async function authOptions(c: Ctx): Promise<Result> {
+  return [200, { google: !!c.google }];
+}
+
+async function googleStart(c: Ctx): Promise<Result> {
+  if (!c.google) return [200, mailPage("Sign in with Google isn't ready yet", "Use your email and password for now.", undefined, 503)];
+  const app = c.q.get("app") ?? "", state = c.q.get("state") ?? "", challenge = c.q.get("challenge") ?? "";
+  const port = Number(c.q.get("port") ?? 0);
+  if (!GOOGLE_APPS.has(app) || !/^[A-Za-z0-9_-]{16,100}$/.test(state) || !/^[A-Za-z0-9_-]{43}$/.test(challenge)
+    || (app === "desktop" && !(Number.isInteger(port) && port >= 1024 && port <= 65535))) {
+    return [400, mailPage("That link isn't right", "Go back to ReThink and choose Continue with Google again.", undefined, 400)];
+  }
+  try {
+    await guard(c, "Too many tries. Wait 15 minutes and try again.", { key: "google-ip:" + c.ip, captchaAfter: 1000, max: 60, window: 15 * MIN });
+  } catch (e) {
+    if (e instanceof HttpError) return [e.status, mailPage("Too many tries", e.message, undefined, e.status)];
+    throw e;
+  }
+  await failed(c, "google-ip:" + c.ip); // counts sign-ins started
+  const id = randomToken("", 24);
+  await c.db.run(`INSERT INTO google_signins (state, app, port, client_state, challenge, terms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    id, app, app === "desktop" ? port : null, state, challenge, c.q.get("terms") === "1" ? 1 : 0, c.now);
+  const to = new URL(c.google.authorize ?? "https://accounts.google.com/o/oauth2/v2/auth", c.origin);
+  to.search = new URLSearchParams({ client_id: c.google.clientId, redirect_uri: c.origin + "/v1/auth/google/callback", response_type: "code",
+    scope: "openid email profile", state: id, prompt: "select_account" }).toString();
+  return [302, Response.redirect(to.toString(), 302)];
+}
+
+/** Back to the app that started the sign-in, with its one-time code or what went wrong. */
+function googleBack(c: Ctx, row: Row, answer: Record<string, string>): Response {
+  const q = new URLSearchParams({ ...answer, state: row.client_state }).toString();
+  if (row.app === "web") return Response.redirect(`${c.origin}/#google&${q}`, 302);
+  if (row.app === "desktop") return Response.redirect(`http://127.0.0.1:${row.port}/google?${q}`, 302);
+  // The phone's app is opened by its own address, straight from Google's redirect, so the browser lets it open the app.
+  const to = `rethink://auth?${q}`;
+  return new Response(`<!doctype html><meta charset="utf-8"><a href="${esc(to)}">Back to ReThink</a>`, { status: 302, headers: {
+    Location: to, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+}
+
+async function googleCallback(c: Ctx): Promise<Result> {
+  const row = await c.db.first("SELECT * FROM google_signins WHERE state = ? AND code_hash IS NULL", c.q.get("state") ?? "");
+  if (!row || row.created_at < c.now - GOOGLE_FOR || !c.google) {
+    return [400, mailPage("That sign-in has run out", "Go back to ReThink and choose Continue with Google again.", undefined, 400)];
+  }
+  const back = async (error: string) => { await c.db.run("DELETE FROM google_signins WHERE state = ?", row.state); return [200, googleBack(c, row, { error })] as Result; };
+  const code = c.q.get("code");
+  if (!code) return back("cancelled");
+  const g = await c.google.exchange(code, c.origin + "/v1/auth/google/callback").catch(() => null);
+  if (!g || !g.sub || !g.emailVerified || !g.email.includes("@")) return back("google");
+  const email = cleanEmail(g.email);
+  let p = await c.db.first("SELECT id, google_sub FROM parents WHERE google_sub = ?", g.sub)
+    ?? await c.db.first("SELECT id, google_sub FROM parents WHERE email = ?", email);
+  if (p && !p.google_sub) await c.db.run("UPDATE parents SET google_sub = ? WHERE id = ?", g.sub, p.id);
+  if (!p) {
+    if (!row.terms) return back("terms");
+    // A new account, with the name Google gives, and a password nobody knows (Forgot Password sets one).
+    const id = randomId(), family = randomId(), name = g.name.trim() || email.split("@")[0].slice(0, 60);
+    await c.db.run(`INSERT INTO parents (id, email, name, password, recovery, created_at, terms_at, email_alerts, weekly_email, google_sub, password_set)
+      VALUES (?, ?, ?, ?, '', ?, ?, 1, 1, ?, 0)`, id, email, name, await hashPassword(randomToken()), c.now, c.now, g.sub);
+    await c.db.run("INSERT INTO families (id, name, created_at) VALUES (?, ?, ?)", family, `${name.split(/\s+/)[0]}'s Family`, c.now);
+    await c.db.run("INSERT INTO members (family_id, parent_id, role) VALUES (?, ?, 'organiser')", family, id);
+    p = { id };
+  }
+  const handoff = randomToken("", 24);
+  await c.db.run("UPDATE google_signins SET code_hash = ?, parent_id = ? WHERE state = ?", await sha256(handoff), p.id, row.state);
+  return [200, googleBack(c, row, { code: handoff })];
+}
+
+async function googleFinish(c: Ctx): Promise<Result> {
+  const key = "google-finish:" + c.ip;
+  await guard(c, "Too many tries. Wait 15 minutes and try again.", { key, captchaAfter: 1000, max: 30, window: 15 * MIN });
+  const code = text(c.body.code, 100), verifier = text(c.body.verifier, 200);
+  const row = code ? await c.db.first("SELECT * FROM google_signins WHERE code_hash = ?", await sha256(code)) : null;
+  if (row) await c.db.run("DELETE FROM google_signins WHERE state = ?", row.state); // once only
+  if (!row || row.created_at < c.now - GOOGLE_FOR || !verifier || !sameText(await b64urlSha256(verifier), row.challenge)) {
+    await failed(c, key);
+    throw new HttpError(401, "That Google sign-in didn't work. Try again.");
+  }
+  const p = await c.db.first("SELECT p.*, m.role FROM parents p JOIN members m ON m.parent_id = p.id WHERE p.id = ?", row.parent_id);
+  if (!p) throw new HttpError(401, "That Google sign-in didn't work. Try again.");
+  const token = await newSession(c, p.id);
+  return [200, { token, me: { id: p.id, email: p.email, name: p.name, role: p.role } }];
+}
+
 /** A forgotten password, step 1: email a 6-digit code. The answer is the same whether or not there's an account. */
 async function resetStart(c: Ctx): Promise<Result> {
   const email = cleanEmail(c.body.email);
@@ -639,7 +769,7 @@ async function resetFinish(c: Ctx): Promise<Result> {
     throw new HttpError(401, row && !usable ? "That code has run out. Ask for a new one." : "That code isn't right. Check the email and try again.");
   }
   await c.db.run("DELETE FROM reset_codes WHERE parent_id = ?", p.id);
-  await c.db.run("UPDATE parents SET password = ? WHERE id = ?", await hashPassword(password), p.id);
+  await c.db.run("UPDATE parents SET password = ?, password_set = 1 WHERE id = ?", await hashPassword(password), p.id);
   await c.db.run("DELETE FROM sessions WHERE parent_id = ?", p.id);
   await forgive(c, key);
   await forgive(c, "login:" + email);
@@ -706,7 +836,8 @@ async function updateMe(c: Ctx, who: Parent): Promise<Result> {
 async function passwordAgain(c: Ctx, who: Parent, given: unknown, wrong: string): Promise<void> {
   const key = "password:" + who.id;
   await guard(c, "Too many tries. Wait an hour and try again.", { key, captchaAfter: 3, max: 10, window: HOUR });
-  const p = await c.db.first("SELECT password FROM parents WHERE id = ?", who.id);
+  const p = await c.db.first("SELECT password, password_set FROM parents WHERE id = ?", who.id);
+  if (p && !p.password_set) throw new HttpError(403, "Your account uses Sign in with Google, so it doesn't have a password yet. Sign out, choose Forgot Password, and set one first.");
   if (!p || typeof given !== "string" || !(await verifyPassword(given, p.password))) {
     await failed(c, key);
     throw new HttpError(403, wrong);
@@ -716,7 +847,7 @@ async function passwordAgain(c: Ctx, who: Parent, given: unknown, wrong: string)
 
 async function changePassword(c: Ctx, who: Parent): Promise<Result> {
   await passwordAgain(c, who, c.body.current, "Your current password isn't right.");
-  await c.db.run("UPDATE parents SET password = ? WHERE id = ?", await hashPassword(checkPassword(c.body.password, who.email)), who.id);
+  await c.db.run("UPDATE parents SET password = ?, password_set = 1 WHERE id = ?", await hashPassword(checkPassword(c.body.password, who.email)), who.id);
   await c.db.run("DELETE FROM sessions WHERE parent_id = ? AND token_hash != ?", who.id, await sha256(bearer(c.req)));
   return ok;
 }
@@ -1841,6 +1972,10 @@ const ROUTES: Route[] = [
   ["GET", /^\/healthz$/, "none", async () => [200, { ok: true, version: VERSION }]],
   ["GET", /^\/v1\/mail\/unsubscribe$/, "none", unsubscribe],
   ["POST", /^\/v1\/mail\/unsubscribe$/, "none", unsubscribe],
+  ["GET", /^\/v1\/auth\/options$/, "none", authOptions],
+  ["GET", /^\/v1\/auth\/google\/start$/, "none", googleStart],
+  ["GET", /^\/v1\/auth\/google\/callback$/, "none", googleCallback],
+  ["POST", /^\/v1\/auth\/google\/finish$/, "none", googleFinish],
   ["POST", /^\/v1\/auth\/signup\/code$/, "none", signUpCode],
   ["POST", /^\/v1\/auth\/signup$/, "none", signUp],
   ["POST", /^\/v1\/auth\/signin$/, "none", signIn],
@@ -1944,7 +2079,7 @@ export async function handle(req: Request, env: Env): Promise<Response | null> {
     const c: Ctx = {
       db: env.db, now: env.now ?? Date.now(), ip: ipKey(env.ip ?? "unknown"), origin: url.origin, req,
       p: url.pathname.match(re)!.slice(1), q: url.searchParams, body, captcha: env.captcha ?? turnstile(), mail: env.mail ?? null,
-      push: env.push ?? null, later: env.later ?? ((p) => { p.catch((e) => console.error("after answering:", e)); }),
+      push: env.push ?? null, google: env.google ?? null, later: env.later ?? ((p) => { p.catch((e) => console.error("after answering:", e)); }),
     };
     const who = auth === "parent" ? await parentFor(c) : auth === "device" ? await deviceFor(c)
       : auth === "either" ? (bearer(req).startsWith("s_") ? await parentFor(c) : await deviceFor(c)) : null;
@@ -1973,6 +2108,7 @@ export async function purge(db: Db, now = Date.now()): Promise<void> {
   await db.run("DELETE FROM attempts WHERE at < ?", now - DAY);
   await db.run("DELETE FROM unlink_codes WHERE expires_at < ?", now);
   await db.run("DELETE FROM reset_codes WHERE expires_at < ?", now);
+  await db.run("DELETE FROM google_signins WHERE created_at < ?", now - HOUR);
   await db.run("DELETE FROM signup_codes WHERE expires_at < ?", now);
   await db.run(`DELETE FROM photos WHERE created_at < ? AND id NOT IN (SELECT photo FROM parents WHERE photo IS NOT NULL)
     AND id NOT IN (SELECT photo FROM children WHERE photo IS NOT NULL)`, now - KEEP.requests - DAY);

@@ -1,4 +1,6 @@
 import SwiftUI
+import AuthenticationServices
+import CryptoKit
 
 /// First launch: what ReThink is, then whose iPhone this is.
 struct WelcomeView: View {
@@ -84,6 +86,10 @@ struct AccountFormView: View {
     @State private var codeSent = false
     /// The box for agreeing to the terms, which has to be ticked before an account can be made.
     @State private var agreed = false
+    /// Whether the server has Sign in with Google set up.
+    @State private var googleOn = false
+    @Environment(\.webAuthenticationSession) private var webAuth
+    @Environment(\.colorScheme) private var scheme
     @FocusState private var focus: Field?
     enum Field { case name, email, password }
 
@@ -178,6 +184,34 @@ struct AccountFormView: View {
                         .listRowBackground(Color.clear)
                 }
             }
+            if googleOn {
+                // Sign in with Google, in Google's own look for its button. A new account needs the box ticked too.
+                Section {
+                    Button { Task { await google() } } label: {
+                        HStack(spacing: 10) {
+                            Image("GoogleG").resizable().frame(width: 18, height: 18).accessibilityHidden(true)
+                            Text("Continue with Google").font(.body.weight(.medium))
+                        }
+                        .foregroundStyle(scheme == .dark ? Color(white: 0.89) : Color(white: 0.12))
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(Capsule().fill(scheme == .dark ? Color(red: 0.075, green: 0.075, blue: 0.08) : .white))
+                        .overlay(Capsule().strokeBorder(scheme == .dark ? Color(white: 0.56) : Color(white: 0.46), lineWidth: 1))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy || (mode == .signUp && !agreed))
+                    .opacity(mode == .signUp && !agreed ? 0.4 : 1)
+                    .accessibilityIdentifier("account.google")
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                } header: {
+                    HStack(spacing: 12) {
+                        Rectangle().fill(.quaternary).frame(height: 1)
+                        Text("or").font(.subheadline).foregroundStyle(.secondary).textCase(nil)
+                        Rectangle().fill(.quaternary).frame(height: 1)
+                    }
+                }
+            }
         }
         .navigationTitle(mode == .signUp ? "Create Account" : "Sign In")
         .navigationBarTitleDisplayMode(.large)
@@ -187,6 +221,50 @@ struct AccountFormView: View {
             SignUpCodeView(name: name, email: email.trimmingCharacters(in: .whitespaces), password: password)
         }
         .onAppear { focus = mode == .signUp ? .name : .email }
+        .task {
+            if let o: AuthOptions = try? await SharedStore.shared.api.get("/v1/auth/options", token: nil) { withAnimation(.smooth) { googleOn = o.google } }
+        }
+    }
+
+    /**
+     * Sign in with Google, in Safari's sign-in sheet (Google doesn't sign in inside apps), through ReThink's server,
+     * which sends it back to rethink://auth with a one-time code. The code is swapped for a sign-in with a secret only
+     * this screen has.
+     */
+    private func google() async {
+        error = nil
+        let api = SharedStore.shared.api
+        func key(_ n: Int) -> String {
+            var bytes = [UInt8](repeating: 0, count: n)
+            _ = SecRandomCopyBytes(kSecRandomDefault, n, &bytes)
+            return Data(bytes).base64URL
+        }
+        let state = key(24), verifier = key(32)
+        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
+        guard var start = URLComponents(string: api.base + "/v1/auth/google/start") else { return }
+        start.queryItems = [URLQueryItem(name: "app", value: "ios"), URLQueryItem(name: "state", value: state), URLQueryItem(name: "challenge", value: challenge)]
+            + (mode == .signUp && agreed ? [URLQueryItem(name: "terms", value: "1")] : [])
+        guard let url = start.url else { return }
+        do {
+            let back = try await webAuth.authenticate(using: url, callbackURLScheme: "rethink")
+            let answer = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            func value(_ k: String) -> String? { answer.first { $0.name == k }?.value }
+            guard value("state") == state else { error = "That Google sign-in didn't work. Try again."; return }
+            if let e = value("error") {
+                error = e == "terms" ? "There's no ReThink account for that Google account yet. To make one, go back, choose Create Account and tick the box to agree, then choose Continue with Google."
+                    : e == "cancelled" ? nil : "Google couldn't confirm your email. Try again, or use your email and password."
+                return
+            }
+            busy = true
+            defer { busy = false }
+            let r: AuthReply = try await api.post("/v1/auth/google/finish", token: nil,
+                json: ["code": value("code") ?? "", "verifier": verifier, "deviceName": UIDevice.current.name])
+            model.signedIn(token: r.token)
+        } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
+            // Closed without signing in.
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     private func submit() async {
@@ -439,5 +517,15 @@ struct ResetCodeView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// What the sign-in screens need to know from the server.
+private struct AuthOptions: Decodable { let google: Bool }
+
+private extension Data {
+    /// Base64 for addresses: - and _ for + and /, and no = at the end.
+    var base64URL: String {
+        base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 }

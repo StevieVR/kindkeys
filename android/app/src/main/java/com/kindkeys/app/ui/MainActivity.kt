@@ -59,12 +59,14 @@ class MainActivity : IosActivity() {
         // A test build can be pointed at a test server from adb (see Prefs.serverUrl); release builds ignore this.
         intent?.getStringExtra("server")?.let { if (prefs.testBuild) prefs.serverUrl = Api.normalizeUrl(it) }
         agreed = savedInstanceState?.getBoolean("agreed") == true
+        if (takeGoogle(intent)) return
         takeLink(intent)
         route()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (takeGoogle(intent)) return
         if (!takeLink(intent) || prefs.role != null) return
         // Scanned after agreeing to what ReThink does (the usual way: Agree and Continue, then Scan QR Code): straight
         // to waiting for approval. Opened before that, the page saying what ReThink does comes first.
@@ -154,7 +156,7 @@ class MainActivity : IosActivity() {
         p.button("Sign In", prominent = false) { accountForm(signUp = false) }
     }
 
-    private fun accountForm(signUp: Boolean) {
+    private fun accountForm(signUp: Boolean, problem: String? = null) {
         screen = "account"
         val p = Page(this, if (signUp) "Create Account" else "Sign In", back = { parentStart() })
         var name: EditText? = null
@@ -206,12 +208,100 @@ class MainActivity : IosActivity() {
                     .onFailure { err.showError(friendly(it)) }
             }
         }
-        agree?.let { box -> go.enabled(false); box.setOnCheckedChangeListener { _, on -> go.enabled(on) } }
+        // Sign in with Google, once it's set up on the server. A new account with it needs the box ticked too.
+        val or = orLine().apply { visibility = View.GONE }.also { p.add(it, bottom = 12) }
+        val google = googleButton { startGoogle(signUp, agree?.isChecked == true) }.apply { visibility = View.GONE }.also { p.add(it) }
+        bg({ prefs.api.get("/v1/auth/options") }) { r ->
+            if (r.getOrNull()?.optBoolean("google") == true) { or.visibility = View.VISIBLE; google.visibility = View.VISIBLE }
+        }
+        agree?.let { box -> go.enabled(false); google.enabled(false); box.setOnCheckedChangeListener { _, on -> go.enabled(on); google.enabled(on) } }
+        if (problem != null) err.showError(problem)
         if (!signUp) p.add(TextView(this).apply {
             text = "Forgot Password?"; textSize = 15f; setTextColor(col(R.color.accent)); gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(8)); setOnClickListener { hint(IosActivity.Move.PUSH); forgotPassword(email.text.toString().trim()) }
         })
         (name ?: email).requestFocus()
+    }
+
+    // ---- Sign in with Google ------------------------------------------------------------------------
+    // In the phone's browser (Google doesn't sign in inside apps), through ReThink's server, which sends the browser
+    // back to rethink://auth with a one-time code. The code is swapped for a sign-in with a secret only this app has.
+
+    private fun startGoogle(signUp: Boolean, terms: Boolean) {
+        val random = java.security.SecureRandom()
+        val flags = android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
+        fun key(n: Int) = android.util.Base64.encodeToString(ByteArray(n).also { random.nextBytes(it) }, flags)
+        val state = key(24)
+        val verifier = key(32)
+        val challenge = android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()), flags)
+        prefs.googleSignIn = JSONObject().put("state", state).put("verifier", verifier).put("signUp", signUp).toString()
+        val start = Uri.parse(prefs.serverUrl.trimEnd('/') + "/v1/auth/google/start").buildUpon()
+            .appendQueryParameter("app", "android").appendQueryParameter("state", state).appendQueryParameter("challenge", challenge)
+            .apply { if (terms) appendQueryParameter("terms", "1") }.build()
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, start)) }
+            .onFailure { accountForm(signUp, "There's no web browser on this phone to sign in with Google.") }
+    }
+
+    /** rethink://auth?... : back from Google. Signed in, or the form again saying what happened. */
+    private fun takeGoogle(i: Intent?): Boolean {
+        val uri = i?.data ?: return false
+        if (uri.scheme != "rethink" || uri.host != "auth") return false
+        i.data = null // taken once
+        val started = prefs.googleSignIn?.let { runCatching { JSONObject(it) }.getOrNull() }
+        prefs.googleSignIn = null
+        if (prefs.role != null) { route(); return true }
+        val signUp = started?.optBoolean("signUp") == true
+        if (started == null || uri.getQueryParameter("state") != started.optString("state")) {
+            accountForm(signUp, "That Google sign-in didn't work. Try again.")
+            return true
+        }
+        when (val error = uri.getQueryParameter("error")) {
+            null -> {}
+            "terms" -> { accountForm(true, "There's no ReThink account for that Google account yet. To make one, tick the box to agree, then choose Continue with Google."); return true }
+            else -> { accountForm(signUp, if (error == "cancelled") null else "Google couldn't confirm your email. Try again, or use your email and password."); return true }
+        }
+        accountForm(signUp)
+        val body = JSONObject().put("code", uri.getQueryParameter("code") ?: "").put("verifier", started.optString("verifier")).put("deviceName", Build.MODEL)
+        bg({ prefs.api.post("/v1/auth/google/finish", null, body) }) { r ->
+            r.onSuccess { j -> becomeParent(j.getString("token")) }.onFailure { accountForm(signUp, friendly(it)) }
+        }
+        return true
+    }
+
+    /** Google's sign-in button, as Google asks for it (its "G", white with a grey edge, or dark at night), in ReThink's capsule shape. */
+    private fun googleButton(onClick: () -> Unit): View {
+        val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            minimumHeight = dp(56)
+            setPadding(dp(24), 0, dp(24), 0)
+            background = ripple(android.graphics.Color.parseColor(if (night) "#131314" else "#FFFFFF"), dpf(100f)).also { r ->
+                (r.getDrawable(0) as? android.graphics.drawable.GradientDrawable)?.setStroke(dp(1), android.graphics.Color.parseColor(if (night) "#8E918F" else "#747775"))
+            }
+            isClickable = true
+            contentDescription = "Continue with Google"
+            morphWhenPressed(dpf(12f))
+            setOnClickListener { if (isEnabled) { hint(IosActivity.Move.PUSH); onClick() } }
+        }
+        row.addView(ImageView(this).apply { setImageResource(R.drawable.google_g); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+            LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(10) })
+        row.addView(TextView(this).apply {
+            text = "Continue with Google"; textSize = 16f; typeface = Fonts.medium; maxLines = 1
+            setTextColor(android.graphics.Color.parseColor(if (night) "#E3E3E3" else "#1F1F1F"))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        })
+        return row
+    }
+
+    /** "or", between two lines: between the form's own button and Google's. */
+    private fun orLine(): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(4), dp(4), 0) }
+        fun line() = View(this).apply { setBackgroundColor(col(R.color.muted)); alpha = 0.35f }
+        row.addView(line(), LinearLayout.LayoutParams(0, dp(1), 1f))
+        row.addView(TextView(this).apply { text = "or"; textSize = 14f; setTextColor(col(R.color.muted)); setPadding(dp(12), 0, dp(12), 0) })
+        row.addView(line(), LinearLayout.LayoutParams(0, dp(1), 1f))
+        return row
     }
 
     /** A new account, step 2: the code emailed to show the email is theirs. Then the account is made, signed in. */

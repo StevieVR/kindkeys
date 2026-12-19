@@ -35,7 +35,7 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; background: var(--bg); color: var(--label); font-size: 16px; line-height: 1.4; letter-spacing: -.011em; }
 /* No grey box from Safari over whatever is tapped: buttons, switches and rows show their own press instead. */
-html { -webkit-tap-highlight-color: transparent; }
+html { -webkit-tap-highlight-color: transparent; scrollbar-gutter: stable; } /* the page doesn't shift sideways when it grows long enough to scroll */
 button, .switch, .row.link, .row.button { touch-action: manipulation; }
 main { max-width: 680px; margin: 0 auto; padding: 0 16px 128px; }
 /* The page being left, fading out where it was (app.js leave()). */
@@ -235,7 +235,7 @@ h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-heig
 .key { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 22px; font-weight: 600; text-align: center; padding: 18px; user-select: all; }
 
 /* The tab bar: a floating card at the bottom, a soft pill behind the chosen tab's icon. */
-.tabs { position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; gap: 2px;
+.tabs { position: fixed; bottom: max(10px, calc(env(safe-area-inset-bottom) - 12px)); left: 50%; transform: translateX(-50%); display: flex; gap: 2px;
   padding: 6px; border-radius: 20px; background: var(--bar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--lift); border: 1px solid var(--edge); z-index: 10; }
 .tabs button { position: relative; z-index: 1; border: 0; background: none; border-radius: 14px; padding: 6px 18px 5px; min-width: 88px;
@@ -273,6 +273,14 @@ dialog.alert .buttons.stacked .btn { width: 100%; }
 dialog .list { background: var(--sheet-cell); box-shadow: none; }
 dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
 .center-page { max-width: 420px; margin: 9vh auto 0; }
+/* Sign in with Google: Google's own look for its button (white with a grey edge, or near-black in dark mode). */
+.google-box[hidden] { display: none; }
+.or { display: flex; align-items: center; gap: 12px; margin: 18px 4px 14px; color: var(--label3); font-size: 14px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: .45; }
+.btn.google { display: flex; align-items: center; justify-content: center; gap: 10px; background: #fff; color: #1f1f1f;
+  box-shadow: inset 0 0 0 1px #747775; font-weight: 500; }
+.btn.google svg { width: 18px; height: 18px; flex: none; }
+:root[data-theme="dark"] .btn.google { background: #131314; color: #e3e3e3; box-shadow: inset 0 0 0 1px #8e918f; }
 .logo { width: 54px; height: 56px; color: var(--label); margin: 0 auto 20px; animation: rise .5s var(--ease); }
 .logo svg { display: block; width: 100%; height: 100%; }
 
@@ -286,7 +294,7 @@ dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
 /* A message at the bottom of the screen after something's done, above the tab bar when there is one. */
 .toasts { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 50;
   display: grid; justify-items: center; gap: 8px; width: min(440px, calc(100vw - 32px)); pointer-events: none; }
-@media (max-width: 999.98px) { body:has(> .tabs:not([hidden])) .toasts { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 80px); } }
+@media (max-width: 999.98px) { body:has(> .tabs:not([hidden])) .toasts { bottom: calc(max(10px, calc(env(safe-area-inset-bottom) - 12px)) + 80px); } }
 .toast { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 12px 18px 12px 14px; border-radius: 14px;
   background: var(--label); color: var(--bg); font-size: 15px; font-weight: 500; box-shadow: var(--lift);
   animation: toast-in .4s cubic-bezier(.34, 1.4, .64, 1); }
@@ -327,7 +335,9 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   animation: bone-light 1.9s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 110ms); }
 .bone + .bone { margin-top: 8px; }
 .bone.tile { width: 36px; height: 36px; border-radius: 10px; flex: none; }
-.bone.face { width: 84px; height: 84px; border-radius: 50%; margin: 0 auto 12px; }
+.bone.face { width: 84px; height: 84px; border-radius: 50%; margin: 0 auto 10px; }
+/* A word on a line of real text (app.js greyLine): thinner than the line, in its middle, so the line keeps its height. */
+.bone.text { display: inline-block; vertical-align: middle; height: .72em; max-width: 100%; border-radius: .36em; margin: 0; }
 .bone.name { width: 120px; height: 18px; margin: 0 auto; }
 .bone.head { width: 96px; height: 10px; margin: 0 4px 10px; }
 @keyframes bone-light { from { background-position: 150% 0, 0 0; } to { background-position: -50% 0, 0 0; } }
@@ -440,7 +450,7 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   .stack:is(:hover, .hover) > i { transition: transform .5s cubic-bezier(.3, 1.3, .5, 1), opacity .25s ease-out; }
   .stack:is(:hover, .hover) > .near { opacity: 1; transform: translateY(8px) scaleX(.95); }
   .stack:is(:hover, .hover) > .far { opacity: .55; transform: translateY(15px) scaleX(.89); transition-delay: .05s; }
-  .stat:is(:hover, .hover) .faces .avatar { transform: translate3d(calc(var(--k) * -12px), 0, 0); }
+  .stat:is(:hover, .hover) .faces .avatar { transform: translate3d(calc(var(--k) * var(--spread, 12px) * -1), 0, 0); }
   .child-card.add:hover { border-color: var(--label3); color: var(--label); }
 }
 
@@ -511,7 +521,7 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
 :root[data-theme="dark"] .livemap .maplibregl-ctrl-group { background: #2c2c2e; }
 :root[data-theme="dark"] .livemap .maplibregl-ctrl-group button + button { border-top-color: #3a3a3c; }
 :root[data-theme="dark"] .livemap .maplibregl-ctrl-icon { filter: invert(1); }
-.map-page .livemap { height: calc(100vh - 170px); min-height: 420px; }
+.map-page .livemap { height: calc(100vh - 170px - var(--frame, 0px)); min-height: 420px; }
 .map-mini { height: 220px; margin: 0; border-radius: 0; border: 0; box-shadow: none; }
 .map-mini .livemap-list { display: none; }
 @media (max-width: 700px) {
@@ -558,7 +568,7 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 .title-row { display: flex; align-items: center; gap: 12px; }
 .title-row h1 { flex: 1; }
 .title-row .btn, .nav .btn.small { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: -6px -16px 18px; padding: 2px 16px; }
+.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 4px -16px 20px; padding: 2px 16px; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--edge); background: var(--cell); color: var(--label);
   border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: var(--shadow);
@@ -593,19 +603,25 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 /* Loading shapes made like what's coming: round pictures, app icons with the child on their corner, a week's bars. */
 .bone.round { width: 48px; height: 48px; border-radius: 50%; flex: none; }
 .child-card .bone.round { width: 40px; height: 40px; }
+.bone.tile.small { width: 32px; height: 32px; border-radius: 8px; }
+.bone.btn-bone { height: calc(14px * 1.4 + 16px); border-radius: 10px; flex: none; margin: 0; } /* a small button's size */
+.bone.picker-bone { width: 104px; height: calc(15px * 1.4 + 14px); border-radius: 10px; flex: none; margin: 0; } /* a ruler's button */
+.hero .bone.face.avatar { margin: 0 auto 10px; }
+.skeleton .face-button { display: flow-root; width: fit-content; cursor: default; } /* sized like the real picture's button */
 .bone.round.small { width: 22px; height: 22px; position: absolute; right: -6px; bottom: -6px; box-shadow: 0 0 0 2.5px var(--cell); }
 .bone.app { width: 44px; height: 44px; border-radius: 11px; }
 .bone-mark { position: relative; flex: none; width: 44px; height: 44px; }
 .bone.big { height: 26px; border-radius: 8px; margin-top: 12px; }
 .bone.pill { width: 120px; height: 30px; border-radius: 999px; flex: none; }
-.bone.chip-bone { height: 34px; border-radius: 999px; flex: none; margin: 0; }
+/* A chip's size: its line, its padding, and an edge as thin as a chip's (under a pixel on some screens). */
+.bone.chip-bone { box-sizing: content-box; height: calc(14px * 1.4 + 14px); border: 1px solid transparent; border-radius: 999px; flex: none; margin: 0; }
 .chips .bone + .bone { margin-top: 0; }
 .bone-bars { display: flex; align-items: flex-end; gap: 8px; height: 110px; margin: 14px 0 4px; }
-.bone-bars.small { height: 44px; width: 96px; gap: 4px; margin: 0; }
+.bone-bars.small { height: 40px; width: 80px; gap: 4px; margin: 0; flex: none; } /* a child card's week */
 .bone-bars .bone { flex: 1; margin: 0; border-radius: 6px; }
 .bone-bars .bone + .bone { margin-top: 0; }
 .skeleton .child-card { cursor: default; }
-.skeleton .child-card .foot { display: flex; align-items: flex-end; gap: 12px; }
+.bars .bar-bone { width: 100%; margin: 0; }
 .skeleton .grow { flex: 1; min-width: 0; }
 
 /* A child as a card, with today's time and their week (the Family page, on a phone and on a computer). */
@@ -633,7 +649,7 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 .glance button.cell:active { background: var(--fill); }
 .glance .label { display: flex; align-items: center; gap: 6px; color: var(--label2); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .glance .num { font-size: 24px; font-weight: 700; letter-spacing: -.025em; margin-top: 8px; font-variant-numeric: tabular-nums; line-height: 1.1; white-space: nowrap; }
-.glance .bone + .bone { margin-top: 12px; }
+
 
 /* History and timeline rows: an app's icon or a symbol, one line each that ends in … when it's long. */
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -644,3 +660,26 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 .row.agree { align-items: flex-start; font-size: 14px; line-height: 1.45; color: var(--label2); cursor: pointer; }
 .row.agree input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--label); cursor: pointer; }
 .row.agree a { color: var(--label); }
+
+/* ---- ReThink for Computers (app.js windowFrame): its own title bar in place of the system's. The page starts
+   under it; beside the sidebar it's the sidebar's colour, so the sidebar runs to the top of the window. ---- */
+html.framed { --frame: 36px; }
+html.framed body { padding-top: var(--frame); }
+html.framed .nav { top: var(--frame); }
+.frame { position: fixed; top: 0; left: 0; right: 0; height: var(--frame); z-index: 70; display: flex; justify-content: flex-end;
+  background: var(--bg); user-select: none; -webkit-user-select: none; }
+.frame-buttons { display: flex; height: 100%; }
+.frame-button { width: 46px; height: 100%; border: 0; padding: 0; background: none; color: var(--label2); display: grid; place-items: center;
+  cursor: default; transition: background .12s, color .12s; }
+.frame-button:hover { background: var(--fill); color: var(--label); }
+.frame-button:active { background: var(--fill2); }
+.frame-button.close:hover { background: var(--red); color: #fff; }
+@media (min-width: 1000px) {
+  html.framed body.signed-in .sidebar { top: var(--frame); }
+  html.framed body.signed-in .frame { background: linear-gradient(90deg, var(--side) 263px, var(--edge) 263px 264px, var(--bg) 264px); }
+}
+/* The page's scrollbar starts under the strip, slim and rounded, rather than running up beside its buttons. */
+html.framed::-webkit-scrollbar { width: 10px; background: var(--bg); }
+html.framed::-webkit-scrollbar-track { margin-top: var(--frame); }
+html.framed::-webkit-scrollbar-thumb { background: var(--gray3); background-clip: padding-box; border: 2px solid transparent; border-radius: 5px; }
+html.framed::-webkit-scrollbar-thumb:hover { background-color: var(--label3); }

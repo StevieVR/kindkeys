@@ -11,10 +11,10 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { handle, purge, resend, turnstile } from "./app.ts";
+import { googleSignIn, handle, purge, resend, turnstile } from "./app.ts";
 import { fcm } from "./push.ts";
 import type { Pusher } from "./push.ts";
-import type { Mailer } from "./app.ts";
+import type { Google, Mailer } from "./app.ts";
 import { migrate, syncDb } from "./db.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -47,6 +47,13 @@ const mail = testMail ? keep : resend(process.env.RESEND_API_KEY, process.env.MA
 const pretend: Pusher = { async send(_token, data) { console.log(`Push not sent (Firebase isn't set up on this computer): ${JSON.stringify(data)}`); return "ok"; } };
 const push = fcm(process.env.FCM_SERVICE_ACCOUNT) ?? pretend;
 setInterval(() => purge(db).catch(console.error), 3600_000).unref();
+// Sign in with Google with its key; on a test computer (--pretend-google), a made-up Google that signs in one made-up
+// account straight away, so the buttons can be tried without Google.
+const pretendGoogle = process.argv.includes("--pretend-google");
+const google: Google | undefined = googleSignIn(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET) ?? (pretendGoogle ? {
+  clientId: "pretend", authorize: "/__pretend-google",
+  async exchange(code) { return code === "pretend" ? { sub: "pretend-google-1", email: "google.parent@example.com", emailVerified: true, name: "Gale" } : null; },
+} : undefined);
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -91,7 +98,14 @@ const server = createServer(async (req, res) => {
     const request = new Request(`http://${req.headers.host ?? `${host}:${port}`}${req.url ?? "/"}`, {
       method, headers, body: method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks),
     });
-    const out = await handle(request, { db, captcha, mail, push, ip: req.socket.remoteAddress ?? "unknown" });
+    if (pretendGoogle && method === "GET" && (req.url ?? "").startsWith("/__pretend-google?")) {
+      const q = new URL(req.url!, "http://local").searchParams;
+      const back = new URL(q.get("redirect_uri") ?? "/");
+      back.search = new URLSearchParams({ code: "pretend", state: q.get("state") ?? "" }).toString();
+      res.writeHead(302, { Location: back.toString() }).end();
+      return;
+    }
+    const out = await handle(request, { db, captcha, mail, push, google, ip: req.socket.remoteAddress ?? "unknown" });
     if (out) {
       if (logRequests) console.log(`${new Date().toISOString()} ${method} ${new URL(request.url).pathname} ${out.status}`);
       res.writeHead(out.status, Object.fromEntries(out.headers));

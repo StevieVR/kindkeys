@@ -287,4 +287,20 @@ async function fake(cmd) {
   return null;
 }
 
+// The window's own title bar on Windows and Linux (the app takes the system's away there; a Mac keeps its own):
+// ReThink's look, with Minimise and Close, and dragged to move the window.
+function windowFrame() {
+  if (!T?.window || /Mac/.test(navigator.userAgent)) return;
+  const w = T.window.getCurrentWindow();
+  const glyph = (d) => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">${d}</svg>`;
+  const button = (d, label, onclick, cls) => h("button", { type: "button", class: "frame-button" + (cls ? " " + cls : ""), "aria-label": label, title: label, tabindex: "-1", html: glyph(d), onclick });
+  const bar = h("div", { class: "frame" }, h("div", { class: "frame-buttons" },
+    button('<path d="M5 12h14"/>', "Minimise", () => w.minimize()),
+    button('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', "Close", () => w.close(), "close")));
+  bar.addEventListener("mousedown", (e) => { if (e.button === 0 && e.target === bar) w.startDragging().catch(() => {}); });
+  document.documentElement.classList.add("framed");
+  document.body.prepend(bar);
+}
+windowFrame();
+
 refresh().then(takeLink).catch((e) => { page.textContent = e?.message || String(e); });

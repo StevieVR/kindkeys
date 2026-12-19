@@ -1,6 +1,6 @@
 // Cloudflare Workers entry point. The parent website in public/ is served by Cloudflare itself;
 // anything else comes here.
-import { handle, purge, resend, turnstile, weeklyEmails } from "./app.ts";
+import { googleSignIn, handle, purge, resend, turnstile, weeklyEmails } from "./app.ts";
 import { d1Db } from "./db.ts";
 import { fcm } from "./push.ts";
 import type { D1Database } from "./db.ts";
@@ -12,6 +12,8 @@ interface Env {
   RESEND_API_KEY?: string;
   MAIL_FROM?: string;
   FCM_SERVICE_ACCOUNT?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
   ASSETS: { fetch(req: Request): Promise<Response> };
 }
 
@@ -27,7 +29,7 @@ export default {
     const res = await handle(req, {
       db: d1Db(env.DB), captcha: turnstile(env.TURNSTILE_SITE_KEY, env.TURNSTILE_SECRET),
       mail: resend(env.RESEND_API_KEY, env.MAIL_FROM), ip: req.headers.get("CF-Connecting-IP") ?? "unknown",
-      push: push(env.FCM_SERVICE_ACCOUNT), later: (p) => ctx.waitUntil(p.catch((e) => console.error("after answering:", e))),
+      push: push(env.FCM_SERVICE_ACCOUNT), google: googleSignIn(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET), later: (p) => ctx.waitUntil(p.catch((e) => console.error("after answering:", e))),
     });
     return res ?? env.ASSETS.fetch(req);
   },

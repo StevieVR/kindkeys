@@ -292,15 +292,56 @@ fn dashboard(app: &AppHandle) -> tauri::Result<()> {
     let site: tauri::Url = rethink_core::api::server().parse().expect("ReThink's address");
     let home = site.clone();
     let handle = app.clone();
+    // On Windows and Linux the window has ReThink's own title bar, drawn by the dashboard, instead of the system's (a
+    // Mac keeps its own). If the dashboard can't draw it (no connection, say), the system's comes back.
+    let framed = cfg!(not(target_os = "macos"));
+    let drawn = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = drawn.clone();
+    // The dashboard may move, minimise, maximise and close its own window, for its title bar, and nothing else.
+    app.add_capability(tauri::ipc::CapabilityBuilder::new("dashboard-window")
+        .remote(format!("{}://{}/*", site.scheme(), site.authority()))
+        .window("main")
+        .permission("core:window:allow-start-dragging")
+        .permission("core:window:allow-minimize")
+        .permission("core:window:allow-toggle-maximize")
+        .permission("core:window:allow-is-maximized")
+        .permission("core:window:allow-close"))?;
     tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(home))
         .title("ReThink")
         .inner_size(1200.0, 820.0)
         .min_inner_size(760.0, 560.0)
         .center()
         .visible(false)
-        // Tells the dashboard it's in this app, so it offers to check an iPhone from here. Nothing else is shared.
-        .initialization_script("window.RETHINK_DESKTOP = { iphoneChecks: true };")
+        .decorations(!framed)
+        // Tells the dashboard it's in this app, so it offers to check an iPhone from here, signs in with Google in
+        // the computer's browser, and draws the window's title bar. Nothing else is shared.
+        .initialization_script(if framed {
+            "window.RETHINK_DESKTOP = { iphoneChecks: true, google: true, frame: \"buttons\" };"
+        } else {
+            "window.RETHINK_DESKTOP = { iphoneChecks: true, google: true };"
+        })
+        .on_page_load(move |window, payload| {
+            if framed && payload.event() == tauri::webview::PageLoadEvent::Finished {
+                let drawn = drawn.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(2500)).await;
+                    if !drawn.load(std::sync::atomic::Ordering::SeqCst) { let _ = window.set_decorations(true); }
+                });
+            }
+        })
         .on_navigation(move |to| {
+            // The dashboard has drawn its title bar.
+            if to.origin() == site.origin() && to.path() == "/desktop/frame" {
+                seen.store(true, std::sync::atomic::Ordering::SeqCst);
+                if let Some(w) = handle.get_webview_window("main") { let _ = w.set_decorations(false); }
+                return false;
+            }
+            if to.origin() == site.origin() && to.path() == "/desktop/google" {
+                let keep: Vec<(String, String)> = to.query_pairs().filter(|(k, _)| k == "state" || k == "challenge" || k == "terms")
+                    .map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+                google_sign_in(handle.clone(), site.clone(), keep);
+                return false;
+            }
             if to.origin() == site.origin() && to.path() == "/desktop/iphone" {
                 let code: String = to.query_pairs().find(|(k, _)| k == "code").map(|(_, v)| v.chars().filter(|c| c.is_ascii_digit()).take(6).collect()).unwrap_or_default();
                 if code.len() == 6 {
@@ -315,6 +356,75 @@ fn dashboard(app: &AppHandle) -> tauri::Result<()> {
         })
         .build()?;
     Ok(())
+}
+
+/**
+ * Sign in with Google, in the computer's own browser (Google doesn't sign in inside apps). The browser comes back to
+ * a one-time address on this computer only (127.0.0.1, a port of its own); its answer goes to the dashboard, which
+ * checks it's for the sign-in it started and finishes it with a secret only the dashboard has.
+ */
+fn google_sign_in(app: AppHandle, site: tauri::Url, query: Vec<(String, String)>) {
+    use std::io::{Read, Write};
+    std::thread::spawn(move || {
+        let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", 0)) else { return };
+        let Ok(port) = listener.local_addr().map(|a| a.port()) else { return };
+        let Ok(mut start) = site.join("/v1/auth/google/start") else { return };
+        start.query_pairs_mut().append_pair("app", "desktop").append_pair("port", &port.to_string()).extend_pairs(query.iter());
+        if open_in_browser(start.as_str()).is_err() || listener.set_nonblocking(true).is_err() { return; }
+        let until = std::time::Instant::now() + Duration::from_secs(10 * 60);
+        while std::time::Instant::now() < until {
+            let mut stream = match listener.accept() {
+                Ok((stream, _)) => stream,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => { std::thread::sleep(Duration::from_millis(200)); continue; }
+                Err(_) => return,
+            };
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let head = String::from_utf8_lossy(&buf[..n]);
+            let path = head.lines().next().and_then(|l| l.strip_prefix("GET ")).and_then(|l| l.split(' ').next()).unwrap_or("");
+            let Some(q) = path.strip_prefix("/google?") else {
+                let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                continue;
+            };
+            // Only what the dashboard needs, encoded again.
+            let Ok(mut answer) = tauri::Url::parse(&format!("http://answer/?{q}")) else { return };
+            let pairs: Vec<(String, String)> = answer.query_pairs().filter(|(k, _)| k == "code" || k == "state" || k == "error")
+                .map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+            answer.query_pairs_mut().clear().extend_pairs(pairs.iter());
+            let signed_in = pairs.iter().any(|(k, _)| k == "code");
+            let page = format!("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>ReThink</title></head>\
+<body style=\"margin:0;padding:64px 16px;background:#f4f5f7;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#111;text-align:center\">\
+<p style=\"font-size:22px;font-weight:600;margin:0 0 8px\">{}</p><p style=\"color:#5e6573;margin:0\">You can close this tab and go back to ReThink.</p></body></html>",
+                if signed_in { "Signed in with Google" } else { "Didn't sign in with Google" });
+            let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes());
+            let mut back = site.clone();
+            back.set_path("/");
+            back.set_query(None);
+            back.set_fragment(Some(&format!("google&{}", answer.query().unwrap_or(""))));
+            if let Some(w) = app.get_webview_window("main") { let _ = w.navigate(back); }
+            show(&app);
+            return;
+        }
+    });
+}
+
+/// Opens an address in the computer's own browser.
+fn open_in_browser(url: &str) -> std::io::Result<()> {
+    #[cfg(target_os = "windows")]
+    let mut c = std::process::Command::new("rundll32.exe");
+    #[cfg(target_os = "windows")]
+    c.args(["url.dll,FileProtocolHandler", url]);
+    #[cfg(target_os = "macos")]
+    let mut c = std::process::Command::new("/usr/bin/open");
+    #[cfg(target_os = "macos")]
+    c.arg(url);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut c = std::process::Command::new("xdg-open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    c.arg(url);
+    c.spawn().map(|_| ())
 }
 
 /// Checks when one is due, in the background, for as long as the app runs.
@@ -347,6 +457,9 @@ fn main() {
                 checker, busy: Arc::new(tokio::sync::Mutex::new(())), live: Mutex::new(Live::default()), pending: Mutex::new(None),
             });
             app.manage(shared.clone());
+            // The setup window draws its own title bar on Windows and Linux too (ui/app.js).
+            #[cfg(not(target_os = "macos"))]
+            if let Some(w) = app.get_webview_window(SETUP) { let _ = w.set_decorations(false); }
             dashboard(app.handle())?;
 
             let open = MenuItem::with_id(app, "open", "Open ReThink", true, None::<&str>)?;

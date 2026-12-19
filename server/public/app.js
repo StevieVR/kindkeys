@@ -215,6 +215,9 @@ const ICONS = {
   "map": '<path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" /><path d="M15 5.764v15" /><path d="M9 3.236v15" />',
   "map-pin": '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" />',
   "x": '<path d="M18 6 6 18" /><path d="m6 6 12 12" />',
+  "minus": '<path d="M5 12h14" />',
+  "square": '<rect width="14" height="14" x="5" y="5" rx="2" />',
+  "restore": '<rect width="12" height="12" x="4" y="8" rx="2" /><path d="M8 8V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" />',
   "circle": '<circle cx="12" cy="12" r="10" />',
   "badge-check": '<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76" /><path d="m16 9-5.5 5.5L8 12" />',
   "volume-2": '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /><path d="M16 9a5 5 0 0 1 0 6" /><path d="M19.364 18.364a9 9 0 0 0 0-12.728" />',
@@ -956,46 +959,83 @@ function toast(message, iconName = "check") {
 /** One grey shape; [i] staggers the light passing over it. */
 const bone = (cls, i, w) => h("i", { class: "bone" + (cls ? " " + cls : ""), style: `--i:${i}` + (w ? `;width:${w}%` : "") });
 /**
- * Grey shapes where a list's rows will be, a soft light passing down them while they load, each shaped like the
- * rows that come: [lead] is "tile" (a row's icon), "face" (a person's picture), "alert" (an app's icon with the
- * child on its corner, then three lines) or "none".
+ * A word-shaped grey bar, [w] pixels wide, sitting on a line of text. Put in a box with the real words' class
+ * (greyLine), the line is the real line's height, so what loads takes exactly the room its grey shape took.
+ */
+const word = (w, i) => h("i", { class: "bone text", style: `--i:${i};width:${w}px` });
+const greyLine = (cls, w, i) => h("div", { class: cls || null }, word(w, i));
+/**
+ * Grey shapes where a list's rows will be, a soft light passing down them while they load, each built like the
+ * rows that come: [lead] is "tile" (a row's icon), "activity" (an app's small icon, then a time on the right),
+ * "alert" (an app's icon with the child on its corner, then three lines) or "none".
  */
 function bones(rows = 3, from = 0, lead = "tile") {
   return h("div", { class: "list" }, Array.from({ length: rows }, (_, r) => {
     const i = from + r * 2;
-    const words = lead === "alert"
-      ? h("div", { class: "grow" }, bone("", i, 46 - r * 6), bone("", i + 1, 64), bone("", i + 1, 82))
-      : h("div", { class: "grow" }, bone("", i, 62 - r * 9), bone("", i + 1, 38));
-    const first = lead === "face" ? bone("round", i) : lead === "alert" ? h("div", { class: "bone-mark" }, bone("app", i), bone("round small", i)) : lead === "tile" ? bone("tile", i) : null;
-    return h("div", { class: "row" + (lead === "none" ? "" : " icon") + (lead === "alert" ? " alert-row" : "") }, first, words);
+    if (lead === "alert") {
+      return h("div", { class: "row icon alert-row" }, h("div", { class: "bone-mark" }, bone("app", i), bone("round small", i)),
+        h("div", { class: "grow" }, h("div", { class: "alert-top" }, h("strong", {}, word(96 - r * 14, i))),
+          greyLine("sub", 150 + (r % 2) * 30, i + 1), greyLine("clamp preview", 190 - (r % 3) * 24, i + 1)));
+    }
+    const first = lead === "tile" ? bone("tile", i) : lead === "activity" ? bone("tile small", i) : null;
+    return h("div", { class: "row" + (first ? " icon" : "") }, first,
+      h("div", { class: "grow" }, greyLine(lead === "activity" ? "clip" : "", 150 - (r % 3) * 22, i), greyLine("sub", 96 + (r % 2) * 28, i + 1)),
+      lead === "activity" ? h("span", { class: "notice" }, word(38, i + 1)) : null);
   }));
 }
 /** A section's heading and rows, in grey. */
-const boneSection = (rows, from, lead) => h("div", { class: "section" }, h("i", { class: "bone head", style: `--i:${from}` }), bones(rows, from + 1, lead));
-/** A child's page while it loads, in its own shape: their picture and name, screen time with its week, then phones and limits. */
-const skeletonPage = () => h("div", { class: "skeleton", role: "status", "aria-label": "Loading" },
-  h("div", { class: "hero" }, h("i", { class: "bone face" }), h("i", { class: "bone name", style: "--i:1" })),
-  h("div", { class: "cols wide-page" }, h("div", { class: "col" },
-    h("div", { class: "section" }, h("i", { class: "bone head", style: "--i:2" }), h("div", { class: "list" }, h("div", { class: "row", style: "display:block" },
-      bone("", 3, 22), bone("big", 3, 34), h("div", { class: "bone-bars" }, [44, 70, 52, 86, 60, 30, 76].map((x, k) => h("i", { class: "bone", style: `--i:${4 + k};height:${x}%` })))),
-      h("div", { class: "row" }, h("div", { class: "grow" }, bone("", 11, 42)), bone("pill", 11)))),
-    boneSection(1, 12, "tile")),
-  h("div", { class: "col" }, boneSection(3, 15, "tile"), boneSection(2, 22, "tile"))));
+const boneSection = (rows, from, lead) => h("div", { class: "section" }, greyLine("header", 96, from), bones(rows, from + 1, lead));
+/** A grey week of bars, like the real week's: seven bars, each with its day's letter under it. */
+const boneWeek = (from, small) => small
+  ? h("div", { class: "bone-bars small" }, [40, 64, 30, 80, 52, 70, 46].map((x, j) => h("i", { class: "bone", style: `--i:${from + j};height:${x}%` })))
+  : h("div", { class: "bars" }, [44, 70, 52, 86, 60, 30, 76].map((x, j) => h("div", {},
+    h("span", { class: "track" }, h("i", { class: "bone bar-bone", style: `--i:${from + j};height:${x}%` })), h("small", {}, word(8, from + j)))));
+/** A child's card in grey, built like the real one: picture, name and phones, then today's time and the week. */
+const boneChildCard = (i) => h("div", { class: "child-card" },
+  h("div", { class: "head" }, bone("round", i), h("div", { class: "grow" }, greyLine("name", 70, i), greyLine("sub", 132, i + 1))),
+  h("div", { class: "foot" }, h("div", {}, greyLine("num", 72, i + 1), greyLine("sub", 40, i + 2)), boneWeek(i + 2, true)));
+/**
+ * A child's page while it loads, in its own shape, from what the family list already says about them ([c]): their
+ * picture, name and age as they are, screen time (with its week if they have some), their phones with each one's
+ * buttons, then limits.
+ */
+const skeletonPage = (c) => {
+  const devices = c?.devices || [];
+  const days = c && weeks[c.id]?.days;
+  const chart = days ? days.some((x) => x.minutes > 0) : devices.length > 0;
+  const iconRow = (w, i, sub) => h("div", { class: "row icon" }, bone("tile", i),
+    h("div", { class: "grow" }, greyLine("", w, i), sub ? greyLine("sub", sub, i + 1) : null));
+  const button = (w, i) => h("i", { class: "bone btn-bone", style: `--i:${i};width:${w}px` });
+  return h("div", { class: "skeleton wide-page", role: "status", "aria-label": "Loading" },
+    h("div", { class: "hero wide-page" }, h("div", { class: "face-button" }, c ? avatar(c, 84) : h("i", { class: "bone face avatar" })),
+      h("div", {}, h("h2", {}, c ? c.name : word(110, 1)), c && ageOf(c) != null ? h("p", {}, `Age ${ageOf(c)}`) : null)),
+    h("div", { class: "cols wide-page" },
+      h("div", { class: "col" },
+        h("div", { class: "section" }, greyLine("header", 84, 2), h("div", { class: "list" },
+          h("div", { class: "row", style: "display:block" }, greyLine("notice", 44, 3), greyLine("big", 120, 3), chart ? boneWeek(4) : null),
+          h("div", { class: "row" }, h("div", { class: "grow" }, word(150, 11)), h("i", { class: "bone picker-bone", style: "--i:11" })))),
+        h("div", { class: "section" }, greyLine("header", 60, 12), h("div", { class: "list" },
+          ...devices.map((dev, k) => h("div", { class: "row" }, h("div", { class: "grow" }, greyLine("", 110, 13 + k), greyLine("sub", 180, 13 + k)),
+            h("div", { class: "device-actions" }, (dev.platform === "android" ? [81, 103, 70] : dev.platform === "computer" ? [70] : [103, 70]).map((w) => button(w, 13 + k))))),
+          iconRow(90, 14), devices.length ? iconRow(100, 15) : null),
+          devices.length ? h("div", { class: "footer" }, `${c.name} needs an unlink code from you to unlink their phone.`) : null),
+        h("div", { class: "section" }, greyLine("header", 50, 16), h("div", { class: "list" }, iconRow(100, 17)))),
+      h("div", { class: "col" },
+        h("div", { class: "section" }, greyLine("header", 34, 18), h("div", { class: "list" }, iconRow(110, 19), iconRow(130, 20), iconRow(96, 21))),
+        h("div", { class: "section" }, greyLine("header", 62, 22), h("div", { class: "list" }, iconRow(140, 23), iconRow(120, 24), iconRow(104, 25))))));
+};
 /** The Family page on a phone while it loads: the day's card, a child's card and alerts, in grey. */
 const skeletonPhoneFamily = () => h("div", { class: "skeleton", role: "status", "aria-label": "Loading" },
-  h("div", { class: "glance" }, [0, 1, 2].map((k) => h("div", { class: "cell" }, bone("", k, 70), bone("big", k, 50)))),
-  h("div", { class: "section" }, h("i", { class: "bone head", style: "--i:3" }), h("div", { class: "cards" }, h("div", { class: "child-card" },
-    h("div", { class: "head" }, bone("round", 4), h("div", { class: "grow" }, bone("", 4, 40), bone("", 5, 64))),
-    h("div", { class: "foot" }, h("div", { class: "grow" }, bone("big", 5, 40), bone("", 6, 24)), h("div", { class: "bone-bars small" }, [40, 64, 30, 80, 52, 70, 46].map((x, j) => h("i", { class: "bone", style: `--i:${6 + j};height:${x}%` }))))))),
-  boneSection(2, 8, "alert"));
+  h("div", { class: "glance" }, [0, 1, 2].map((k) => h("div", { class: "cell" }, h("div", { class: "label" }, h("span", {}, word(k ? 52 : 80, k))), greyLine("num", k ? 22 : 64, k)))),
+  h("div", { class: "section" }, greyLine("header", 64, 3), h("div", { class: "cards" }, boneChildCard(4))),
+  boneSection(3, 8, "alert"));
 /** The Family page on a computer while it loads: the three numbers, the children's cards and the latest alerts, in grey. */
 const skeletonDashboard = () => h("div", { class: "skeleton", role: "status", "aria-label": "Loading" },
-  h("div", { class: "stats" }, [0, 1, 2].map((k) => h("div", { class: "stat" }, bone("", k, 46), bone("big", k, 30), bone("", k, 58)))),
+  h("div", { class: "stats" }, [0, 1, 2].map((k) => h("div", { class: "stat" },
+    h("div", { class: "label" }, h("span", {}, word([124, 88, 70][k], k))), greyLine("num", [92, 26, 26][k], k), greyLine("sub", [118, 128, 84][k], k)))),
   h("div", { class: "dash" },
-    h("div", { class: "section" }, h("i", { class: "bone head", style: "--i:3" }), h("div", { class: "cards" }, [0, 1].map((k) => h("div", { class: "child-card" },
-      h("div", { class: "head" }, bone("round", 4 + k), h("div", { class: "grow" }, bone("", 4 + k, 50), bone("", 5 + k, 70))),
-      h("div", { class: "foot" }, h("div", { class: "grow" }, bone("big", 5 + k, 60), bone("", 6 + k, 40)), h("div", { class: "bone-bars small" }, [40, 64, 30, 80, 52, 70, 46].map((x, j) => h("i", { class: "bone", style: `--i:${6 + j};height:${x}%` })))))))),
-    boneSection(3, 8, "alert")));
+    h("div", { class: "section" }, greyLine("header", 64, 3), h("div", { class: "cards" }, boneChildCard(4), boneChildCard(5))),
+    boneSection(5, 8, "alert")));
 
 /** Six numbers, popping up one after another (a code to type on a phone). */
 const digits = (code) => h("div", { class: "code digits" }, [...code].map((d, i) => h("span", { style: `--i:${i}`, class: i === 3 ? "gap" : null }, d)));
@@ -1029,7 +1069,7 @@ function signedIn(token) {
  * makes the account (`account` is what was typed on "signup"); "forgot" asks for the email and sends a code to it,
  * then "code" takes that code and a new password.
  */
-function authPage(mode = "signin", sentTo = "", account = null) {
+function authPage(mode = "signin", sentTo = "", account = null, problem = "") {
   const err = errorBox();
   const newPassword = mode === "signup" || mode === "code";
   const name = h("input", { type: "text", placeholder: "Name", autocomplete: "name", value: account?.name ?? "" });
@@ -1039,8 +1079,14 @@ function authPage(mode = "signin", sentTo = "", account = null) {
   const submit = h("button", { class: "btn", type: "submit" }, { signup: "Continue", verify: "Create Account", forgot: "Send Code", code: "Reset Password" }[mode] ?? "Sign In");
   if (mode === "signup" && account) password.value = account.password;
   // Agreeing to the terms: a box that has to be ticked before an account can be made.
-  const agree = h("input", { type: "checkbox", id: "agree", "aria-label": "I agree to the Terms of Service and Privacy Policy", checked: !!account?.acceptTerms, onchange: () => { submit.disabled = !agree.checked; } });
-  if (mode === "signup") submit.disabled = !agree.checked;
+  const agree = h("input", { type: "checkbox", id: "agree", "aria-label": "I agree to the Terms of Service and Privacy Policy", checked: !!account?.acceptTerms,
+    onchange: () => { submit.disabled = !agree.checked; if (withGoogle) withGoogle.disabled = !agree.checked; } });
+  // Sign in with Google, once it's set up on the server. A new account with it needs the box ticked too.
+  const withGoogle = mode === "signin" || mode === "signup"
+    ? h("button", { class: "btn google", type: "button", onclick: () => google(mode, mode === "signup" && agree.checked) }, googleMark(), "Continue with Google") : null;
+  const googleBox = withGoogle ? h("div", { class: "google-box", hidden: googleOn !== true }, h("div", { class: "or" }, "or"), withGoogle) : null;
+  if (googleBox && googleOn === null) googleKnown.then(() => { googleBox.hidden = !googleOn; });
+  if (mode === "signup") submit.disabled = withGoogle.disabled = !agree.checked;
   const form = h("form", {
     onsubmit: async (e) => {
       e.preventDefault();
@@ -1080,7 +1126,7 @@ function authPage(mode = "signin", sentTo = "", account = null) {
       mode === "signup" ? h("label", { class: "row agree", for: "agree" }, agree, h("span", { class: "grow" }, "I'm 18 or over and agree to the ",
         h("a", { href: "/terms.html", target: "_blank", rel: "noopener" }, "Terms of Service"), " and ",
         h("a", { href: "/privacy.html", target: "_blank", rel: "noopener" }, "Privacy Policy"), ".")) : null]).filter(Boolean)),
-  err, submit);
+  err, submit, googleBox);
   show(h("div", { class: "center-page" },
     logo(),
     h("h1", { class: "large", style: "text-align:center" }, mode === "signup" ? "Create Account" : mode === "verify" ? "Check Your Email" : mode === "forgot" || mode === "code" ? "Reset Password" : "ReThink"),
@@ -1106,6 +1152,7 @@ function authPage(mode = "signin", sentTo = "", account = null) {
       } }, "Send a new code") : null,
       mode === "verify" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); move = "fade"; authPage("signup", sentTo, account); } }, "Use a different email") : null)));
   (mode === "signup" ? name : mode === "code" || mode === "verify" ? code : email).focus({ preventScroll: true });
+  if (problem) { err.textContent = problem; err.hidden = false; }
   if (!titleShown) {
     // Opening the website: the logo settles in, the title appears word by word, and the rest rises in after it.
     titleShown = true;
@@ -1121,6 +1168,57 @@ function authPage(mode = "signin", sentTo = "", account = null) {
   }
 }
 let titleShown = false;
+
+// ---- Sign in with Google -------------------------------------------------------------------------
+// The page goes to Google through the server, and comes back with a one-time code, which is swapped for a sign-in
+// with a secret kept in this tab only, so the code is no use to anything else that sees it.
+
+/** Whether the server has Sign in with Google set up (null until it's known). */
+let googleOn = null;
+const googleKnown = fetch("/v1/auth/options").then((r) => r.json()).then((o) => { googleOn = !!o.google; }).catch(() => { googleOn = false; });
+const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+async function google(mode, terms) {
+  const random = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+  const started = { state: random(24), verifier: random(32), mode };
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(started.verifier))));
+  sessionStorage.setItem("rethink.google", JSON.stringify(started));
+  const q = new URLSearchParams({ state: started.state, challenge, ...(terms ? { terms: "1" } : {}) });
+  // In the computer app, Google is opened in the computer's browser (Google doesn't sign in inside apps); the app
+  // brings the answer back here.
+  location.href = window.RETHINK_DESKTOP?.google ? `/desktop/google?${q}` : `/v1/auth/google/start?app=web&${q}`;
+}
+
+/** Back from Google (#google&code=... or &error=...): signed in, or the sign-in page saying what happened. */
+async function backFromGoogle() {
+  const answer = new URLSearchParams(location.hash.slice("#google&".length));
+  history.replaceState(null, "", location.pathname + location.search);
+  let started = null;
+  try { started = JSON.parse(sessionStorage.getItem("rethink.google")); } catch { /* none */ }
+  sessionStorage.removeItem("rethink.google");
+  const mode = started?.mode === "signup" ? "signup" : "signin";
+  if (!started || answer.get("state") !== started.state) return authPage(mode, "", null, "That Google sign-in didn't work. Try again.");
+  const error = answer.get("error");
+  if (error === "terms") return authPage("signup", "", null, "There's no ReThink account for that Google account yet. To make one, tick the box to agree, then choose Continue with Google.");
+  if (error) return authPage(mode, "", null, error === "cancelled" ? "" : "Google couldn't confirm your email. Try again, or use your email and password.");
+  try {
+    const r = await api("POST", "/v1/auth/google/finish", { code: answer.get("code"), verifier: started.verifier, deviceName: "Web browser" });
+    move = "reveal";
+    signedIn(r.token);
+  } catch (e) { authPage(mode, "", null, e.message); }
+}
+
+/** Google's "G", as its sign-in buttons must show it. */
+function googleMark() {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 48 48");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>'
+    + '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>'
+    + '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>'
+    + '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>';
+  return svg;
+}
 
 /** Signed in (or the account made): the sign-in page lifts away and fades before what's next comes in. */
 async function leaveAuth() {
@@ -1433,6 +1531,7 @@ function familyDashboard() {
     a.style.setProperty("--k", String(shown.length - 1 - i));
     return a;
   })) : null;
+  if (faces) requestAnimationFrame(() => { if (faces.parentElement) facesFit?.observe(faces.parentElement); });
   const when = (a) => a.occurredAt || a.receivedAt;
   const recent = state.alerts.filter((a) => a.level !== "info").sort((a, b) => when(b) - when(a)).slice(0, 5);
   const date = h("p", { class: "subtitle" }, new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
@@ -1457,6 +1556,32 @@ function familyDashboard() {
             : [row(h("div", { class: "notice" }, "No alerts"))]),
           recent.length ? linkRow(() => sideGo("alerts"), h("div", { class: "grow" }, "See All Alerts")) : null,
         ].filter(Boolean)))));
+}
+
+/**
+ * The children's pictures in the screen time card keep to the room beside the card's title: in a narrow window
+ * they slide apart less under the pointer, and if even that's too wide, the first ones aren't shown, so the
+ * pictures never cover the words.
+ */
+const facesFit = typeof ResizeObserver === "function" ? new ResizeObserver((seen) => {
+  for (const { target } of seen) {
+    if (target.isConnected) fitFaces(target); else facesFit.unobserve(target);
+  }
+}) : null;
+function fitFaces(card) {
+  const faces = card.querySelector(".faces"), label = card.querySelector(".label");
+  if (!faces || !label || !faces.offsetParent) return; // not shown in this window's size
+  const words = document.createRange();
+  words.selectNodeContents(label);
+  const room = card.getBoundingClientRect().right - 16 - words.getBoundingClientRect().right - 12;
+  const all = [...faces.children], size = 28, overlap = 9, wide = (n) => n * (size - overlap) + overlap;
+  let n = all.length;
+  while (n > 1 && wide(n) + (n - 1) * 6 > room) n--; // room to slide apart at least a little
+  all.forEach((a, i) => {
+    a.style.display = i < all.length - n ? "none" : "";
+    a.style.marginLeft = i === all.length - n ? "0" : "";
+  });
+  faces.style.setProperty("--spread", `${n > 1 ? Math.max(0, Math.min(12, (room - wide(n)) / (n - 1))) : 0}px`);
 }
 
 // A window made wider or narrower: the page is drawn again for its new size.
@@ -1737,7 +1862,9 @@ async function childPage(id) {
     if (state.view !== current) return;
     shaped = true;
     move = arriving;
-    show(nav("", close), skeletonPage());
+    // (A hidden Edit button holds the place of the real one, so nothing under it moves when the page comes.)
+    show(nav("", close, h("button", { class: "action", type: "button", disabled: true, style: "visibility:hidden", "aria-hidden": "true" }, "Edit")),
+      skeletonPage(state.family?.children?.find((x) => x.id === id)));
   }, 400) : 0;
   let d, week, apps;
   try {
@@ -2337,7 +2464,7 @@ function historyPage(c, kind = "site") {
     show(nav("", back), h("h1", { class: "large" }, "History"),
       h("div", { class: "chips" }, Object.entries(ACTIVITY).map(([k, [symbol, label]]) => h("button", { type: "button", class: "chip" + (k === kind ? " on" : ""),
         "aria-pressed": String(k === kind), onclick: () => { if (k !== kind) historyPage(c, k); } }, glyph(symbol, 16, 2.2), label))),
-      loading ? h("div", { class: "skeleton", role: "status", "aria-label": "Loading" }, boneSection(5, 0, "tile"))
+      loading ? h("div", { class: "skeleton", role: "status", "aria-label": "Loading" }, boneSection(5, 0, "activity"))
         : groups.length ? groups.map((g) => section(g.label, g.items.map((it) => activityRow(it, hm(it.at)))))
         : section(null, [row(h("div", { class: "notice" }, `No ${ACTIVITY[kind][1].toLowerCase()} yet. They show here from ${c.name}'s Android phone, for 30 days.`))]),
       more ? section(null, [buttonRow("Show More", attempt("Couldn't Load More", async () => {
@@ -2375,7 +2502,7 @@ function timelinePage(c, placesOnly = false, day = null) {
       return activityRow(i, hm(i.at));
     });
     show(nav("", back), h("h1", { class: "large" }, title), dayChips(data?.day ?? day, (k) => timelinePage(c, placesOnly, k)),
-      !data ? h("div", { class: "skeleton", role: "status", "aria-label": "Loading" }, boneSection(5, 0, "tile"))
+      !data ? h("div", { class: "skeleton", role: "status", "aria-label": "Loading" }, boneSection(5, 0, "activity"))
         : rows.length ? partsOfDay(items, rows)
         : section(null, [row(h("div", { class: "notice" }, placesOnly
           ? (c.policy?.location?.enabled === false ? `Turn on Share Location to see where ${c.name} has been.` : `No places on this day. Location is kept for 7 days.`)
@@ -2608,6 +2735,46 @@ function deleteDialog() {
     async (password) => { await api("DELETE", "/v1/me", { password }); signOut(); }, true);
 }
 
-// Signed in: the page's shape now, the family once it's fetched. Signed out: the sign-in page, drawn once.
-if (state.token) refresh();
-render();
+// ---- ReThink for Computers' window ----------------------------------------------------------------------
+// On Windows and Linux the app's window has no system title bar: this strip is its own, in ReThink's look, with
+// the window's buttons on the right. On a Mac, the Mac's own three buttons sit over its left end. Dragging the
+// strip moves the window, and double-clicking it fills the screen with it, or not.
+async function windowFrame() {
+  const ipc = window.__TAURI_INTERNALS__;
+  if (window.RETHINK_DESKTOP?.frame !== "buttons" || !ipc?.invoke) return;
+  const label = ipc.metadata?.currentWindow?.label || "main";
+  const win = (command) => ipc.invoke(`plugin:window|${command}`, { label });
+  // Only if the window can be worked from here; if not, the app puts the system's title bar back.
+  try { await win("is_maximized"); } catch { return; }
+  document.documentElement.classList.add("framed");
+  const button = (name, label, onclick, cls) => h("button", { type: "button", class: "frame-button" + (cls ? " " + cls : ""),
+    "aria-label": label, title: label, tabindex: -1, onclick }, glyph(name, 15, 1.6));
+  const max = button("square", "Maximise", () => win("toggle_maximize"));
+  const bar = h("div", { class: "frame" },
+    h("div", { class: "frame-buttons" }, button("minus", "Minimise", () => win("minimize")), max, button("x", "Close", () => win("close"), "close")));
+  bar.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || e.target !== bar) return;
+    win(e.detail === 2 ? "toggle_maximize" : "start_dragging").catch(() => {});
+  });
+  document.body.append(bar);
+  const sync = () => win("is_maximized").then((on) => {
+    max.replaceChildren(glyph(on ? "restore" : "square", 15, 1.6));
+    max.title = on ? "Restore" : "Maximise";
+    max.setAttribute("aria-label", max.title);
+  }).catch(() => {});
+  addEventListener("resize", sync);
+  sync();
+  location.href = "/desktop/frame"; // tells the app it's drawn (the app catches this; the page stays)
+}
+windowFrame();
+
+// Signed in: the page's shape now, the family once it's fetched. Signed out: the sign-in page, drawn once. Back from
+// Google: signed in with it first.
+const googleAnswer = location.hash.startsWith("#google&") && !state.token;
+if (googleAnswer) backFromGoogle();
+// (The computer app brings Google's answer back to this page, which may already be here.)
+addEventListener("hashchange", () => { if (location.hash.startsWith("#google&") && !state.token) backFromGoogle(); });
+if (!googleAnswer) {
+  if (state.token) refresh();
+  render();
+}
