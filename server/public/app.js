@@ -2109,6 +2109,29 @@ function alertRow(a, onOpen, { ago: relative } = {}) {
   return r;
 }
 
+/**
+ * Alerts drawn again for a new filter: the chips stay as they were scrolled, the ones that changed shade over to
+ * their new look, and the alerts shown fade up into place, one group after another.
+ */
+function refilter(draw) {
+  const chipsOf = () => $app.querySelector(".alerts-page .chips");
+  const look = (c) => { const cs = getComputedStyle(c); return { backgroundColor: cs.backgroundColor, color: cs.color, borderColor: cs.borderColor }; };
+  const old = chipsOf();
+  const left = old?.scrollLeft ?? 0;
+  const was = new Map(old ? [...old.children].map((c) => [c.dataset.key, { on: c.classList.contains("on"), look: look(c) }]) : []);
+  draw();
+  const now = chipsOf();
+  if (now) now.scrollLeft = left;
+  if (reduceMotion.matches || !$app.animate) return;
+  for (const c of now?.children ?? []) {
+    const before = was.get(c.dataset.key);
+    if (before && before.on !== c.classList.contains("on")) c.animate([before.look, look(c)], { duration: 220, easing: "ease-out" });
+  }
+  const groups = [...$app.querySelectorAll(".alerts-page > .section")];
+  groups.forEach((g, i) => g.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }],
+    { duration: 300, delay: Math.min(i, 6) * 45, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "backwards" }));
+}
+
 function alertsPage(childId) {
   const v = alertView;
   const kids = childId ? [] : (state.family?.children ?? []).filter((k) => state.alerts.some((a) => a.childId === k.id));
@@ -2119,7 +2142,7 @@ function alertsPage(childId) {
   if (v.type && !types.includes(v.type)) v.type = null;
   const list = mine.filter((a) => (v.show === "unread" ? !a.seen || a.id === v.justRead : v.show === "saved" ? a.saved : true) && (!v.type || a.category === v.type))
     .sort((a, b) => (v.oldest ? alertTime(a) - alertTime(b) : alertTime(b) - alertTime(a)));
-  const redraw = () => { move = null; if (childId) alertsPage(childId); else render(); };
+  const redraw = () => refilter(() => { move = null; if (childId) alertsPage(childId); else render(); });
   const back = childId ? () => open(() => alertsPage(childId)) : () => close();
   const openAlert = (a) => open(() => alertPage(a.id, list.map((x) => x.id), back));
 
@@ -2131,14 +2154,14 @@ function alertsPage(childId) {
       : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
     if (groups.at(-1)?.label === label) groups.at(-1).items.push(a); else groups.push({ label, items: [a] });
   }
-  const chip = (label, on, onclick, mark) => h("button", { type: "button", class: "chip" + (on ? " on" : ""), "aria-pressed": String(!!on), onclick }, mark ? glyph(mark, 16, 2.2) : null, label);
+  const chip = (key, label, on, onclick, mark) => h("button", { type: "button", class: "chip" + (on ? " on" : ""), "aria-pressed": String(!!on), "data-key": key, onclick }, mark ? glyph(mark, 16, 2.2) : null, label);
   const chips = mine.length ? h("div", { class: "chips", role: "toolbar", "aria-label": "Show" },
-    kids.length > 1 ? kids.map((k) => chip(k.name, v.child === k.id, () => { v.child = v.child === k.id ? null : k.id; redraw(); }, "user")) : null,
-    chip("All", v.show === "all" && !v.type, () => { v.show = "all"; v.type = null; redraw(); }),
-    chip(unread ? `Unread ${unread}` : "Unread", v.show === "unread", () => { v.show = v.show === "unread" ? "all" : "unread"; v.justRead = null; redraw(); }),
-    chip("Saved", v.show === "saved", () => { v.show = v.show === "saved" ? "all" : "saved"; redraw(); }, "bookmark"),
-    types.length > 1 ? types.map((k) => chip(ALERT_TYPES[k].title, v.type === k, () => { v.type = v.type === k ? null : k; redraw(); }, ALERT_TYPES[k].icon)) : null,
-    chip(v.oldest ? "Oldest First" : "Newest First", false, () => { v.oldest = !v.oldest; redraw(); }, "arrow-up-down")) : null;
+    kids.length > 1 ? kids.map((k) => chip("child-" + k.id, k.name, v.child === k.id, () => { v.child = v.child === k.id ? null : k.id; redraw(); }, "user")) : null,
+    chip("all", "All", v.show === "all" && !v.type, () => { v.show = "all"; v.type = null; redraw(); }),
+    chip("unread", unread ? `Unread ${unread}` : "Unread", v.show === "unread", () => { v.show = v.show === "unread" ? "all" : "unread"; v.justRead = null; redraw(); }),
+    chip("saved", "Saved", v.show === "saved", () => { v.show = v.show === "saved" ? "all" : "saved"; redraw(); }, "bookmark"),
+    types.length > 1 ? types.map((k) => chip("type-" + k, ALERT_TYPES[k].title, v.type === k, () => { v.type = v.type === k ? null : k; redraw(); }, ALERT_TYPES[k].icon)) : null,
+    chip("order", v.oldest ? "Oldest First" : "Newest First", false, () => { v.oldest = !v.oldest; redraw(); }, "arrow-up-down")) : null;
   const readAll = unread ? h("button", { type: "button", class: "btn small secondary", onclick: attempt("Couldn't Mark Them as Read", async () => {
     await api("POST", "/v1/alerts/read", childId ? { childId } : {});
     for (const a of mine) a.seen = true;
