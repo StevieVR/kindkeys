@@ -484,12 +484,28 @@ export function categoryOf(level: string, kind: string | null, reason: string | 
   return "bullying";
 }
 
+/**
+ * Whether [who], the name a phone put on a message, is really the child: their name in ReThink (or its first word,
+ * as apps often show a full name), or what apps call their own account ("You"). A message isn't "to" or "from"
+ * the child themselves: that's the phone having read the child's own name off the screen, or their own reply in a
+ * notification taken as one they got.
+ */
+function isChildsOwnName(who: string | null | undefined, child: string | null | undefined): boolean {
+  const w = (who ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!w) return false;
+  if (w === "you" || w === "me") return true;
+  const c = (child ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  return !!c && (w === c || (w.split(" ").length <= 3 && w.split(" ")[0] === c.split(" ")[0]));
+}
+
 function alertJson(a: Row) {
+  // (Alerts saved before this was checked on arrival are put right as they're read.)
+  const own = isChildsOwnName(a.recipient, a.child_name) && (a.kind === "incoming" || !a.kind);
   return {
     id: a.id, level: a.level, score: a.score, reason: a.reason, message: a.message, appName: a.app_name,
-    appPackage: a.app_package, appIcon: !!a.has_icon, recipient: a.recipient, occurredAt: a.occurred_at, receivedAt: a.received_at,
+    appPackage: a.app_package, appIcon: !!a.has_icon, recipient: own ? null : a.recipient, occurredAt: a.occurred_at, receivedAt: a.received_at,
     childId: a.child_id, childName: a.child_name ?? null, childPhoto: a.child_photo ?? null, deviceId: a.device_id,
-    deviceName: a.device_name ?? null, platform: a.platform ?? null, kind: a.kind || "sent", lat: a.lat ?? null, lon: a.lon ?? null,
+    deviceName: a.device_name ?? null, platform: a.platform ?? null, kind: own ? "sent" : a.kind || "sent", lat: a.lat ?? null, lon: a.lon ?? null,
     category: a.category || categoryOf(a.level, a.kind, a.reason), seen: a.seen_at != null, saved: !!a.saved,
     helpful: a.helpful == null ? null : !!a.helpful,
   };
@@ -1511,9 +1527,12 @@ async function postAlert(c: Ctx, dev: Row): Promise<Result> {
   const a = c.body;
   if (!LEVELS.has(a.level) || typeof a.message !== "string" || !a.message.trim()) throw new HttpError(400, "level and message are required");
   await deviceLimit(c, dev, "alerts", 120);
-  const kind = a.kind === undefined || a.kind === null ? "sent" : String(a.kind);
+  let kind = a.kind === undefined || a.kind === null ? "sent" : String(a.kind);
   if (!["sent", "incoming", "search", "photo"].includes(kind)) throw new HttpError(400, "Unknown kind of alert.");
-  const ch = await c.db.first("SELECT policy FROM children WHERE id = ?", dev.child_id);
+  const ch = await c.db.first("SELECT policy, name FROM children WHERE id = ?", dev.child_id);
+  // The child's own name on a message: it's one they wrote (see isChildsOwnName), with no one else named.
+  let recipient: string | null = text(a.recipient, 100) || null;
+  if ((kind === "sent" || kind === "incoming") && isChildsOwnName(recipient, ch?.name)) { kind = "sent"; recipient = null; }
   const policy = readPolicy(ch?.policy ?? null);
   if (a.level === "wellbeing" && !policy.keyboard.wellbeing) return [202, { ignored: true }];
   if (kind === "incoming" && !policy.keyboard.incoming) return [202, { ignored: true }];
@@ -1532,12 +1551,12 @@ async function postAlert(c: Ctx, dev: Row): Promise<Result> {
     dev.family_id, dev.child_id, dev.id, text(a.clientId ?? a.client_id, 64) || null, a.level,
     score !== null && score >= 0 && score <= 1 ? score : null, reason, message,
     text(a.appName ?? a.app_name, 100) || null, text(a.appPackage ?? a.app_package, 200) || null,
-    text(a.recipient, 100) || null, Math.min(c.now, num(a.occurredAt) ?? c.now), c.now, kind === "sent" ? null : kind,
+    recipient, Math.min(c.now, num(a.occurredAt) ?? c.now), c.now, kind === "sent" ? null : kind,
     categoryOf(a.level, kind, reason, a.category));
   if (r.changes && urgent(a.level)) await tellParents(c, dev.family_id);
   if (r.changes && (a.level === "alert" || a.level === "wellbeing")) {
     await mailParents(c, dev, { category: categoryOf(a.level, kind, reason, a.category), kind, appName: text(a.appName ?? a.app_name, 100) || null,
-      recipient: text(a.recipient, 100) || null, at: Math.min(c.now, num(a.occurredAt) ?? c.now) });
+      recipient, at: Math.min(c.now, num(a.occurredAt) ?? c.now) });
   }
   return [201, { id: r.changes ? r.lastId : null, duplicate: !r.changes }];
 }

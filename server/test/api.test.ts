@@ -790,6 +790,22 @@ test("signing in to an email with no account says the same as a wrong password",
   assert.deepEqual(none.body, wrong.body);
 });
 
+test("a message is never to or from the child themselves: it's one they wrote", async () => {
+  const s = server();
+  const { token, childId } = await parentWithChild(s);
+  const { deviceToken } = await linkedPhone(s, token, childId, "qr");
+  const name = (await s.call("GET", `/v1/children/${childId}`, undefined, token)).body.child.name;
+  // Their own reply, read from a notification as if they'd got it, with their name on it; and a sent one "to" them.
+  await s.call("POST", "/v1/device/alerts", { kind: "incoming", level: "alert", message: "you're so ugly", recipient: name, appName: "WhatsApp", clientId: "o1" }, deviceToken);
+  await s.call("POST", "/v1/device/alerts", { kind: "sent", level: "alert", message: "nobody likes you", recipient: `${name} Smith`, clientId: "o2" }, deviceToken);
+  await s.call("POST", "/v1/device/alerts", { kind: "sent", level: "alert", message: "loser", recipient: "You", clientId: "o3" }, deviceToken);
+  // Someone else stays named.
+  await s.call("POST", "/v1/device/alerts", { kind: "sent", level: "alert", message: "go away", recipient: "Jordan", clientId: "o4" }, deviceToken);
+  const list = (await s.call("GET", "/v1/alerts", undefined, token)).body.alerts;
+  assert.deepEqual(list.map((a: any) => [a.message, a.kind, a.recipient]).sort(),
+    [["go away", "sent", "Jordan"], ["loser", "sent", null], ["nobody likes you", "sent", null], ["you're so ugly", "sent", null]]);
+});
+
 test("incoming messages and searches follow their own switches", async () => {
   const s = server();
   const { token, childId } = await parentWithChild(s);

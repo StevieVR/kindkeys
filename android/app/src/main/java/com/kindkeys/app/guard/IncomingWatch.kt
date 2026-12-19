@@ -84,6 +84,7 @@ class IncomingWatch : NotificationListenerService() {
                 if (me != null && p != null && ((me.key != null && p.key == me.key) || p === me)) return@mapNotNull null
                 val sender = p?.name?.toString() ?: named
                 if (myName != null && sender == myName) return@mapNotNull null
+                if (ownName(sender, prefs.childName)) return@mapNotNull null // their own reply, by their name
                 Triple(listOfNotNull(sender, group?.takeIf { it != sender }).joinToString(" in ").ifEmpty { null }, text, b.getLong("time"))
             }
         }
@@ -114,6 +115,18 @@ class IncomingWatch : NotificationListenerService() {
 
         /** How apps show the child's own message in a conversation's notification: "You: ...", "Me: ...". */
         val SELF_PREFIX = Regex("^(you|me)\\s*:", RegexOption.IGNORE_CASE)
+
+        /**
+         * Whether [who], a name on a message, is the child: "You", or their name in ReThink (or its first word, as
+         * apps often show a full name). A message they wrote isn't to or from themselves. (The server checks too.)
+         */
+        fun ownName(who: String?, child: String?): Boolean {
+            val w = who?.trim()?.lowercase()?.replace(Regex("\\s+"), " ").orEmpty()
+            if (w.isEmpty()) return false
+            if (w == "you" || w == "me") return true
+            val c = child?.trim()?.lowercase()?.replace(Regex("\\s+"), " ").orEmpty()
+            return c.isNotEmpty() && (w == c || (w.split(" ").size <= 3 && w.substringBefore(' ') == c.substringBefore(' ')))
+        }
 
         /** What an app shows in place of the message itself ("Sent a video", "3 new messages"): nothing to check. */
         val PLACEHOLDER = Regex("(sent|shared|replied with|reacted .*to) (you )?(a |an )?(photo|picture|video|snap|chat|sticker|gif|reel|post|story|voice message|audio|attachment|link|tiktok|message)s?\\.?|\\d+ new (messages|chats|snaps)|.* is typing.*|.* (liked|loved|started following|followed) .*|.* (posted|uploaded|went live|is live|shared a (video|post|reel)).*")

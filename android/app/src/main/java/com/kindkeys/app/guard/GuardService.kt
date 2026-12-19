@@ -824,7 +824,8 @@ class GuardService : AccessibilityService(), WarningOverlay.Listener {
                 .put("message", text.take(2000))
                 .put("appPackage", pkg)
                 .put("appName", pkg?.let { Usage.label(this, it) })
-                .put("recipient", chatTitle ?: fieldNode?.window?.root?.let { ChatTitle.find(it, pkg ?: "", this) })
+                .put("recipient", (chatTitle ?: fieldNode?.window?.root?.let { ChatTitle.find(it, pkg ?: "", this) })
+                    ?.takeUnless { IncomingWatch.ownName(it, prefs.childName) }) // never "to" the child themselves
                 .put("occurredAt", System.currentTimeMillis()),
         )
     }
