@@ -282,8 +282,26 @@ if [ "$FLOW" = true ]; then
   # Filmed too: the parent's screens show iOS's own tab bar and page animations, to copy on Android.
   xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone-parent.mp4" > /dev/null 2>&1 &
   prec=$!
+  # While the parent's screens run: how hard ReThink is working, twice a minute, and when it's busy, what it's
+  # doing (a page that keeps the app busy makes every step of the test wait; this shows where).
+  mkdir -p "$OUT/samples"
+  nohup bash -c '
+    n=0
+    while true; do
+      sleep 30
+      pid=$(pgrep -f "/KindKeys.app/KindKeys$" | head -1)
+      [ -n "$pid" ] || continue
+      cpu=$(ps -o %cpu= -p "$pid" | tr -d " ")
+      echo "$(date +%T) cpu $cpu" >> "$OUT/samples/cpu.txt"
+      n=$((n+1))
+      if [ "${cpu%.*}" -ge 40 ] 2>/dev/null && [ $n -le 30 ]; then
+        sample "$pid" 2 -file "$OUT/samples/busy-$n.txt" > /dev/null 2>&1
+      fi
+    done' > /dev/null 2>&1 &
+  pcpu=$!
   sleep 2
   run_tests parent 11 KindKeysUITests/ReThinkParentTests || true
+  kill $pcpu 2>/dev/null
   kill -INT $prec 2>/dev/null
   for i in $(seq 1 20); do kill -0 $prec 2>/dev/null || break; sleep 0.5; done
   kill -0 $prec 2>/dev/null && kill -TERM $prec 2>/dev/null

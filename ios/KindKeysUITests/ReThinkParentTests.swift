@@ -145,10 +145,9 @@ final class ReThinkParentTests: XCTestCase {
             sleep(1)
         }
 
-        // Search, from the top of Family: a setting, then an alert's words.
-        app.tabBars.buttons["Family"].tap()
-        sleep(1)
+        // Search, from the top of Family (Alex's page is still open there): a setting.
         let search = app.buttons["family.search"].firstMatch
+        familyTop()
         if search.waitForExistence(timeout: 5) {
             search.tap()
             sleep(2)
@@ -159,8 +158,6 @@ final class ReThinkParentTests: XCTestCase {
                 sleep(1)
             }
             shot("parent-search")
-            app.navigationBars.buttons.firstMatch.tap()
-            sleep(1)
         }
 
         // Dark mode, chosen in Settings › Appearance: the band turns white.
@@ -175,8 +172,7 @@ final class ReThinkParentTests: XCTestCase {
                 dark.tap()
                 sleep(1)
                 shot("parent-settings-dark")
-                app.tabBars.buttons["Family"].tap()
-                sleep(1)
+                familyTop()
                 shot("parent-family-dark")
                 let alex = app.buttons["family.child.Alex"]
                 if alex.waitForExistence(timeout: 5) {
@@ -185,6 +181,18 @@ final class ReThinkParentTests: XCTestCase {
                     shot("parent-child-dark")
                 }
             }
+        }
+    }
+
+    /// The Family tab at its top: the tab, then back until its search button shows.
+    private func familyTop() {
+        app.tabBars.buttons["Family"].tap()
+        sleep(1)
+        let search = app.buttons["family.search"].firstMatch
+        for _ in 0..<4 where !search.exists {
+            let back = app.navigationBars.buttons["BackButton"].firstMatch
+            (back.exists ? back : app.navigationBars.buttons.firstMatch).tap()
+            sleep(1)
         }
     }
 

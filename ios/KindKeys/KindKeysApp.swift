@@ -14,7 +14,10 @@ struct KindKeysApp: App {
         if let server = TestSwitches.value("-server") { SharedStore.shared.serverURL = server }
         else { SharedStore.shared.useBuiltInServer() }
         SharedStore.shared.forgetKeychainFromEarlierInstall()
-        if TestSwitches.has("-resetForTests") { SharedStore.shared.clear() }
+        if TestSwitches.has("-resetForTests") {
+            SharedStore.shared.clear()
+            UserDefaults.standard.removeObject(forKey: Appearance.key) // a test's Dark doesn't carry into the next
+        }
         BackgroundRefresh.register()
         RobotCheckSheet.register()
         UNUserNotificationCenter.current().delegate = ForegroundNotifications.shared
