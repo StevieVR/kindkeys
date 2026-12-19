@@ -49,6 +49,8 @@ targets:
       path: KindKeys/Info.plist
       properties:
         CFBundleDisplayName: ReThink
+        # iOS uses this one too, in places such as "… Wants to Use … to Sign In" (it was the code's name, KindKeys).
+        CFBundleName: ReThink
         UILaunchScreen: {}
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:

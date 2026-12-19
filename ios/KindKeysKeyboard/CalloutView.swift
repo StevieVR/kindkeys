@@ -4,6 +4,10 @@ import UIKit
 /// Frames passed in are in the container's coordinates; the view sizes itself around the shape.
 final class CalloutView: UIView {
     static let neck: CGFloat = 8
+    /// The shortest time a key's pop-up shows, however quick the tap.
+    static let leastShown: CFTimeInterval = 0.1
+    /// When it was put on screen.
+    let shownAt = CACurrentMediaTime()
 
     private let shape = CAShapeLayer()
     private let highlight = CAShapeLayer()
@@ -60,6 +64,8 @@ final class CalloutView: UIView {
         var h: CGFloat = 65
         var b = CGRect(x: k.midX - w / 2, y: k.minY - 3.3 - h, width: w, height: h)
         b.origin.x = min(max(b.minX, container.minX + 1), container.maxX - 1 - w)
+        let pad: CGFloat = 10
+        var letterBox = CGRect(x: pad, y: pad + labelOffset, width: w, height: h)
         if b.minY < topLimit {
             let room = k.minY - 3.3 - topLimit
             if room >= 40 {
@@ -67,12 +73,17 @@ final class CalloutView: UIView {
                 // a shorter bubble, still above the key.
                 h = room
                 b = CGRect(x: b.minX, y: topLimit, width: w, height: h)
+                letterBox.size.height = h
             } else {
-                // Top row: no room above, so it slides down over the key.
-                b.origin.y = topLimit
+                // Top row: iOS hides anything drawn above a keyboard from another maker, and gives it no room over
+                // the top row, so the bubble grows from the keyboard's top edge down over the key, wider than it,
+                // with the letter high up where Apple's would rise to (in the key's middle, it looked like nothing
+                // more than the key turning white).
+                h = max(h, k.maxY + 4 - topLimit)
+                b = CGRect(x: b.minX, y: topLimit, width: w, height: h)
+                letterBox.size.height = (k.minY - topLimit) + k.height * 0.45
             }
         }
-        let pad: CGFloat = 10
         frame = b.insetBy(dx: -pad, dy: -pad)
         let path = UIBezierPath(roundedRect: CGRect(x: pad, y: pad, width: w, height: h), cornerRadius: 13)
         shape.frame = bounds
@@ -87,7 +98,7 @@ final class CalloutView: UIView {
         shape.shadowOffset = CGSize(width: 0, height: 2)
         let label = makeLabel(text, font: font)
         label.adjustsFontSizeToFitWidth = false
-        label.frame = CGRect(x: pad, y: pad + labelOffset, width: w, height: h)
+        label.frame = letterBox
         options = [text]
         selectedIndex = nil
     }

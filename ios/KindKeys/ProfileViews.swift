@@ -14,7 +14,7 @@ enum PhotoCache {
         if let hit = cached(id) { return hit }
         let store = SharedStore.shared
         guard let data = try? await store.api.data("/v1/photos/\(id)", token: store.parentToken ?? store.deviceToken),
-              let image = UIImage(data: data) else { return nil }
+              let image = ready(data) else { return nil }
         cache.setObject(image, forKey: id as NSString)
         return image
     }
@@ -27,12 +27,18 @@ enum PhotoCache {
         let store = SharedStore.shared
         let path = "/v1/icons/" + (package.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "._-"))) ?? package)
         guard let data = try? await store.api.data(path, token: store.parentToken),
-              let image = UIImage(data: data) else { return nil }
+              let image = ready(data) else { return nil }
         cache.setObject(image, forKey: ("icon:" + package) as NSString)
         return image
     }
 
     static func clear() { cache.removeAllObjects() }
+
+    /// The picture decoded now, away from the screen, rather than the first time a list draws it while scrolling.
+    private static func ready(_ data: Data) -> UIImage? {
+        guard let image = UIImage(data: data) else { return nil }
+        return image.preparingForDisplay() ?? image
+    }
 
     /// A chosen picture made ready to send: the right way up, the middle square, 256 pixels across, as a JPEG
     /// small enough for the server (under 45 KB). Returns it to show and, as base64, to send.

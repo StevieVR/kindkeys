@@ -17,6 +17,7 @@ struct KindKeysApp: App {
         if TestSwitches.has("-resetForTests") { SharedStore.shared.clear() }
         BackgroundRefresh.register()
         RobotCheckSheet.register()
+        UNUserNotificationCenter.current().delegate = ForegroundNotifications.shared
     }
 
     var body: some Scene {
@@ -202,7 +203,9 @@ final class AppModel: ObservableObject {
         guard let token else { return }
         do {
             let got: FamilyReply = try await api.get("/v1/family", token: token)
-            withAnimation(animated ? .smooth : nil) { family = got }
+            // Only when something changed: setting it anew redraws every tab, which made scrolling stutter each minute.
+            if got != family { withAnimation(animated ? .smooth : nil) { family = got } }
+            prefetchChildPages(got.children)
             // For the greeting when ReThink is opened with Face ID or Touch ID.
             store.myName = got.me.name
             store.myPhoto = got.me.photo
@@ -218,7 +221,7 @@ final class AppModel: ObservableObject {
         guard let token else { return }
         struct Reply: Codable { let alerts: [AlertItem] }
         if let r: Reply = try? await api.get("/v1/alerts?limit=200", token: token) {
-            withAnimation(animated ? .smooth : nil) { alerts = r.alerts }
+            if r.alerts != alerts { withAnimation(animated ? .smooth : nil) { alerts = r.alerts } }
         }
     }
 
@@ -226,8 +229,34 @@ final class AppModel: ObservableObject {
         guard let token else { return }
         struct Reply: Codable { let requests: [RequestItem] }
         if let r: Reply = try? await api.get("/v1/requests", token: token) {
-            withAnimation(animated ? .smooth : nil) { requests = r.requests }
+            if r.requests != requests { withAnimation(animated ? .smooth : nil) { requests = r.requests } }
         }
+    }
+
+    /// Each child's page as last loaded, so it opens with everything already in place (then brings it up to date),
+    /// rather than grey shapes, then the page, then the week's chart pushing it all down.
+    struct ChildPage {
+        var detail: ChildDetail
+        var week: [UsageDay]
+    }
+    var childPages: [String: ChildPage] = [:]
+
+    func loadChildPage(_ id: String) async throws -> ChildPage {
+        guard let token else { throw CancellationError() }
+        struct Week: Codable { let days: [UsageDay] }
+        let api = self.api // fetched side by side, away from the main thread
+        async let detail: ChildDetail = api.get("/v1/children/\(id)", token: token)
+        async let week: Week? = try? api.get("/v1/children/\(id)/usage?days=7", token: token)
+        let page = ChildPage(detail: try await detail, week: await week?.days ?? [])
+        childPages[id] = page
+        return page
+    }
+
+    /// Children whose page hasn't been loaded yet: loaded now, quietly, ready for when one is opened.
+    private func prefetchChildPages(_ children: [Child]) {
+        let missing = children.map(\.id).filter { childPages[$0] == nil }
+        guard !missing.isEmpty else { return }
+        Task { for id in missing { _ = try? await loadChildPage(id) } }
     }
 
     func decide(_ r: RequestItem, approve: Bool, minutes: Int? = nil) async {
@@ -266,6 +295,7 @@ final class AppModel: ObservableObject {
         store.clear()
         PhotoCache.clear()
         family = nil
+        childPages = [:]
         alerts = []
         requests = []
         role = nil

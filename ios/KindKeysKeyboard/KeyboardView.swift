@@ -43,6 +43,7 @@ final class KeyboardView: UIView {
     private final class TouchState {
         var keyView: KeyView?
         let start: CGPoint
+        let startedAt = CACurrentMediaTime()
         var last: CGPoint
         var timer: Timer?
         var repeats = 0
@@ -75,6 +76,8 @@ final class KeyboardView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func apply(_ c: Config) {
+        // Asked after every letter typed: nothing to do when nothing about the keys changed.
+        if c == config { return }
         let relayout = config == nil || config!.width != c.width || config!.mode != c.mode
             || config!.bottom != c.bottom || config!.showGlobe != c.showGlobe || config!.dark != c.dark
         config = c
@@ -214,7 +217,7 @@ final class KeyboardView: UIView {
             s.slideReturnMode = config?.mode
             onMode?(m)
         case .space:
-            onClick?(.character)
+            onClick?(.modifier) // Apple's space bar has the deeper click, as return and shift do
             press(s)
             s.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self, weak s] _ in
                 guard let self, let s else { return }
@@ -297,6 +300,12 @@ final class KeyboardView: UIView {
             guard let s = states.removeValue(forKey: touch) else { continue }
             s.timer?.invalidate()
             if s.trackpad { keyViews.forEach { $0.setContentHidden(false) } }
+            // iOS can take a touch away for one of its own swipes as a quick tap ends (most of all near the screen's
+            // edges): a short tap that hardly moved is still a letter typed, not a tap lost.
+            if !s.done, !s.trackpad, !s.accent, case .character(let c)? = s.action,
+               CACurrentMediaTime() - s.startedAt < 0.3, hypot(s.last.x - s.start.x, s.last.y - s.start.y) < 12 {
+                onCharacter?(c)
+            }
             unpress(s)
         }
     }
@@ -365,7 +374,15 @@ final class KeyboardView: UIView {
         if let kv = s.keyView, !states.values.contains(where: { $0 !== s && $0.keyView === kv && !$0.done }) {
             kv.isPressed = false
         }
-        s.callout?.removeFromSuperview()
+        if let callout = s.callout {
+            // A quick tap still shows its pop-up for a moment: taken away at once, it could go before it was ever drawn.
+            let left = CalloutView.leastShown - (CACurrentMediaTime() - callout.shownAt)
+            if left > 0 && !s.accent {
+                DispatchQueue.main.asyncAfter(deadline: .now() + left) { [weak callout] in callout?.removeFromSuperview() }
+            } else {
+                callout.removeFromSuperview()
+            }
+        }
         s.callout = nil
     }
 

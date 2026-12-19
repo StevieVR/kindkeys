@@ -22,8 +22,8 @@ struct Me: Codable, Hashable {
 }
 struct AuthReply: Codable { let token: String; let me: Me }
 
-struct FamilyReply: Codable {
-    struct Info: Codable { let id: String?; let name: String? }
+struct FamilyReply: Codable, Equatable {
+    struct Info: Codable, Equatable { let id: String?; let name: String? }
     let family: Info
     let me: Me
     let parents: [ParentInfo]

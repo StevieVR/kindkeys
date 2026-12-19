@@ -92,7 +92,6 @@ struct AccountFormView: View {
     /// Whether Sign in with Google is set up, as last time at first, so its button is there from the start.
     @AppStorage("auth.googleOn") private var googleOn = false
     @Environment(\.webAuthenticationSession) private var webAuth
-    @Environment(\.colorScheme) private var scheme
     @FocusState private var focus: Field?
     enum Field { case name, email, password }
 
@@ -191,17 +190,17 @@ struct AccountFormView: View {
                 }
             }
             if googleOn {
-                // Sign in with Google, in Google's own look for its button. A new account needs the box ticked too.
+                // Sign in with Google: Google's G on a plain white capsule like the rows above it (the website's
+                // outlined button looked out of place here). A new account needs the box ticked too.
                 Section {
                     Button { Task { await google() } } label: {
                         HStack(spacing: 10) {
                             Image("GoogleG").resizable().frame(width: 18, height: 18).accessibilityHidden(true)
                             Text("Continue with Google").font(.body.weight(.medium))
                         }
-                        .foregroundStyle(scheme == .dark ? Color(white: 0.89) : Color(white: 0.12))
+                        .foregroundStyle(Color.ink)
                         .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Capsule().fill(scheme == .dark ? Color(red: 0.075, green: 0.075, blue: 0.08) : .white))
-                        .overlay(Capsule().strokeBorder(scheme == .dark ? Color(white: 0.56) : Color(white: 0.46), lineWidth: 1))
+                        .background(Capsule().fill(Color(uiColor: .secondarySystemGroupedBackground)))
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -211,11 +210,7 @@ struct AccountFormView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 } header: {
-                    HStack(spacing: 12) {
-                        Rectangle().fill(.quaternary).frame(height: 1)
-                        Text("or").font(.subheadline).foregroundStyle(.secondary).textCase(nil)
-                        Rectangle().fill(.quaternary).frame(height: 1)
-                    }
+                    Text("or").font(.subheadline).foregroundStyle(.secondary).textCase(nil).frame(maxWidth: .infinity)
                 }
             }
         }

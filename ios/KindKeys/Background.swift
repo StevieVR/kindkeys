@@ -29,6 +29,18 @@ enum BackgroundRefresh {
     }
 }
 
+/// Notifications that arrive while ReThink is open. iOS keeps them quiet then unless told otherwise: a parent's
+/// "Play Sound" still shows and sounds, since a child's iPhone gets it as ReThink opens (iPhones get no push from
+/// ReThink yet, so that's when it checks in). Others stay quiet: the app already shows what they say.
+final class ForegroundNotifications: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = ForegroundNotifications()
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done(notification.request.identifier.hasPrefix("ring-") ? [.banner, .sound, .list] : [])
+    }
+}
+
 /// Notifications for parents: new alerts, requests and phones waiting to be approved.
 enum ParentFeed {
     static func check() async {

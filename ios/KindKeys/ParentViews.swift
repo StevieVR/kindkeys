@@ -113,7 +113,7 @@ struct FamilyTab: View {
             }
             .navigationTitle(model.family?.family.name ?? "Family")
             .modifier(HomeBand(familyName: model.family?.family.name ?? "Family", me: model.family?.me))
-            .navigationDestination(for: String.self) { ChildDetailView(childId: $0) }
+            .navigationDestination(for: String.self) { ChildDetailView(childId: $0, page: model.childPages[$0]) }
             .refreshable { await model.refreshAll() }
             .sheet(isPresented: $addingChild) { AddChildView() }
         }
@@ -140,16 +140,20 @@ struct HomeBand: ViewModifier {
     private var band: Color { scheme == .dark ? Color(white: 0.17) : Color(white: 0.07) }
 
     func body(content: Content) -> some View {
+        // The bar itself is see-through (but "visible", so it still takes the dark colour scheme for the white clock):
+        // the band is drawn by the page, up behind the bar, so it slides with the page when a child's page opens or
+        // closes. Coloured by the bar instead, the black snapped across the whole top at once while the rest slid.
         let barred = content
             .contentMargins(.top, 0, for: .scrollContent)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(band, for: .navigationBar)
+            .toolbarBackground(Color.clear, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) { below }
         // On iOS 26 each thing in a bar sits on its own piece of glass; here they're part of the band instead.
         if #available(iOS 26.0, *) {
-            barred.toolbar {
+            // No blur under the bar either: the band is there, solid.
+            barred.scrollEdgeEffectHidden(true, for: .top).toolbar {
                 ToolbarItem(placement: .topBarLeading) { brand }.sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }.sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .topBarTrailing) { picture }.sharedBackgroundVisibility(.hidden)
@@ -181,7 +185,8 @@ struct HomeBand: ViewModifier {
     }
 
     /// The family's name and the date, under the bar; then the page's top edge, curving up into the band at both
-    /// corners as the school app's does.
+    /// corners as the school app's does. Only the two corners are drawn (in the band's colour): between them is the
+    /// page itself, so rows scrolling up pass under a curved edge rather than a grey strip that covers them.
     private var below: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
@@ -194,13 +199,25 @@ struct HomeBand: ViewModifier {
             .padding(.horizontal, 16) // in line with the logo, which the bar keeps 16 points in
             .padding(.top, 4)
             .padding(.bottom, 18)
+            .background(band.ignoresSafeArea(edges: .top)) // up behind the bar and the clock
             .accessibilityElement(children: .combine)
-            UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
-                .fill(Color(uiColor: .systemGroupedBackground))
+            BandCorners(radius: 28)
+                .fill(band)
                 .frame(height: 28)
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        .background(band)
+    }
+}
+
+/// The band's two lower corners, curving into the page below: the band's colour outside a rounded top edge.
+struct BandCorners: Shape {
+    var radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let page = UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius, style: .continuous)
+            .path(in: CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height + radius))
+        return Path(rect).subtracting(page)
     }
 }
 
@@ -489,6 +506,18 @@ struct ChildDetailView: View {
     @State private var saving: Task<Void, Never>?
     @State private var editing = false
 
+    /// [page]: the child's page as last loaded, shown at once while it's brought up to date.
+    init(childId: String, page: AppModel.ChildPage? = nil) {
+        self.childId = childId
+        _detail = State(initialValue: page?.detail)
+        _policy = State(initialValue: page?.detail.child.policy)
+        _week = State(initialValue: page?.week ?? [])
+    }
+
+    /// The child as the family list has them: their name for the title while the page loads, and their phones, so
+    /// the page updates when one is linked or unlinked.
+    private var listed: Child? { model.family?.children.first { $0.id == childId } }
+
     var body: some View {
         List {
             if let detail, let policy = Binding($policy) {
@@ -504,7 +533,7 @@ struct ChildDetailView: View {
                 location(detail, policy: policy)
                 phoneSection(detail.child.name, policy: policy)
                 Section {
-                    NavigationLink { AlertsList(childId: childId, title: "\(detail.child.name)'s Alerts") } label: {
+                    NavigationLink(value: ChildAlertsRoute(childId: childId, title: "\(detail.child.name)'s Alerts")) {
                         SettingsRow(symbol: "bell.fill", title: "Alerts",
                                     value: String(model.alerts.filter { $0.childId == childId && !$0.isInfo }.count))
                     }
@@ -520,10 +549,11 @@ struct ChildDetailView: View {
                 loading
             }
         }
-        .navigationTitle(detail?.child.name ?? "")
+        .navigationTitle(detail?.child.name ?? listed?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if detail != nil { ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } } }
+            // There from the start (rather than appearing once the page loads), usable once it has.
+            ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true }.disabled(detail == nil) }
         }
         .navigationDestination(isPresented: $editing) {
             if let child = detail?.child {
@@ -534,8 +564,10 @@ struct ChildDetailView: View {
                 }
             }
         }
+        .navigationDestination(for: ChildAlertsRoute.self) { AlertsList(childId: $0.childId, title: $0.title) }
         .task { await load() }
         .refreshable { await load() }
+        .onChange(of: listed?.devices) { Task { await load(keepPolicy: true) } }
         .onChange(of: policy) { new in
             guard let new, new != detail?.child.policy else { return }
             saving?.cancel()
@@ -845,16 +877,21 @@ struct ChildDetailView: View {
 
     // MARK: Data
 
-    private func load() async {
-        guard let token = model.token else { return }
+    /// The page and the week's screen time, fetched together and shown together, so the chart doesn't arrive after
+    /// the rest and push it down. [keepPolicy]: an update from elsewhere (a phone linked or unlinked) leaves the
+    /// limits as they are on screen, in case the parent is changing one.
+    private func load(keepPolicy: Bool = false) async {
         do {
-            let d: ChildDetail = try await model.api.get("/v1/children/\(childId)", token: token)
-            detail = d
-            policy = d.child.policy
-            struct Week: Codable { let days: [UsageDay] }
-            if let w: Week = try? await model.api.get("/v1/children/\(childId)/usage?days=7", token: token) { week = w.days }
+            let page = try await model.loadChildPage(childId)
+            withAnimation(detail == nil ? nil : .smooth) {
+                detail = page.detail
+                if !keepPolicy || policy == nil { policy = page.detail.child.policy }
+                week = page.week
+                error = nil
+            }
+        } catch is CancellationError {
         } catch {
-            self.error = error.localizedDescription
+            if detail == nil { self.error = error.localizedDescription }
         }
     }
 
@@ -863,6 +900,7 @@ struct ChildDetailView: View {
         do {
             try await model.api.put("/v1/children/\(childId)/policy", token: token, value: ["policy": p])
             detail?.child.policy = p
+            model.childPages[childId]?.detail.child.policy = p
         } catch {
             self.error = error.localizedDescription
         }
@@ -929,6 +967,7 @@ struct DeviceDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmUnlink = false
     @State private var sent: String?
+    @State private var unlinkError: String?
 
     private let labels: [String: String] = [
         "keyboard": "ReThink Keyboard", "keyboardInUse": "Keyboard In Use", "fullAccess": "Keyboard Full Access", "guard": "Message Check",
@@ -985,14 +1024,20 @@ struct DeviceDetailView: View {
             .animation(.smooth, value: sent) }
             Section {
                 Button(device.isComputer ? "Unlink This Computer" : "Unlink This Phone", role: .destructive) { confirmUnlink = true }
+                    // On the button, so on iOS 26 it opens from it.
+                    .confirmationDialog("Unlink \(device.name)?", isPresented: $confirmUnlink, titleVisibility: .visible) {
+                        Button("Unlink", role: .destructive) { Task { await unlink() } }
+                    } message: {
+                        Text(device.isComputer ? "ReThink on this computer stops checking for you." : "ReThink on this phone stops reporting to you.")
+                    }
             }
         }
         .navigationTitle(device.name)
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Unlink \(device.name)?", isPresented: $confirmUnlink, titleVisibility: .visible) {
-            Button("Unlink", role: .destructive) { Task { await unlink() } }
+        .alert("Couldn't Unlink", isPresented: Binding(get: { unlinkError != nil }, set: { if !$0 { unlinkError = nil } })) {
+            Button("OK", role: .cancel) {}
         } message: {
-            Text("ReThink on this phone stops reporting to you.")
+            Text(unlinkError ?? "")
         }
     }
 
@@ -1007,21 +1052,34 @@ struct DeviceDetailView: View {
         try? await model.api.call("POST", "/v1/devices/\(device.id)/lock", token: token, json: ["locked": on])
     }
 
+    /// Says plainly when the phone will act on it: iPhones get nothing from ReThink until ReThink opens on them
+    /// (no push yet), and a phone that's been away gets it when it's back.
     private func command(_ kind: String) async {
         guard let token = model.token else { return }
         do {
             try await model.api.call("POST", "/v1/devices/\(device.id)/commands", token: token, json: ["kind": kind])
-            sent = "Sent. The phone picks it up the next time it's online."
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            let what = kind == "ring" ? "plays the sound" : "sends its location"
+            let away = Date().timeIntervalSince(dateFrom(ms: device.lastSeen)) > 10 * 60
+            sent = device.isIPhone ? "Sent. The iPhone \(what) when ReThink next opens on it."
+                : away ? "Sent. It was last seen \(agoText(ms: device.lastSeen).lowercased()), so it \(what) when it's next online."
+                : "Sent. The phone \(what) in a moment."
         } catch {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
             sent = error.localizedDescription
         }
     }
 
     private func unlink() async {
         guard let token = model.token else { return }
-        try? await model.api.call("DELETE", "/v1/devices/\(device.id)", token: token)
-        await model.refreshFamily()
-        dismiss()
+        do {
+            try await model.api.call("DELETE", "/v1/devices/\(device.id)", token: token)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            dismiss()
+            await model.refreshFamily() // the child's page then drops the phone
+        } catch {
+            unlinkError = error.localizedDescription
+        }
     }
 }
 
@@ -1161,6 +1219,18 @@ struct AlertMark: View {
     }
 }
 
+/// An alert to open, and the list it was opened from (for Next Alert).
+struct AlertRoute: Hashable {
+    let alert: AlertItem
+    let ids: [Int]
+}
+
+/// One child's alerts, opened from their page.
+struct ChildAlertsRoute: Hashable {
+    let childId: String
+    let title: String
+}
+
 struct AlertsList: View {
     let childId: String?
     let title: String
@@ -1234,8 +1304,10 @@ struct AlertsList: View {
             ForEach(groups(shown)) { group in
                 Section(group.id) {
                     ForEach(group.alerts) { a in
-                        NavigationLink { AlertDetailView(alertId: a.id, first: a, ids: ids) } label: { AlertRow(alert: a) }
-                            .simultaneousGesture(TapGesture().onEnded { if show == "unread" { justRead = a.id } })
+                        // By value, so the page stays open while the list changes under it (it's marked read, a
+                        // new alert comes in). Opened from the row itself, the page closed again when its row
+                        // changed, and an extra tap catcher on the row left some taps doing nothing.
+                        NavigationLink(value: AlertRoute(alert: a, ids: ids)) { AlertRow(alert: a) }
                             .swipeActions { Button("Delete", role: .destructive) { Task { await model.deleteAlert(a) } } }
                             .swipeActions(edge: .leading) {
                                 Button { Task { await model.reviewAlert(a.id, ["seen": a.seen != true]) } } label: {
@@ -1283,6 +1355,9 @@ struct AlertsList: View {
                     .accessibilityIdentifier("alerts.filter")
                 }
             }
+        }
+        .navigationDestination(for: AlertRoute.self) { r in
+            AlertDetailView(alertId: r.alert.id, first: r.alert, ids: r.ids) { if show == "unread" { justRead = r.alert.id } }
         }
         .onChange(of: show) { justRead = nil }
         .navigationTitle(title)
@@ -1339,11 +1414,15 @@ struct AlertDetailView: View {
     let first: AlertItem
     /// The list it was opened from, for Next Alert.
     var ids: [Int] = []
+    /// Told when the page opens, before it's marked read (Unread keeps it listed until it's shown afresh).
+    var opened: () -> Void = {}
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
 
-    init(alertId: Int, first: AlertItem, ids: [Int] = []) { self.alertId = alertId; self.first = first; self.ids = ids }
+    init(alertId: Int, first: AlertItem, ids: [Int] = [], opened: @escaping () -> Void = {}) {
+        self.alertId = alertId; self.first = first; self.ids = ids; self.opened = opened
+    }
     init(alert: AlertItem) { self.init(alertId: alert.id, first: alert, ids: [alert.id]) }
 
     private var alert: AlertItem { model.alerts.first { $0.id == alertId } ?? first }
@@ -1424,7 +1503,7 @@ struct AlertDetailView: View {
             }
             if let next, let following = model.alerts.first(where: { $0.id == next }) {
                 Section {
-                    NavigationLink { AlertDetailView(alertId: next, first: following, ids: ids) } label: { Label("Next Alert", systemImage: "chevron.forward.circle") }
+                    NavigationLink { AlertDetailView(alertId: next, first: following, ids: ids, opened: opened) } label: { Label("Next Alert", systemImage: "chevron.forward.circle") }
                 }
             }
         }
@@ -1446,7 +1525,12 @@ struct AlertDetailView: View {
         } message: {
             Text("It will be deleted for every parent in your family. This can't be undone.")
         }
-        .onAppear { model.markSeen(a) }
+        .onAppear(perform: opened)
+        .task {
+            // Marked read once the page has slid in, so the list behind doesn't change while it moves.
+            try? await Task.sleep(for: .milliseconds(450))
+            if !Task.isCancelled { model.markSeen(alert) }
+        }
     }
 
     /// The message as a bubble, as in Messages: blue on the right for one they sent, grey on the left for one

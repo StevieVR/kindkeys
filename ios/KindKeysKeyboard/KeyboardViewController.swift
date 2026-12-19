@@ -13,6 +13,7 @@ final class KeyboardViewController: UIInputViewController {
     private let assist = TextAssist()
 
     private let root = KeyboardRootView()
+    private let feedback = KeyFeedback()
     private let topBar = TopBarView()
     private let keyboardView = KeyboardView()
     private var emojiPanel: EmojiPanel?
@@ -76,7 +77,7 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.onShift = { [weak self] in self?.shiftTapped() }
         keyboardView.onMode = { [weak self] m in self?.switchMode(m) }
         keyboardView.onCursorMove = { [weak self] n in self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: n) }
-        keyboardView.onClick = { _ in UIDevice.current.playInputClick() }
+        keyboardView.onClick = { [weak self] kind in self?.click(kind) }
 
         topBar.onSuggestion = { [weak self] i in self?.pickSuggestion(i) }
         topBar.onHide = { [weak self] in self?.hideBanner() }
@@ -157,6 +158,10 @@ final class KeyboardViewController: UIInputViewController {
             break
         }
         debugLog("appeared")
+        // iOS holds back touches near the screen's edges while it checks for its own swipes (going home, switching
+        // apps), so a quick tap on an edge key could come late, without its pop-up, or not at all. Keys get them now.
+        view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
+        feedback.prepare(fullAccess: hasFullAccess)
         checkTypedElsewhere()
         if leftBox != nil {
             // Usually textDidChange brings the box's text once iOS sends it; look once more in case it doesn't.
@@ -698,7 +703,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func pickSuggestion(_ index: Int) {
         guard suggestions.slots.indices.contains(index) else { return }
-        UIDevice.current.playInputClick()
+        click(.character)
         let slot = suggestions.slots[index]
         if let word = suggestions.word, TextAssist.currentWord(in: proxy.documentContextBeforeInput ?? "") == word {
             for _ in 0..<word.count { proxy.deleteBackward() }
@@ -758,7 +763,7 @@ final class KeyboardViewController: UIInputViewController {
                     self?.mode = .letters
                     self?.showEmoji(false)
                 }
-                panel.onClick = { _ in UIDevice.current.playInputClick() }
+                panel.onClick = { [weak self] kind in self?.click(kind) }
                 root.addSubview(panel)
                 emojiPanel = panel
             } else {
@@ -925,7 +930,36 @@ final class KeyboardViewController: UIInputViewController {
         return top + (showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight)
     }
 
+    /// A key's click and tap (see KeyFeedback).
+    private func click(_ kind: ClickKind) {
+        feedback.play(kind, fullAccess: hasFullAccess)
+    }
+
+    /// The warning as last shown, to fade it in when it comes and out when it goes (rather than it jumping).
+    private var shownBanner: TopBarView.Banner?
+
     private func refresh() {
+        let showing = banner
+        var leaving: UIView?
+        if showing == nil, shownBanner != nil, !topBar.isHidden, UIView.areAnimationsEnabled,
+           let picture = topBar.snapshotView(afterScreenUpdates: false) {
+            picture.frame = topBar.frame
+            leaving = picture
+        }
+        let coming = showing != nil && shownBanner == nil
+        shownBanner = showing
+        defer {
+            if let leaving {
+                root.addSubview(leaving)
+                UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut],
+                               animations: { leaving.alpha = 0 },
+                               completion: { _ in leaving.removeFromSuperview() })
+            }
+            if coming && UIView.areAnimationsEnabled {
+                topBar.alpha = 0
+                UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { self.topBar.alpha = 1 }
+            }
+        }
         let showSuggestions = showsSuggestionBar && !showingEmoji && banner == nil && suggestionsFit
         suggestions = showSuggestions
             ? assist.suggest(before: proxy.documentContextBeforeInput ?? "", autocorrect: autocorrectEnabled)
