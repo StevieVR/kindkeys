@@ -112,10 +112,84 @@ struct FamilyTab: View {
                 }
             }
             .navigationTitle(model.family?.family.name ?? "Family")
+            .modifier(HomeBand(familyName: model.family?.family.name ?? "Family", me: model.family?.me))
             .navigationDestination(for: String.self) { ChildDetailView(childId: $0) }
             .refreshable { await model.refreshAll() }
             .sheet(isPresented: $addingChild) { AddChildView() }
         }
+    }
+}
+
+/// ReThink's own colour for the band at the top of the Family tab: near-black, and charcoal in dark mode so it still
+/// stands apart from the page.
+extension Color {
+    static let band = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.07, alpha: 1) })
+}
+
+/**
+ * The top of the Family tab, as the user liked in a school app: a band in ReThink's colour (not blue) with the logo
+ * and name and the parent's picture in the bar, then the family's name and today's date, all in white. The bar is
+ * the real navigation bar, coloured, so the clock and battery turn white over it; the rest sits under it in the same
+ * colour, staying put while the page scrolls beneath. (Pages opened from here have the plain bar.)
+ */
+struct HomeBand: ViewModifier {
+    let familyName: String
+    let me: Me?
+    @EnvironmentObject private var model: AppModel
+
+    func body(content: Content) -> some View {
+        let barred = content
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.band, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) { below }
+        // On iOS 26 each thing in a bar sits on its own piece of glass; here they're part of the band instead.
+        if #available(iOS 26.0, *) {
+            barred.toolbar {
+                ToolbarItem(placement: .topBarLeading) { brand }.sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }.sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .topBarTrailing) { picture }.sharedBackgroundVisibility(.hidden)
+            }
+        } else {
+            barred.toolbar {
+                ToolbarItem(placement: .topBarLeading) { brand }
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+                ToolbarItem(placement: .topBarTrailing) { picture }
+            }
+        }
+    }
+
+    /// The logo and "ReThink", as an app's name sits at the top of its home.
+    private var brand: some View {
+        HStack(spacing: 9) {
+            LogoMark().fill(.white).frame(width: 24, height: 25)
+            Text("ReThink").font(.title2.weight(.bold)).foregroundStyle(.white)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var picture: some View {
+        Avatar(name: me?.name ?? model.store.myName ?? "", size: 34, photo: me?.photo ?? model.store.myPhoto)
+            .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 1.5))
+            .accessibilityLabel(me?.name ?? "You")
+    }
+
+    /// The family's name and the date, under the bar.
+    private var below: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(familyName).font(.title3.weight(.semibold)).foregroundStyle(.white)
+                .contentTransition(.opacity)
+            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                .font(.subheadline).foregroundStyle(.white.opacity(0.72))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .padding(.bottom, 16)
+        .background(Color.band)
+        .accessibilityElement(children: .combine)
     }
 }
 
