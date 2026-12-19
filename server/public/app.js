@@ -1964,6 +1964,7 @@ function iphoneChecksPage(child) {
   const step = (name, run) => async () => {
     if (busy) return;
     busy = name; err.hidden = true; result = ""; draw(true);
+    clearTimeout(timer); timer = setTimeout(tick, 500); // asked every second while it runs (the iPhone's Trust, say)
     try { await run(); } catch (e) { if (here()) showError(err, e); }
     busy = ""; await look(); draw(true);
   };
@@ -2050,7 +2051,8 @@ function iphoneChecksPage(child) {
       const live = st.live;
       return [
         h("h1", { class: "large" }, `${st.childName || child.name}'s iPhone`),
-        h("p", { class: "subtitle" }, [st.iphone?.name ? `“${st.iphone.name}”` : null, st.iphone?.ios ? `iOS ${st.iphone.ios}` : null].filter(Boolean).join(" · ") || "Checked from this computer"),
+        h("p", { class: "subtitle" }, [st.iphone?.name && st.iphone.name !== `${st.childName || child.name}'s iPhone` ? `“${st.iphone.name}”` : null,
+          st.iphone?.ios ? `iOS ${st.iphone.ios}` : null].filter(Boolean).join(" · ") || "Checked from this computer"),
         section(null, [
           live.checking
             ? row(icon("clock"), h("div", { class: "grow" }, h("div", {}, "Checking now"), h("div", { class: "sub" }, STAGES[live.stage] || ""),
@@ -2060,8 +2062,10 @@ function iphoneChecksPage(child) {
           row(icon("clock"), h("div", { class: "grow" }, h("div", {}, "Every 4 hours"), h("div", { class: "sub" }, "When the iPhone is on the same Wi-Fi as this computer"))),
           row(icon("shield-check"), h("div", { class: "grow" }, h("div", {}, "Messages and pictures"), h("div", { class: "sub" }, `Messages and WhatsApp${st.photos ? ", and pictures in them, when Photo Checks are on" : ""}`))),
         ], "Everything is read on this computer. Only alerts are sent to ReThink."),
-        err, result ? h("p", { class: "notice" }, result) : null,
+        err,
         h("div", { class: "buttons" }, h("button", { class: "btn", disabled: !!busy || live.checking, onclick: step("check", check) }, busy === "check" || live.checking ? "Checking…" : "Check Now")),
+        result ? h("p", { class: "notice", style: "margin:10px 4px 0" }, result) : null,
+        h("div", { style: "height:28px" }),
         section(null, [row(icon("monitor"), h("div", { class: "grow" }, h("div", {}, "Open at Login"), h("div", { class: "sub" }, "Keeps checking after a restart")),
           toggle(st.autostart, async (on) => { st.autostart = await desktop("set_autostart", { on }).catch(() => !on); draw(true); }))]),
         section(null, [buttonRow("Unlink This Computer", step("unlink", unlink), true)]),
