@@ -1536,6 +1536,31 @@ class ParentActivity : IosActivity() {
         setOnClickListener { click() }
     }
 
+    /** A tonal button fading to on (white) or off, its icon and words with it. */
+    private fun fadeTonal(b: LinearLayout, on: Boolean) {
+        val bg = ((b.background as? android.graphics.drawable.RippleDrawable)?.getDrawable(0) as? android.graphics.drawable.GradientDrawable) ?: return
+        val icon = (b.getChildAt(0) as? ImageView)?.drawable as? Glyph
+        val words = b.getChildAt(1) as? TextView ?: return
+        val fromBg = bg.color?.defaultColor ?: return
+        val toBg = col(if (on) R.color.accent else R.color.accent_soft)
+        val fromInk = words.currentTextColor
+        val toInk = col(if (on) R.color.accent_ink else R.color.accent)
+        if (fromBg == toBg && fromInk == toInk) return
+        val mix = android.animation.ArgbEvaluator()
+        android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = if (Motion.reduced(this@ParentActivity)) 0 else 240
+            interpolator = Motion.easeInOut
+            addUpdateListener {
+                val f = it.animatedFraction
+                bg.setColor(mix.evaluate(f, fromBg, toBg) as Int)
+                val ink = mix.evaluate(f, fromInk, toInk) as Int
+                words.setTextColor(ink)
+                icon?.tint(ink)
+            }
+            start()
+        }
+    }
+
     private fun JSONObject.str(k: String): String? = if (has(k) && !isNull(k)) optString(k).ifEmpty { null } else null
 
     private fun typeOf(a: JSONObject) = ALERT_TYPES.getValue(categoryOf(a))
@@ -1592,10 +1617,13 @@ class ParentActivity : IosActivity() {
         val level = a.optString("level")
         val kind = a.optString("kind")
         val redraw = { redo { alertDetail(id, ids, childId) } }
+        // When Yes or No has finished fading to its new look: the page is only drawn again after that.
+        var settled = 0L
         val review = { body: JSONObject ->
             call({ api, t -> api.patch("/v1/alerts/$id", t, body) }) { r ->
                 r.optJSONObject("alert")?.let { n -> for (k in n.keys()) a.put(k, n.get(k)) }
-                redraw()
+                val wait = settled - android.os.SystemClock.uptimeMillis()
+                if (wait > 0) window.decorView.postDelayed({ redraw() }, wait) else redraw()
             }
         }
         val p = page(Page(this, type.title, back = back))
@@ -1676,10 +1704,20 @@ class ParentActivity : IosActivity() {
         val helpful = if (a.isNull("helpful")) null else a.optBoolean("helpful")
         p.section("Was This Alert Helpful?", footer = if (helpful == null) "It helps ReThink tell you about the right things." else "Thanks for letting us know.") {
             val pair = LinearLayout(this@ParentActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            pair.addView(tonal("Yes", "hand.thumbsup", on = helpful == true) { review(JSONObject().put("helpful", if (helpful == true) JSONObject.NULL else true)) },
-                LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
-            pair.addView(tonal("No", "hand.thumbsdown", on = helpful == false) { review(JSONObject().put("helpful", if (helpful == false) JSONObject.NULL else false)) },
-                LinearLayout.LayoutParams(0, dp(48), 1f))
+            lateinit var yes: LinearLayout
+            lateinit var no: LinearLayout
+            // The answer shows at once, fading in (and the other fading out), then it's saved.
+            val answer = { pick: Boolean ->
+                val value = if (helpful == pick) null else pick
+                settled = android.os.SystemClock.uptimeMillis() + 260
+                fadeTonal(yes, value == true)
+                fadeTonal(no, value == false)
+                review(JSONObject().put("helpful", value ?: JSONObject.NULL))
+            }
+            yes = tonal("Yes", "hand.thumbsup", on = helpful == true) { answer(true) }
+            no = tonal("No", "hand.thumbsdown", on = helpful == false) { answer(false) }
+            pair.addView(yes, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
+            pair.addView(no, LinearLayout.LayoutParams(0, dp(48), 1f))
             view(pair)
         }
 

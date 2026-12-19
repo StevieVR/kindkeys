@@ -294,13 +294,18 @@ dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(.94); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(.97); } }
 
-/* Done: a circle drawn round, then a tick, and a little bounce. */
-.success { width: fit-content; margin: 0 auto 20px; color: var(--label); animation: success-pop .45s .8s cubic-bezier(.34, 1.56, .64, 1); }
+/* Done: a circle drawn round, then a tick, and a little bounce: out, then smoothly back (on its own layer, so the
+   lines don't shimmer as it grows). */
+.success { width: fit-content; margin: 0 auto 20px; color: var(--label); animation: success-pop .5s .8s both; will-change: transform; }
 .success svg { display: block; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .success circle { stroke-dasharray: 1 1; transform: rotate(-90deg); transform-box: fill-box; transform-origin: center; animation: draw .6s var(--ease) .1s both; }
 .success path { stroke-dasharray: 1 1; animation: draw .34s var(--ease) .58s both; }
 @keyframes draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } }
-@keyframes success-pop { 40% { transform: scale(1.1); } }
+@keyframes success-pop {
+  0% { transform: scale(1); animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+  38% { transform: scale(1.08); animation-timing-function: cubic-bezier(.45, 0, .3, 1); }
+  100% { transform: scale(1); }
+}
 
 /* A code's numbers, popping up one after another. */
 .digits span { display: inline-block; animation: digit-in .42s cubic-bezier(.34, 1.56, .64, 1) backwards; animation-delay: calc(120ms + var(--i) * 45ms); }
@@ -392,7 +397,7 @@ dialog.alert p.runs { text-align: center; margin: 0 0 18px; font-size: 14px; fon
   .stat { position: relative; }
   .faces { display: none; position: absolute; top: 14px; right: 16px; }
   /* Each picture on its own layer, so sliding apart doesn't make their round edges shimmer. */
-  .faces .avatar { box-shadow: 0 0 0 2px var(--cell); transition: transform .45s var(--ease); will-change: transform; backface-visibility: hidden; transform: translate3d(0, 0, 0); }
+  .faces .avatar { box-shadow: 0 0 0 2px var(--cell); transition: transform .38s cubic-bezier(.25, .9, .3, 1); will-change: transform; backface-visibility: hidden; transform: translate3d(0, 0, 0); }
   .faces .avatar + .avatar { margin-left: -9px; }
   /* A page drawn again in place shows what's hovered as it was, with nothing sliding (app.js quietly()). */
   .redrawn .faces .avatar, .redrawn .stack > i, .redrawn .stat, .redrawn .child-card { transition: none !important; }
@@ -579,7 +584,8 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
   background: var(--tile); color: var(--tile-ink); font-size: 13px; font-weight: 700; }
 .row:has(> .tip-number) { align-items: flex-start; line-height: 1.4; }
 .row.helpful { gap: 10px; }
-.row.helpful .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1; margin: 0; }
+.row.helpful .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1; margin: 0;
+  transition: background-color .24s ease-out, color .24s ease-out, transform .15s var(--ease); }
 .row.helpful .btn.picked { background: var(--tint); color: var(--on-tint); }
 .next-alert { margin: 6px 0 24px; }
 .next-alert .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }

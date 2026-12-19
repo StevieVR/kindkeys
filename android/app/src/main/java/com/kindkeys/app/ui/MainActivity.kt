@@ -49,6 +49,8 @@ class MainActivity : IosActivity() {
     private val main = Handler(Looper.getMainLooper())
     private var screen = ""
     private var pendingLink: Uri? = null
+    /** Agree and Continue was tapped on the page saying what ReThink does on this phone. */
+    private var agreed = false
     private var poll: Runnable? = null
     private var page: Page? = null
 
@@ -56,13 +58,23 @@ class MainActivity : IosActivity() {
         super.onCreate(savedInstanceState)
         // A test build can be pointed at a test server from adb (see Prefs.serverUrl); release builds ignore this.
         intent?.getStringExtra("server")?.let { if (prefs.testBuild) prefs.serverUrl = Api.normalizeUrl(it) }
+        agreed = savedInstanceState?.getBoolean("agreed") == true
         takeLink(intent)
         route()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (takeLink(intent) && prefs.role == null) childIntro()
+        if (!takeLink(intent) || prefs.role != null) return
+        // Scanned after agreeing to what ReThink does (the usual way: Agree and Continue, then Scan QR Code): straight
+        // to waiting for approval. Opened before that, the page saying what ReThink does comes first.
+        val link = pendingLink
+        if (agreed && link != null) { pendingLink = null; claimFromLink(link) } else childIntro()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("agreed", agreed)
     }
 
     override fun onResume() {
@@ -92,7 +104,10 @@ class MainActivity : IosActivity() {
                 replaceWith(Intent(this, ParentActivity::class.java), animate = false)
             }
             prefs.isLinkedChild -> if (prefs.setupDone) childHome() else setup()
-            pendingLink != null -> childIntro()
+            pendingLink != null -> {
+                val link = pendingLink
+                if (agreed && link != null) { pendingLink = null; claimFromLink(link) } else childIntro()
+            }
             else -> welcome()
         }
     }
@@ -301,6 +316,7 @@ class MainActivity : IosActivity() {
             row("Always shows when it's on", sub = "A notification stays while ReThink is on. It never reads passwords.", icon = icon("bell"))
         }
         p.button("Agree and Continue") {
+            agreed = true
             val link = pendingLink
             if (link != null) {
                 pendingLink = null

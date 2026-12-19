@@ -80,13 +80,14 @@ function quietly() {
     if (el.matches(".stat, .stack, .child-card")) el.classList.add("hover"), held.push(el);
   }
   cancelAnimationFrame(quietTimer);
-  quietTimer = requestAnimationFrame(() => {
-    quietTimer = requestAnimationFrame(() => {
-      $app.classList.remove("redrawn");
-      for (const el of held) el.classList.remove("hover");
-    });
-  });
+  quietTimer = requestAnimationFrame(() => { quietTimer = requestAnimationFrame(() => $app.classList.remove("redrawn")); });
+  // The browser only works out what a still pointer is over when it next moves, so the cards stay marked hovered
+  // till then: otherwise the children's pictures slide together and apart again under a pointer that never moved.
+  removeEventListener("pointermove", letGo, true);
+  letGo = () => { for (const el of held) el.classList.remove("hover"); };
+  if (held.length) addEventListener("pointermove", letGo, { capture: true, once: true });
 }
+let letGo = () => {};
 
 /**
  * The page being left goes too, rather than vanishing: a copy of it, where it is on the screen, fades out (and
@@ -2110,23 +2111,31 @@ function alertRow(a, onOpen, { ago: relative } = {}) {
 }
 
 /**
+ * A page drawn again in place: buttons marked data-shade (filter chips, Yes and No, Save) that look different
+ * afterwards shade over from how they looked, rather than jumping to it.
+ */
+function shaded(draw) {
+  const look = (c) => { const cs = getComputedStyle(c); return { backgroundColor: cs.backgroundColor, color: cs.color, borderColor: cs.borderColor }; };
+  const was = new Map([...$app.querySelectorAll("[data-shade]")].map((c) => [c.dataset.shade, look(c)]));
+  draw();
+  if (reduceMotion.matches || !$app.animate) return;
+  for (const c of $app.querySelectorAll("[data-shade]")) {
+    const before = was.get(c.dataset.shade), after = look(c);
+    if (before && (before.backgroundColor !== after.backgroundColor || before.color !== after.color)) c.animate([before, after], { duration: 240, easing: "ease-out" });
+  }
+}
+
+/**
  * Alerts drawn again for a new filter: the chips stay as they were scrolled, the ones that changed shade over to
  * their new look, and the alerts shown fade up into place, one group after another.
  */
 function refilter(draw) {
   const chipsOf = () => $app.querySelector(".alerts-page .chips");
-  const look = (c) => { const cs = getComputedStyle(c); return { backgroundColor: cs.backgroundColor, color: cs.color, borderColor: cs.borderColor }; };
-  const old = chipsOf();
-  const left = old?.scrollLeft ?? 0;
-  const was = new Map(old ? [...old.children].map((c) => [c.dataset.key, { on: c.classList.contains("on"), look: look(c) }]) : []);
-  draw();
+  const left = chipsOf()?.scrollLeft ?? 0;
+  shaded(draw);
   const now = chipsOf();
   if (now) now.scrollLeft = left;
   if (reduceMotion.matches || !$app.animate) return;
-  for (const c of now?.children ?? []) {
-    const before = was.get(c.dataset.key);
-    if (before && before.on !== c.classList.contains("on")) c.animate([before.look, look(c)], { duration: 220, easing: "ease-out" });
-  }
   const groups = [...$app.querySelectorAll(".alerts-page > .section")];
   groups.forEach((g, i) => g.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }],
     { duration: 300, delay: Math.min(i, 6) * 45, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "backwards" }));
@@ -2154,7 +2163,7 @@ function alertsPage(childId) {
       : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
     if (groups.at(-1)?.label === label) groups.at(-1).items.push(a); else groups.push({ label, items: [a] });
   }
-  const chip = (key, label, on, onclick, mark) => h("button", { type: "button", class: "chip" + (on ? " on" : ""), "aria-pressed": String(!!on), "data-key": key, onclick }, mark ? glyph(mark, 16, 2.2) : null, label);
+  const chip = (key, label, on, onclick, mark) => h("button", { type: "button", class: "chip" + (on ? " on" : ""), "aria-pressed": String(!!on), "data-shade": key, onclick }, mark ? glyph(mark, 16, 2.2) : null, label);
   const chips = mine.length ? h("div", { class: "chips", role: "toolbar", "aria-label": "Show" },
     kids.length > 1 ? kids.map((k) => chip("child-" + k.id, k.name, v.child === k.id, () => { v.child = v.child === k.id ? null : k.id; redraw(); }, "user")) : null,
     chip("all", "All", v.show === "all" && !v.type, () => { v.show = "all"; v.type = null; redraw(); }),
@@ -2162,17 +2171,11 @@ function alertsPage(childId) {
     chip("saved", "Saved", v.show === "saved", () => { v.show = v.show === "saved" ? "all" : "saved"; redraw(); }, "bookmark"),
     types.length > 1 ? types.map((k) => chip("type-" + k, ALERT_TYPES[k].title, v.type === k, () => { v.type = v.type === k ? null : k; redraw(); }, ALERT_TYPES[k].icon)) : null,
     chip("order", v.oldest ? "Oldest First" : "Newest First", false, () => { v.oldest = !v.oldest; redraw(); }, "arrow-up-down")) : null;
-  const readAll = unread ? h("button", { type: "button", class: "btn small secondary", onclick: attempt("Couldn't Mark Them as Read", async () => {
-    await api("POST", "/v1/alerts/read", childId ? { childId } : {});
-    for (const a of mine) a.seen = true;
-    toast("All Marked as Read", "check-check");
-    redraw();
-  }) }, glyph("check-check", 16, 2.2), "Mark All as Read") : null;
   const empty = !mine.length ? "Alerts about hurtful messages, searches, SOS and places show up here."
     : v.show === "unread" ? "No new alerts." : v.show === "saved" ? "Alerts you save show up here." : "No alerts like this.";
   const loading = !state.family && !state.loadError;
-  const page = h("div", { class: childId ? "alerts-page" : "top alerts-page" }, childId ? nav("", () => open(() => childPage(childId)), readAll) : null,
-    h("div", { class: "title-row" }, h("h1", { class: "large" }, "Alerts"), childId ? null : readAll),
+  const page = h("div", { class: childId ? "alerts-page" : "top alerts-page" }, childId ? nav("", () => open(() => childPage(childId))) : null,
+    h("div", { class: "title-row" }, h("h1", { class: "large" }, "Alerts")),
     loading ? h("div", { class: "skeleton", role: "status", "aria-label": "Loading" },
       h("div", { class: "chips" }, [56, 78, 70, 92].map((w, k) => h("i", { class: "bone chip-bone", style: `--i:${k};width:${w}px` }))),
       boneSection(4, 4, "alert")) : null,
@@ -2205,13 +2208,19 @@ function alertPage(id, ids, back) {
     api("PATCH", `/v1/alerts/${a.id}`, { seen: true }).catch(() => { a.seen = false; });
   }
   const t = alertType(a), at = new Date(alertTime(a)), way = alertWay(a);
-  const redraw = () => { move = null; alertPage(id, ids, back); };
+  const redraw = () => shaded(() => { move = null; alertPage(id, ids, back); });
   const review = (body) => attempt("Couldn't Save That", async () => {
     const r = await api("PATCH", `/v1/alerts/${a.id}`, body);
     Object.assign(a, r.alert);
     redraw();
   })();
-  const tool = (name, label, onclick, on) => h("button", { type: "button", class: "action icon-action" + (on ? " on" : ""), title: label, "aria-label": label, "aria-pressed": on == null ? null : String(on), onclick }, glyph(name, 18, 2.1));
+  const tool = (name, label, onclick, on) => h("button", { type: "button", class: "action icon-action" + (on ? " on" : ""), title: label, "aria-label": label, "aria-pressed": on == null ? null : String(on), "data-shade": "tool-" + name, onclick }, glyph(name, 18, 2.1));
+  // Yes or No turns white straight away (fading, as the buttons stay the same ones), then the answer is saved.
+  const answer = (yes) => (e) => {
+    const pick = a.helpful === yes ? null : yes;
+    for (const b of e.currentTarget.parentElement.children) b.classList.toggle("picked", pick !== null && (b.dataset.shade === "yes") === pick);
+    review({ helpful: pick });
+  };
   const nextId = ids[ids.indexOf(id) + 1];
   const tips = alertTips(a);
   const date = at.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: at.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
@@ -2244,8 +2253,8 @@ function alertPage(id, ids, back) {
       icon("map-pin"), h("div", { class: "grow" }, "Show on Map"))]) : null,
     tips.length ? section("What You Can Do", tips.map((tip, i) => row(h("div", { class: "tip-number" }, String(i + 1)), h("div", { class: "grow" }, tip)))) : null,
     section("Was This Alert Helpful?", [h("div", { class: "row helpful" },
-      h("button", { type: "button", class: "btn secondary" + (a.helpful === true ? " picked" : ""), "aria-pressed": String(a.helpful === true), onclick: () => review({ helpful: a.helpful === true ? null : true }) }, glyph("thumbs-up", 18, 2.1), "Yes"),
-      h("button", { type: "button", class: "btn secondary" + (a.helpful === false ? " picked" : ""), "aria-pressed": String(a.helpful === false), onclick: () => review({ helpful: a.helpful === false ? null : false }) }, glyph("thumbs-down", 18, 2.1), "No"))],
+      h("button", { type: "button", class: "btn secondary" + (a.helpful === true ? " picked" : ""), "aria-pressed": String(a.helpful === true), "data-shade": "yes", onclick: answer(true) }, glyph("thumbs-up", 18, 2.1), "Yes"),
+      h("button", { type: "button", class: "btn secondary" + (a.helpful === false ? " picked" : ""), "aria-pressed": String(a.helpful === false), "data-shade": "no", onclick: answer(false) }, glyph("thumbs-down", 18, 2.1), "No"))],
     a.helpful == null ? "It helps ReThink tell you about the right things." : "Thanks for letting us know."),
     nextId != null && state.alerts.some((x) => x.id === nextId) ? h("div", { class: "buttons next-alert" },
       h("button", { type: "button", class: "btn secondary", onclick: () => { move = "push"; state.view = () => alertPage(nextId, ids, back); state.view(); window.scrollTo(0, 0); } }, "Next Alert", glyph("chevron-right", 18, 2.2))) : null));

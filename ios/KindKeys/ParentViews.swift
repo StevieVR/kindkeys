@@ -1232,8 +1232,6 @@ struct AlertsList: View {
             if !mine.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button { Task { await model.readAllAlerts(childId: childId) } } label: { Label("Mark All as Read", systemImage: "envelope.open") }
-                            .disabled(unread == 0)
                         if kids.count > 1 {
                             Picker("Child", selection: $child) {
                                 Text("All Children").tag(String?.none)
@@ -1461,6 +1459,7 @@ struct AlertDetailView: View {
         .foregroundStyle(picked ? Color.white : Color.blue)
         .buttonBorderShape(.capsule)
         .accessibilityAddTraits(picked ? .isSelected : [])
+        .animation(.easeInOut(duration: 0.24), value: picked) // the colour fades in and out, rather than jumping
     }
 
     private func shareText(_ a: AlertItem) -> String {

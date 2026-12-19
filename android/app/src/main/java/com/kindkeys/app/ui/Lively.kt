@@ -183,8 +183,10 @@ class SuccessCheck(ctx: Context, private val sizeDp: Int = 72) : View(ctx) {
             addUpdateListener { t = it.animatedValue as Float; invalidate() }
             start()
         }
-        scaleX = 0.8f; scaleY = 0.8f
-        animate().scaleX(1f).scaleY(1f).setStartDelay(600).setDuration(450).setInterpolator(Spring(0.4f, 0.55f)).start()
+        // Out a little and smoothly back, once: no springing back and forth. On its own layer while it moves.
+        animate().scaleX(1.08f).scaleY(1.08f).setStartDelay(800).setDuration(190).setInterpolator(Motion.easeOut).withLayer()
+            .withEndAction { animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(310).setInterpolator(Motion.easeInOut).withLayer().start() }
+            .start()
         performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK)
     }
 

@@ -232,12 +232,6 @@ final class AppModel: ObservableObject {
         Task { await reviewAlert(a.id, ["seen": true]) }
     }
 
-    func readAllAlerts(childId: String?) async {
-        guard let token else { return }
-        for i in alerts.indices where childId == nil || alerts[i].childId == childId { alerts[i].seen = true }
-        try? await api.call("POST", "/v1/alerts/read", token: token, json: childId.map { ["childId": $0] } ?? [:])
-    }
-
     func deleteAlert(_ a: AlertItem) async {
         guard let token else { return }
         alerts.removeAll { $0.id == a.id }
