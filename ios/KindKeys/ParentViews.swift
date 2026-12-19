@@ -120,11 +120,6 @@ struct FamilyTab: View {
     }
 }
 
-/// ReThink's own colour for the band at the top of the Family tab: near-black, and charcoal in dark mode so it still
-/// stands apart from the page.
-extension Color {
-    static let band = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.07, alpha: 1) })
-}
 
 /**
  * The top of the Family tab, as the user liked in a school app: a band in ReThink's colour (not blue) with the logo
@@ -137,11 +132,18 @@ struct HomeBand: ViewModifier {
     let familyName: String
     let me: Me?
     @EnvironmentObject private var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+
+    /// ReThink's own colour for the band: near-black, and charcoal in dark mode so it still stands apart from the
+    /// page. Fixed from the page's light or dark, not left to each part: the bar is told it's dark (for the white
+    /// clock), and would otherwise take the charcoal in light mode too.
+    private var band: Color { scheme == .dark ? Color(white: 0.17) : Color(white: 0.07) }
 
     func body(content: Content) -> some View {
         let barred = content
+            .contentMargins(.top, 0, for: .scrollContent)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color.band, for: .navigationBar)
+            .toolbarBackground(band, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) { below }
@@ -167,6 +169,7 @@ struct HomeBand: ViewModifier {
             LogoMark().fill(.white).frame(width: 24, height: 25)
             Text("ReThink").font(.title2.weight(.bold)).foregroundStyle(.white)
         }
+        .fixedSize() // its whole width: a bar's item is otherwise squeezed, down to the logo alone
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -197,7 +200,7 @@ struct HomeBand: ViewModifier {
                 .frame(height: 28)
                 .accessibilityHidden(true)
         }
-        .background(Color.band)
+        .background(band)
     }
 }
 
