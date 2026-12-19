@@ -19,6 +19,8 @@ enum RobotCheck {
 struct Me: Codable, Hashable {
     let id: String; let email: String; let name: String; let role: String?; let photo: String?
     var emailAlerts: Bool?; var weeklyEmail: Bool?
+    /// Which version of their passcode the server has (0: none; nil: an older server).
+    var passcodeVersion: Int?
 }
 struct AuthReply: Codable { let token: String; let me: Me }
 

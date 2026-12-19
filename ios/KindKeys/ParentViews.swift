@@ -114,93 +114,117 @@ struct FamilyTab: View {
 }
 
 
-/// ReThink's band at the top of Family: near-black, and white in dark mode (the user's choice),
-/// with the words on it in the other colour, and the clock and bar buttons to match.
+/// ReThink's band at the top of Family: near-black, and in dark mode the grey of the rows (the children's), as the
+/// user chose after trying white. White words on it either way, and a white clock.
 struct BandColors {
     let scheme: ColorScheme
-    var band: Color { scheme == .dark ? .white : Color(white: 0.07) }
-    /// Words and marks on the band.
-    var ink: Color { scheme == .dark ? .black : .white }
-    var faint: Color { ink.opacity(scheme == .dark ? 0.6 : 0.72) }
-    /// The bar's own scheme: dark over the black band (white clock), light over the white one.
-    var bar: ColorScheme { scheme == .dark ? .light : .dark }
-}
-
-/**
- * The band under the bar, as the user liked in a school app: [below] on the band's colour, then the page's top edge
- * curving up into it at both corners, staying put while the page scrolls beneath. The bar itself is see-through (but
- * "visible", so it takes the band's colour scheme for the clock): the band is drawn by the page, up behind the bar, so it
- * slides with the page when another page opens or closes. Coloured by the bar instead, it snapped across the whole top
- * at once while the rest slid. (Android tried a band too, and the user had it taken off there.)
- */
-struct BandTop<Below: View>: ViewModifier {
-    @ViewBuilder let below: (BandColors) -> Below
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        let c = BandColors(scheme: scheme)
-        let barred = content
-            .contentMargins(.top, 0, for: .scrollContent)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color.clear, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(c.bar, for: .navigationBar)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    below(c)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16) // in line with the bar's first item, which the bar keeps 16 points in
-                        .padding(.top, 4)
-                        .padding(.bottom, 18)
-                        .background(c.band.ignoresSafeArea(edges: .top)) // up behind the bar and the clock
-                    // Only the two corners are drawn: between them is the page itself, so rows scrolling up pass under
-                    // a curved edge rather than a strip that covers them.
-                    BandCorners(radius: 28)
-                        .fill(c.band)
-                        .frame(height: 28)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-        if #available(iOS 26.0, *) {
-            barred.scrollEdgeEffectHidden(true, for: .top) // no blur under the bar either: the band is there, solid
-        } else {
-            barred
-        }
-    }
+    var band: Color { scheme == .dark ? Color(uiColor: .secondarySystemGroupedBackground) : Color(white: 0.07) }
+    var ink: Color { .white }
+    var faint: Color { .white.opacity(0.7) }
 }
 
 /// Opens Search, and the parent's own profile, from the top of Family.
 struct SearchRoute: Hashable {}
 struct ProfileRoute: Hashable {}
 
-/// The top of the Family tab: the logo and "ReThink" at the left of the bar, Search and the parent's picture (their
-/// profile) at the right; under it the family's name and how many alerts are new.
+/**
+ * The top of the Family tab, as the user liked in a school app: a band with the logo and "ReThink" where the bar's
+ * title would be, Search and the parent's picture (their profile) at the right, then the family's name and how many
+ * alerts are new; the page's top edge curves up into it at both corners and the rows scroll beneath it.
+ *
+ * Everything seen is drawn by the page, up behind the see-through bar, so it slides as one piece when a child's page
+ * opens or closes: drawn by the bar, the logo and buttons faded on their own while the band slid, which broke it apart
+ * at both corners (and a band coloured by the bar snapped across the whole top at once). The bar keeps see-through
+ * buttons over the band's two, which take the taps (a bar takes every tap in its area) and tell the band's to dim.
+ * (Android tried a band too; the user had it taken off there.)
+ */
 struct HomeBand: ViewModifier {
     let familyName: String
     let me: Me?
     @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var scheme
+    @State private var barHeight: CGFloat = 44
+    @State private var searchDown = false
+    @State private var pictureDown = false
 
     func body(content: Content) -> some View {
         let c = BandColors(scheme: scheme)
-        let banded = content.modifier(BandTop { c in below(c) })
-        // On iOS 26 each thing in a bar sits on its own piece of glass; here they're part of the band instead.
+        let banded = content
+            .contentMargins(.top, 0, for: .scrollContent)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.clear, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar) // "visible", so the bar's dark scheme gives a white clock
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) { band(c) }
+            .background(BarHeight(height: $barHeight))
+        // No title in the bar (the band says the family's name), and no blur under it either: the band is there.
         if #available(iOS 26.0, *) {
-            banded.toolbar {
-                ToolbarItem(placement: .topBarLeading) { brand(c) }.sharedBackgroundVisibility(.hidden)
+            banded.scrollEdgeEffectHidden(true, for: .top).toolbar {
                 ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }.sharedBackgroundVisibility(.hidden)
-                ToolbarItem(placement: .topBarTrailing) { search(c) }.sharedBackgroundVisibility(.hidden)
-                ToolbarItem(placement: .topBarTrailing) { picture(c) }.sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .topBarTrailing) { catchers }.sharedBackgroundVisibility(.hidden)
             }
         } else {
             banded.toolbar {
-                ToolbarItem(placement: .topBarLeading) { brand(c) }
                 ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                ToolbarItem(placement: .topBarTrailing) { search(c) }
-                ToolbarItem(placement: .topBarTrailing) { picture(c) }
+                ToolbarItem(placement: .topBarTrailing) { catchers }
             }
         }
+    }
+
+    /// The see-through buttons in the bar, laid out as the band's two below them.
+    private var catchers: some View {
+        HStack(spacing: Self.gap) {
+            NavigationLink(value: SearchRoute()) { Color.clear.frame(width: 44, height: 44).contentShape(Rectangle()) }
+                .buttonStyle(PressReport(down: $searchDown))
+                .accessibilityLabel("Search")
+                .accessibilityIdentifier("family.search")
+            NavigationLink(value: ProfileRoute()) { Color.clear.frame(width: 44, height: 44).contentShape(Rectangle()) }
+                .buttonStyle(PressReport(down: $pictureDown))
+                .accessibilityLabel("Your Profile")
+                .accessibilityIdentifier("family.profile")
+        }
+    }
+
+    private static let gap: CGFloat = 6
+
+    private func band(_ c: BandColors) -> some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                // In the bar's place, its height.
+                HStack(spacing: Self.gap) {
+                    brand(c)
+                    Spacer(minLength: 8)
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(c.ink)
+                        .frame(width: 44, height: 44)
+                        .opacity(searchDown ? 0.45 : 1)
+                        .accessibilityHidden(true) // the bar's see-through button is read instead
+                    Avatar(name: me?.name ?? model.store.myName ?? "", size: 34, photo: me?.photo ?? model.store.myPhoto)
+                        .overlay(Circle().stroke(c.ink.opacity(0.85), lineWidth: 1.5))
+                        .frame(width: 44, height: 44)
+                        .opacity(pictureDown ? 0.45 : 1)
+                        .accessibilityHidden(true)
+                }
+                .animation(.easeOut(duration: 0.12), value: searchDown)
+                .animation(.easeOut(duration: 0.12), value: pictureDown)
+                .frame(height: barHeight)
+                below(c)
+                    .padding(.top, 4)
+            }
+            .padding(.horizontal, 16) // as the bar keeps its items 16 points in
+            .padding(.bottom, 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(alignment: .bottom) { c.band.padding(.top, -400) } // up behind the bar and the clock
+            // Only the two corners are drawn: between them is the page itself, so rows scrolling up pass under a curved
+            // edge rather than a strip that covers them.
+            BandCorners(radius: 28)
+                .fill(c.band)
+                .frame(height: 28)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .padding(.top, -barHeight) // up into the bar's place
     }
 
     /// The logo and "ReThink", as an app's name sits at the top of its home.
@@ -209,32 +233,9 @@ struct HomeBand: ViewModifier {
             LogoMark().fill(c.ink).frame(width: 24, height: 25)
             Text("ReThink").font(.title2.weight(.bold)).foregroundStyle(c.ink)
         }
-        .fixedSize() // its whole width: a bar's item is otherwise squeezed, down to the logo alone
+        .fixedSize()
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
-    }
-
-    /// Search: children, alerts and settings.
-    private func search(_ c: BandColors) -> some View {
-        NavigationLink(value: SearchRoute()) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(c.ink)
-                .frame(width: 34, height: 34)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Search")
-        .accessibilityIdentifier("family.search")
-    }
-
-    /// Their picture: tap it for their profile (picture, name and email), as on Apple's own apps.
-    private func picture(_ c: BandColors) -> some View {
-        NavigationLink(value: ProfileRoute()) {
-            Avatar(name: me?.name ?? model.store.myName ?? "", size: 34, photo: me?.photo ?? model.store.myPhoto)
-                .overlay(Circle().stroke(c.ink.opacity(scheme == .dark ? 0.12 : 0.85), lineWidth: 1.5))
-        }
-        .accessibilityLabel("Your Profile")
-        .accessibilityIdentifier("family.profile")
     }
 
     /// The family's name, and whether any alerts are new (rather than the date).
@@ -249,6 +250,44 @@ struct HomeBand: ViewModifier {
                 .animation(.smooth, value: n)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A button that looks as it is, and says when it's held down (so something drawn elsewhere can dim).
+private struct PressReport: ButtonStyle {
+    @Binding var down: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onChange(of: configuration.isPressed) { _, p in down = p }
+    }
+}
+
+/// How tall the navigation bar is (44 points before iOS 26; a little more on it), for the band's top row.
+private struct BarHeight: UIViewRepresentable {
+    @Binding var height: CGFloat
+
+    func makeUIView(context: Context) -> Probe { Probe(height: $height) }
+    func updateUIView(_ view: Probe, context: Context) { view.height = $height }
+
+    final class Probe: UIView {
+        var height: Binding<CGFloat>
+        init(height: Binding<CGFloat>) {
+            self.height = height
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            var r: UIResponder? = self
+            while let next = r?.next, !(next is UIViewController) { r = next }
+            guard let bar = (r?.next as? UIViewController)?.navigationController?.navigationBar else { return }
+            let h = bar.frame.height
+            if h >= 32, h <= 80, abs(h - height.wrappedValue) > 0.5 {
+                DispatchQueue.main.async { self.height.wrappedValue = h }
+            }
+        }
     }
 }
 
@@ -351,13 +390,17 @@ struct AddChildView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var created: Child?
+    // Their picture, chosen here as on their profile.
+    @State private var chosen: UIImage?
+    @State private var photoData: String?
+    @State private var removed = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    HStack { Spacer(); Avatar(name: name.isEmpty ? "?" : name, size: 84); Spacer() }
-                        .listRowBackground(Color.clear)
+                    PictureChooser(name: name.isEmpty ? "?" : name, photo: nil, chosen: $chosen, data: $photoData,
+                                   removed: $removed, error: $error, size: 96)
                 }
                 Section {
                     TextField("First Name", text: $name).textContentType(.givenName).accessibilityIdentifier("child.name")
@@ -394,6 +437,10 @@ struct AddChildView: View {
             var body: [String: Any] = ["name": name]
             if let born { body["birthDate"] = Child.birthFormat.string(from: born) }
             let r: Reply = try await model.api.post("/v1/children", token: token, json: body)
+            // The picture, once they exist (a picture that doesn't save leaves the child added, without it).
+            if let photoData {
+                try? await model.api.call("PUT", "/v1/children/\(r.child.id)/photo", token: token, json: ["photo": photoData])
+            }
             await model.refreshFamily()
             created = r.child
         } catch {
@@ -544,7 +591,9 @@ struct ChildDetailView: View {
     @State private var error: String?
     @State private var addingPhone = false
     @State private var confirmRemove = false
+    @State private var removeError: String?
     @State private var addingPlace = false
+    @Environment(\.dismiss) private var dismissPage
     @State private var saving: Task<Void, Never>?
     @State private var editing = false
 
@@ -628,8 +677,17 @@ struct ChildDetailView: View {
                 policy?.location.places = (policy?.location.places ?? []) + [place]
             }
         }
-        .confirmationDialog("Remove \(detail?.child.name ?? "this child")?", isPresented: $confirmRemove, titleVisibility: .visible) {
+        // A pop-up in the middle of the screen, as iOS asks before deleting something.
+        .alert("Remove \(detail?.child.name ?? "this child")?", isPresented: $confirmRemove) {
+            Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { Task { await remove() } }
+        } message: {
+            Text("Their phones are unlinked, and their settings and alerts are deleted.")
+        }
+        .alert("Couldn't Remove", isPresented: Binding(get: { removeError != nil }, set: { if !$0 { removeError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(removeError ?? "")
         }
     }
 
@@ -942,10 +1000,20 @@ struct ChildDetailView: View {
         }
     }
 
+    /// Removes the child, then closes their page (back to Family, where their row slides away).
     private func remove() async {
         guard let token = model.token else { return }
-        try? await model.api.call("DELETE", "/v1/children/\(childId)", token: token)
-        await model.refreshFamily()
+        do {
+            try await model.api.call("DELETE", "/v1/children/\(childId)", token: token)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            model.childPages[childId] = nil
+            dismissPage()
+            try? await Task.sleep(nanoseconds: 350_000_000) // once the page has slid away
+            await model.refreshFamily(animated: true)
+        } catch {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            removeError = error.localizedDescription
+        }
     }
 
     /// The server's "yyyy-MM-dd" day as midnight on that day here.
@@ -1048,7 +1116,8 @@ struct DeviceDetailView: View {
             Section {
                 Button(device.isComputer ? "Unlink This Computer" : "Unlink This Phone", role: .destructive) { confirmUnlink = true }
                     // On the button, so on iOS 26 it opens from it.
-                    .confirmationDialog("Unlink \(device.name)?", isPresented: $confirmUnlink, titleVisibility: .visible) {
+                    .alert("Unlink \(device.name)?", isPresented: $confirmUnlink) {
+                        Button("Cancel", role: .cancel) {}
                         Button("Unlink", role: .destructive) { Task { await unlink() } }
                     } message: {
                         Text(device.isComputer ? "ReThink on this computer stops checking for you." : "ReThink on this phone stops reporting to you.")
@@ -1534,7 +1603,8 @@ struct AlertDetailView: View {
                     .accessibilityIdentifier("alert.delete")
             }
         }
-        .confirmationDialog("Delete This Alert?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .alert("Delete This Alert?", isPresented: $confirmDelete) {
+            Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) { Task { await model.deleteAlert(a); dismiss() } }
         } message: {
             Text("It will be deleted for every parent in your family. This can't be undone.")

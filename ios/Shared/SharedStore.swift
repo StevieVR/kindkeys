@@ -212,7 +212,8 @@ final class SharedStore {
     }
 
     // MARK: - This iPhone's passcode for opening ReThink
-    // Only a salted hash is kept, in the Keychain, and it never leaves the iPhone.
+    // Only a salted hash is kept here, in the Keychain. A parent's passcode also goes to the server (over HTTPS, kept
+    // there only as a keyed hash) so it carries over to each phone they sign in on; a child's never leaves the iPhone.
 
     var passcodeHash: String? {
         get { Keychain.get("passcode_hash") }
@@ -222,6 +223,18 @@ final class SharedStore {
     var passcodeSalt: String? {
         get { Keychain.get("passcode_salt") }
         set { Keychain.set("passcode_salt", newValue) }
+    }
+
+    /// A parent's passcode: which version on the server the one kept here is (0: not sent, or not carried over), and
+    /// the newest version the server has (0: none there yet). Newer there: it was changed on another phone.
+    var passcodeVersion: Int {
+        get { integer("passcode_version") }
+        set { defaults.set(newValue, forKey: "passcode_version") }
+    }
+
+    var serverPasscodeVersion: Int {
+        get { integer("server_passcode_version") }
+        set { defaults.set(newValue, forKey: "server_passcode_version") }
     }
 
     /// Wrong passcodes in a row, and when the next try is allowed after too many.

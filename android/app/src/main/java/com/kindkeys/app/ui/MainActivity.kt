@@ -381,8 +381,13 @@ class MainActivity : IosActivity() {
     private fun becomeParent(token: String) {
         prefs.parentToken = token
         prefs.role = Prefs.ROLE_PARENT
-        // A passcode for opening ReThink on this phone comes first.
-        LockScreen.require(this) { replaceWith(Intent(this, ParentActivity::class.java).putExtra("welcome", true)) }
+        // A passcode for opening ReThink on this phone comes first: the account's, if it has one already (made on
+        // another phone), else a new one.
+        val api = prefs.api
+        bg({ api.get("/v1/me", token).optJSONObject("me") }) { r ->
+            PasscodeSync.heard(prefs, r.getOrNull())
+            LockScreen.require(this) { replaceWith(Intent(this, ParentActivity::class.java).putExtra("welcome", true)) }
+        }
     }
 
     // ---- linking a child's phone ------------------------------------------------------------------------

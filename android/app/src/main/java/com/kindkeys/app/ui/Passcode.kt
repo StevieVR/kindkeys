@@ -22,6 +22,7 @@ import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.toPath
 import com.google.android.material.shape.MaterialShapes
 import com.kindkeys.app.R
+import com.kindkeys.app.data.ApiException
 import com.kindkeys.app.data.Prefs
 import com.kindkeys.app.data.Sync
 import org.json.JSONArray
@@ -86,6 +87,84 @@ object Passcode {
 }
 
 /** Whether ReThink is locked: it is when it starts, and when it comes back after being left for a while. */
+/**
+ * A parent's passcode on the server, so it carries over to each phone they sign in on (as the user asked): sent when
+ * it's made or changed, checked there by a phone that hasn't got it yet (just signed in, or changed on another phone).
+ * With the server's side off, or offline, each phone keeps using its own, as before.
+ */
+object PasscodeSync {
+    sealed class Check {
+        class Right(val version: Int) : Check()
+        object Wrong : Check()
+        class TooMany(val message: String) : Check()
+        object Unavailable : Check()
+    }
+
+    /** Made or changed but not sent yet (offline): tried again at the next refresh while ReThink is open. */
+    @Volatile private var unsent: String? = null
+    /** The server's version has been heard since ReThink opened (0 then means none there, not "not asked yet"). */
+    @Volatile private var heardFromServer = false
+
+    private fun token(p: Prefs) = if (p.role == Prefs.ROLE_PARENT) p.parentToken else null
+
+    /** Changed on another phone since this one last had it: what's typed is checked with the server. */
+    fun stale(p: Prefs) = token(p) != null && p.serverPasscodeVersion > p.passcodeVersion
+    /** The account has one this phone hasn't got (just signed in). */
+    fun waiting(p: Prefs) = token(p) != null && !Passcode.isSet(p) && p.serverPasscodeVersion > 0
+
+    /** The server's newest version, from the parent's account (each refresh, and on signing in). */
+    fun heard(p: Prefs, me: JSONObject?) {
+        if (me == null || !me.has("passcodeVersion")) return
+        heardFromServer = true
+        p.serverPasscodeVersion = me.optInt("passcodeVersion", 0)
+        unsent?.let { send(p, it) }
+    }
+
+    /** On a background thread. */
+    fun check(p: Prefs, code: String): Check {
+        val t = token(p) ?: return Check.Unavailable
+        return try {
+            val r = p.api.post("/v1/me/passcode/check", t, JSONObject().put("passcode", code))
+            Check.Right(r.optInt("version", 0))
+        } catch (e: ApiException) {
+            when (e.code) { 403 -> Check.Wrong; 429 -> Check.TooMany(e.message ?: "Too many tries. Try again later."); else -> Check.Unavailable }
+        } catch (e: Exception) {
+            Check.Unavailable
+        }
+    }
+
+    /** Kept here, and the version it is on the server. */
+    fun adopt(p: Prefs, code: String, version: Int) {
+        Passcode.save(p, code)
+        p.passcodeVersion = version
+        p.serverPasscodeVersion = maxOf(p.serverPasscodeVersion, version)
+    }
+
+    /** Made or changed here: to the server, for the parent's other phones. */
+    fun send(p: Prefs, code: String) {
+        val t = token(p) ?: return
+        unsent = code
+        Thread {
+            try {
+                val r = p.api.put("/v1/me/passcode", t, JSONObject().put("passcode", code))
+                if (unsent == code) unsent = null
+                p.passcodeVersion = r.optInt("version", 0)
+                p.serverPasscodeVersion = p.passcodeVersion
+            } catch (e: ApiException) {
+                if ((e.code == 503 || e.code == 400) && unsent == code) unsent = null // not taken: this phone keeps its own
+            } catch (_: Exception) {}
+        }.start()
+    }
+
+    /** Typed right on a phone whose passcode the server hasn't got (made before passcodes carried over): sent now. */
+    fun typedRight(p: Prefs, code: String) {
+        if (token(p) != null && heardFromServer && p.serverPasscodeVersion == 0 && p.passcodeVersion == 0) send(p, code)
+    }
+
+    /** Signed out: nothing waits to be sent for that account. */
+    fun forget() { unsent = null; heardFromServer = false }
+}
+
 object AppLock {
     var locked = true
     /** How long ReThink may be left before it asks again: a moment, or longer when it sent the person to another app. */
@@ -155,12 +234,13 @@ object Greeting {
  * a phone, and for anyone who hasn't one yet) and changes it, from Settings.
  */
 class LockScreen private constructor(private val a: IosActivity, private var mode: Mode, private val done: () -> Unit) : FrameLayout(a) {
-    enum class Mode { UNLOCK, CREATE, CHANGE }
+    /** ADOPT: a parent just signed in whose account has a passcode already (made on another phone): that one is typed. */
+    enum class Mode { UNLOCK, CREATE, ADOPT, CHANGE }
     private enum class Step { ENTER, CURRENT, NEW, CONFIRM }
 
     private val prefs = Prefs(a)
     private val isParent = prefs.role == Prefs.ROLE_PARENT
-    private var step = when (mode) { Mode.UNLOCK -> Step.ENTER; Mode.CREATE -> Step.NEW; Mode.CHANGE -> Step.CURRENT }
+    private var step = when (mode) { Mode.UNLOCK, Mode.ADOPT -> Step.ENTER; Mode.CREATE -> Step.NEW; Mode.CHANGE -> Step.CURRENT }
     private var entered = ""
     private var first = ""
     private var busy = false
@@ -290,13 +370,13 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
         setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onClick() }
     }
 
-    private val bioOn get() = step == Step.ENTER && prefs.biometricUnlock && Biometrics.available(a)
+    private val bioOn get() = mode == Mode.UNLOCK && step == Step.ENTER && prefs.biometricUnlock && Biometrics.available(a)
 
     /** The title, words, keys and dots for where we are. */
     private fun showStep(error: String? = null) {
         val forChild = if (isParent) "" else " If you forget it, a parent can help."
         val (t, w) = when (step) {
-            Step.ENTER -> "Enter Your Passcode" to ""
+            Step.ENTER -> "Enter Your Passcode" to (if (mode == Mode.ADOPT) "Enter the passcode you use for ReThink on your other phone." else "")
             Step.CURRENT -> "Enter Your Current Passcode" to ""
             Step.NEW -> (if (mode == Mode.CREATE) "Create a Passcode" else "Choose a New Passcode") to "You'll use it to open ReThink on this phone.$forChild"
             Step.CONFIRM -> "Confirm Your Passcode" to "Enter it again."
@@ -358,9 +438,19 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
 
     private fun complete() {
         val code = entered
+        val next = { prefs.passcodeFails = 0; prefs.passcodeWaitUntil = 0; go(Step.NEW) }
         when (step) {
-            Step.ENTER -> if (Passcode.matches(prefs, code)) unlocked() else wrong()
-            Step.CURRENT -> if (Passcode.matches(prefs, code)) { prefs.passcodeFails = 0; prefs.passcodeWaitUntil = 0; go(Step.NEW) } else wrong()
+            Step.ENTER -> when {
+                mode == Mode.ADOPT -> withServer(code) { welcomeIn() }
+                PasscodeSync.stale(prefs) -> withServer(code) { unlocked() }
+                Passcode.matches(prefs, code) -> { PasscodeSync.typedRight(prefs, code); unlocked() }
+                else -> wrong()
+            }
+            Step.CURRENT -> when {
+                PasscodeSync.stale(prefs) -> withServer(code, next)
+                Passcode.matches(prefs, code) -> next()
+                else -> wrong()
+            }
             Step.NEW -> if (Passcode.easy(code)) reject("That one's easy to guess. Try a different passcode.") else { first = code; go(Step.CONFIRM) }
             Step.CONFIRM -> if (code == first) created(code) else { first = ""; go(Step.NEW, "Those didn't match. Try again.") }
         }
@@ -411,11 +501,39 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
         postDelayed({ finish() }, 160)
     }
 
+    /**
+     * Checked with the server: the account's passcode, made or changed on another of the parent's phones. Kept here
+     * once it's right. Offline, the one already kept here still opens ReThink.
+     */
+    private fun withServer(code: String, right: () -> Unit) {
+        busy = true
+        a.bg({ PasscodeSync.check(prefs, code) }) { r ->
+            busy = false
+            if (closing) return@bg
+            when (val answer = r.getOrDefault(PasscodeSync.Check.Unavailable)) {
+                is PasscodeSync.Check.Right -> { PasscodeSync.adopt(prefs, code, answer.version); right() }
+                is PasscodeSync.Check.Wrong -> wrong()
+                is PasscodeSync.Check.TooMany -> reject(answer.message)
+                is PasscodeSync.Check.Unavailable -> when {
+                    mode != Mode.ADOPT && Passcode.matches(prefs, code) -> right()
+                    mode == Mode.ADOPT -> reject("Couldn't check your passcode. Check your connection and try again.")
+                    else -> wrong()
+                }
+            }
+        }
+    }
+
     private fun created(code: String) {
         Passcode.save(prefs, code)
+        PasscodeSync.send(prefs, code) // a parent's other phones take it too
+        welcomeIn()
+    }
+
+    /** A passcode made here, or the account's taken on: on into ReThink. */
+    private fun welcomeIn() {
         AppLock.locked = false
         if (Build.VERSION.SDK_INT >= 30) performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-        if (mode != Mode.CREATE || !Biometrics.available(a) || prefs.biometricUnlock) { busy = true; postDelayed({ finish() }, 160); return }
+        if ((mode != Mode.CREATE && mode != Mode.ADOPT) || !Biometrics.available(a) || prefs.biometricUnlock) { busy = true; postDelayed({ finish() }, 160); return }
         // Offered once, right after creating it, as banking apps do.
         var chose = false
         a.iosAlert("Unlock with Fingerprint or Face?", "Open ReThink with your fingerprint or face instead of typing your passcode.", listOf(
@@ -448,6 +566,13 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
     }
 
     private fun forgotten() {
+        if (mode == Mode.ADOPT) {
+            a.iosAlert("Choose a New Passcode?", "Your other phones will use the new passcode too.", listOf(
+                AlertButton("Cancel", AlertButton.CANCEL),
+                AlertButton("Choose New") { go(Step.NEW) },
+            ))
+            return
+        }
         if (isParent) {
             a.iosAlert("Forgot Your Passcode?", "Sign out, then sign in again with your email and password to choose a new passcode.", listOf(
                 AlertButton("Cancel", AlertButton.CANCEL),
@@ -563,7 +688,7 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
             }
             if (prefs.role == Prefs.ROLE_PARENT && prefs.passcodeFails >= Passcode.PARENT_LIMIT) { a.signOutForPasscode(); return }
             when {
-                !Passcode.isSet(prefs) -> LockScreen(a, Mode.CREATE) {}.show(animate = false)
+                !Passcode.isSet(prefs) -> LockScreen(a, if (PasscodeSync.waiting(prefs)) Mode.ADOPT else Mode.CREATE) {}.show(animate = false)
                 AppLock.locked -> LockScreen(a, Mode.UNLOCK) {}.show(animate = false)
             }
         }
@@ -572,7 +697,8 @@ class LockScreen private constructor(private val a: IosActivity, private var mod
         fun require(a: IosActivity, then: () -> Unit) {
             if (Passcode.isSet(Prefs(a))) { AppLock.locked = false; then(); return }
             a.lockScreen?.close(animate = false)
-            LockScreen(a, Mode.CREATE, then).show(animate = true)
+            // The account's passcode if it has one (made on another phone), else a new one.
+            LockScreen(a, if (PasscodeSync.waiting(Prefs(a))) Mode.ADOPT else Mode.CREATE, then).show(animate = true)
         }
 
         /** Settings' Change Passcode: the current one, then a new one twice. */

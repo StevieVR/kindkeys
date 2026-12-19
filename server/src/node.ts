@@ -47,6 +47,8 @@ const mail = testMail ? keep : resend(process.env.RESEND_API_KEY, process.env.MA
 const pretend: Pusher = { async send(_token, data) { console.log(`Push not sent (Firebase isn't set up on this computer): ${JSON.stringify(data)}`); return "ok"; } };
 const push = fcm(process.env.FCM_SERVICE_ACCOUNT) ?? pretend;
 setInterval(() => purge(db).catch(console.error), 3600_000).unref();
+// Passcodes carried over between a parent's phones are keyed with this secret: on a test computer, a made-up one.
+const pepper = process.env.PASSCODE_PEPPER || "test-computer-only";
 // Sign in with Google with its key; on a test computer (--pretend-google), a made-up Google that signs in one made-up
 // account straight away, so the buttons can be tried without Google.
 const pretendGoogle = process.argv.includes("--pretend-google");
@@ -105,7 +107,7 @@ const server = createServer(async (req, res) => {
       res.writeHead(302, { Location: back.toString() }).end();
       return;
     }
-    const out = await handle(request, { db, captcha, mail, push, google, ip: req.socket.remoteAddress ?? "unknown" });
+    const out = await handle(request, { db, captcha, mail, push, google, pepper, ip: req.socket.remoteAddress ?? "unknown" });
     if (out) {
       if (logRequests) console.log(`${new Date().toISOString()} ${method} ${new URL(request.url).pathname} ${out.status}`);
       res.writeHead(out.status, Object.fromEntries(out.headers));

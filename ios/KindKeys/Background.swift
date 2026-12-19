@@ -190,10 +190,13 @@ final class ChildSync: NSObject, CLLocationManagerDelegate {
         guard let l = locations.last else { return }
         let body: [String: Any] = ["lat": l.coordinate.latitude, "lon": l.coordinate.longitude,
                                    "accuracy": l.horizontalAccuracy, "at": (l.timestamp.timeIntervalSince1970 * 1000).rounded()]
-        Task {
+        Task { @MainActor in
             let store = SharedStore.shared
             guard let token = store.deviceToken else { return }
             try? await store.api.call("POST", "/v1/device/location", token: token, json: body)
+            // iOS wakes ReThink for a new place now and then: a chance to check in too (new rules, Play Sound, or
+            // being unlinked), at most once a minute.
+            await ChildSync.shared.run()
         }
     }
 

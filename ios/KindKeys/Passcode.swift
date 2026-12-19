@@ -88,6 +88,84 @@ enum Biometrics {
     }
 }
 
+/// A parent's passcode on the server, so it carries over to each phone they sign in on (as the user asked): sent when
+/// it's made or changed, checked there by a phone that hasn't got it yet (just signed in, or it was changed on another
+/// phone). Off the server's side, or offline, each phone keeps using its own, as before.
+@MainActor
+enum PasscodeSync {
+    enum Check { case right(version: Int), wrong, tooMany(String), unavailable }
+
+    private static var store: SharedStore { .shared }
+    private static var token: String? { store.role == "parent" ? store.parentToken : nil }
+    /// Made or changed but not sent yet (offline): tried again at the next refresh while ReThink stays open.
+    private static var unsent: String?
+    /// The server's version has been heard since ReThink opened (so 0 means none there, not "not asked yet").
+    private static var heardFromServer = false
+
+    /// Changed on another phone since this one last had it: what's typed is checked with the server.
+    static var stale: Bool { token != nil && store.serverPasscodeVersion > store.passcodeVersion }
+    /// The account has one this phone hasn't got (just signed in).
+    static var waiting: Bool { token != nil && !Passcode.isSet && store.serverPasscodeVersion > 0 }
+
+    /// The server's newest version, from the parent's account (each refresh, and on signing in).
+    static func heard(_ version: Int?) {
+        guard let version else { return }
+        heardFromServer = true
+        store.serverPasscodeVersion = version
+        if let code = unsent { send(code) }
+    }
+
+    /// Signed out: nothing waits to be sent for that account.
+    static func forget() {
+        unsent = nil
+        heardFromServer = false
+    }
+
+    static func check(_ code: String) async -> Check {
+        guard let token else { return .unavailable }
+        struct Reply: Decodable { let ok: Bool; let version: Int }
+        do {
+            let r: Reply = try await store.api.post("/v1/me/passcode/check", token: token, json: ["passcode": code])
+            return .right(version: r.version)
+        } catch let e as ApiError where e.status == 403 {
+            return .wrong
+        } catch let e as ApiError where e.status == 429 {
+            return .tooMany(e.message)
+        } catch {
+            return .unavailable
+        }
+    }
+
+    /// Kept here, and the version it is on the server.
+    static func adopt(_ code: String, version: Int) {
+        Passcode.save(code)
+        store.passcodeVersion = version
+        store.serverPasscodeVersion = max(store.serverPasscodeVersion, version)
+    }
+
+    /// Made or changed here: to the server, for the parent's other phones.
+    static func send(_ code: String) {
+        guard let token else { return }
+        unsent = code
+        Task {
+            struct Reply: Decodable { let version: Int }
+            do {
+                let r: Reply = try await store.api.post("/v1/me/passcode", method: "PUT", token: token, json: ["passcode": code])
+                if unsent == code { unsent = nil }
+                store.passcodeVersion = r.version
+                store.serverPasscodeVersion = r.version
+            } catch let e as ApiError where e.status == 503 || e.status == 400 {
+                if unsent == code { unsent = nil } // not taken (the server's side is off): this phone keeps its own
+            } catch {}
+        }
+    }
+
+    /// Typed right on a phone whose passcode the server hasn't got (made before passcodes carried over): sent now.
+    static func typedRight(_ code: String) {
+        if token != nil, heardFromServer, store.serverPasscodeVersion == 0, store.passcodeVersion == 0 { send(code) }
+    }
+}
+
 /// What the unlock screen says: hello for the time of day, now and then something else, with their first name.
 enum Greeting {
     static func line(name: String?, at date: Date = Date()) -> String {
@@ -97,6 +175,12 @@ enum Greeting {
         guard let first = name?.split(separator: " ").first else { return hello }
         return "\(hello), \(first)"
     }
+
+    /// While Face ID or Touch ID is asked for: "Welcome back" and their first name, as the user wanted it.
+    static func welcome(name: String?) -> String {
+        guard let first = name?.split(separator: " ").first else { return "Welcome back" }
+        return "Welcome back, \(first)"
+    }
 }
 
 /// The passcode screen gets a window of its own, above ReThink's: it covers sheets and pop-ups that were open
@@ -104,7 +188,7 @@ enum Greeting {
 @MainActor
 final class LockWindow {
     static let shared = LockWindow()
-    enum Kind { case cover, unlock, create, change }
+    enum Kind { case cover, unlock, create, adopt, change }
     private(set) var kind: Kind?
     private var window: UIWindow?
 
@@ -120,6 +204,7 @@ final class LockWindow {
         case .cover: root = AnyView(LockCover())
         case .unlock: root = AnyView(PasscodeView(mode: .unlock, model: model))
         case .create: root = AnyView(PasscodeView(mode: .create, model: model))
+        case .adopt: root = AnyView(PasscodeView(mode: .adopt, model: model))
         case .change: root = AnyView(PasscodeView(mode: .change, model: model))
         }
         let host = UIHostingController(rootView: root.tint(.accent))
@@ -175,7 +260,8 @@ struct LockCover: View {
 /// linking, and for anyone who hasn't one yet) and changes it, from Settings.
 @MainActor
 struct PasscodeView: View {
-    enum Mode { case unlock, create, change }
+    /// adopt: a parent just signed in whose account has a passcode already (made on another phone): that one is typed.
+    enum Mode { case unlock, create, adopt, change }
     fileprivate enum Step { case enter, current, new, confirm }
 
     let mode: Mode
@@ -194,10 +280,15 @@ struct PasscodeView: View {
     @State private var parentPassword = ""
     @State private var problem: (title: String, message: String)?
     @State private var offerBiometrics = false
+    /// Just signed in, and the account's passcode is forgotten: a new one (the parent's other phones take it too).
+    @State private var chooseNew = false
     @State private var tooMany = false
     /// Their picture and a hello, while Face ID or Touch ID is asked for: the keypad comes once it doesn't work.
     @State private var greeting: Bool
     @State private var hello: String
+    /// iOS's Face ID prompt is up.
+    @State private var asking = false
+    @Environment(\.scenePhase) private var phase
     private let store = SharedStore.shared
     private let bio = Biometrics.kind
     private let small = UIScreen.main.bounds.height < 700
@@ -206,12 +297,12 @@ struct PasscodeView: View {
     init(mode: Mode, model: AppModel) {
         self.mode = mode
         self.model = model
-        let start: Step = mode == .unlock ? .enter : mode == .create ? .new : .current
+        let start: Step = mode == .unlock || mode == .adopt ? .enter : mode == .create ? .new : .current
         _step = State(initialValue: start)
         _words = State(initialValue: Self.words(for: start, mode: mode, parent: SharedStore.shared.role == "parent"))
         _greeting = State(initialValue: mode == .unlock && SharedStore.shared.biometricUnlock && Biometrics.kind != nil)
         let store = SharedStore.shared
-        _hello = State(initialValue: Greeting.line(name: store.role == "parent" ? store.myName : store.childName))
+        _hello = State(initialValue: Greeting.welcome(name: store.role == "parent" ? store.myName : store.childName))
     }
 
     private var isParent: Bool { store.role == "parent" }
@@ -219,7 +310,7 @@ struct PasscodeView: View {
     private var who: (name: String, photo: String?) {
         isParent ? (store.myName ?? "", store.myPhoto) : (store.childName ?? "", store.childPhoto)
     }
-    private var bioOn: Bool { step == .enter && store.biometricUnlock && bio != nil }
+    private var bioOn: Bool { mode == .unlock && step == .enter && store.biometricUnlock && bio != nil }
     private var keySize: CGFloat { small ? 72 : 78 }
 
     private var waitLeft: TimeInterval {
@@ -238,6 +329,7 @@ struct PasscodeView: View {
 
     private static func words(for step: Step, mode: Mode, parent: Bool) -> String {
         switch step {
+        case .enter where mode == .adopt: return "Enter the passcode you use for ReThink on your other phone."
         case .enter, .current: return ""
         case .new: return "You'll use it to open ReThink on this iPhone." + (parent ? "" : " If you forget it, a parent can help.")
         case .confirm: return "Enter it again."
@@ -262,6 +354,10 @@ struct PasscodeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
         .onReceive(tick) { now = $0 }
+        // Back in ReThink with the greeting still showing (it was left while Face ID was being asked): ask again.
+        .onChange(of: phase) { _, p in
+            if p == .active, greeting, !asking { Task { await biometric() } }
+        }
         .task {
             // Face ID or Touch ID first, as banking apps do; the keypad if that doesn't work.
             guard bioOn else { return }
@@ -292,6 +388,12 @@ struct PasscodeView: View {
         } message: {
             Text(problem?.message ?? "")
         }
+        .alert("Choose a New Passcode?", isPresented: $chooseNew) {
+            Button("Cancel", role: .cancel) {}
+            Button("Choose New") { go(.new) }
+        } message: {
+            Text("Your other phones will use the new passcode too.")
+        }
         .alert("Too Many Tries", isPresented: $tooMany) {
             Button("OK") { model.signOutForPasscode() }
         } message: {
@@ -314,25 +416,23 @@ struct PasscodeView: View {
         }
     }
 
-    /// Opening ReThink with Face ID or Touch ID on: their picture and a hello, high enough to stay clear of iOS's
-    /// Face ID box in the middle of the screen.
+    /// Opening ReThink with Face ID or Touch ID on, as the user showed in a picture: their picture in the middle of the
+    /// screen and "Welcome back" with their name under it, and nothing else; iOS's own Face ID box shows at the top.
+    /// If it doesn't work, iOS's prompt offers Use Passcode (the keypad); tapping the screen asks again.
     private var greetingScreen: some View {
-        VStack(spacing: 0) {
-            Spacer().frame(height: small ? 64 : 120)
-            Avatar(name: who.name, size: 96, photo: who.photo)
+        VStack(spacing: 18) {
+            Avatar(name: who.name, size: 84, photo: who.photo)
             Text(hello)
-                .font(.title2.weight(.semibold))
+                .font(.title2.bold())
                 .multilineTextAlignment(.center)
-                .padding(.top, 20)
                 .padding(.horizontal, 32)
                 .accessibilityAddTraits(.isHeader)
-            Spacer()
-            Button("Use Passcode") { showKeypad() }
-                .frame(height: 44)
-                .padding(.bottom, 8)
-                .accessibilityIdentifier("passcode.usePasscode")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture { Task { await biometric() } }
+        .accessibilityAction(named: "Use Passcode") { showKeypad() }
+        .accessibilityIdentifier("passcode.greeting")
     }
 
     private var passcodeScreen: some View {
@@ -345,27 +445,34 @@ struct PasscodeView: View {
             .frame(height: 44)
             Spacer(minLength: 8)
             if !small {
-                if mode == .unlock {
+                if mode == .unlock || mode == .adopt {
                     Avatar(name: who.name, size: 64, photo: who.photo).padding(.bottom, 20)
                 } else {
                     LogoMark().fill(Color.ink).frame(width: 35, height: 36).accessibilityHidden(true).padding(.bottom, 24)
                 }
             }
-            VStack(spacing: 10) {
-                Text(title)
-                    .font(.title3.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-                Text(shownWords)
-                    .font(.subheadline)
-                    .foregroundStyle(isError || waitLeft > 0 ? Color.red : Color.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(minHeight: 38, alignment: .top)
-                    .padding(.horizontal, 36)
-                dots.padding(.top, 6)
+            // The old step and the new one on top of each other while one slides out and the other in: one above the
+            // other (in the column), everything jumped about for the moment both were there.
+            ZStack {
+                VStack(spacing: 10) {
+                    Text(title)
+                        .font(.title3.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(shownWords)
+                        .font(.subheadline)
+                        .foregroundStyle(isError || waitLeft > 0 ? Color.red : Color.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(minHeight: 38, alignment: .top)
+                        .padding(.horizontal, 36)
+                    dots.padding(.top, 6)
+                }
+                .frame(maxWidth: .infinity)
+                .id(step)
+                .transition(.asymmetric(insertion: .offset(x: 90).combined(with: .opacity),
+                                        removal: .offset(x: -90).combined(with: .opacity)))
             }
-            .id(step)
-            .transition(.asymmetric(insertion: .offset(x: 40).combined(with: .opacity), removal: .offset(x: -40).combined(with: .opacity)))
+            .frame(maxWidth: .infinity)
             Spacer(minLength: 8)
             keypad
             Button("Forgot Passcode?") { forgot() }
@@ -384,8 +491,8 @@ struct PasscodeView: View {
                     .fill(i < entered.count ? Color.ink : Color.clear)
                     .overlay(Circle().strokeBorder(Color.ink, lineWidth: 1.5))
                     .frame(width: 13, height: 13)
-                    .scaleEffect(i < entered.count ? 1 : 0.9)
-                    .animation(.spring(response: 0.25, dampingFraction: 0.5), value: entered.count)
+                    // Filled at once, as the iPhone's own passcode dots are (a bouncing spring lagged behind typing).
+                    .animation(.easeOut(duration: 0.08), value: entered.count)
             }
         }
         .modifier(Shake(travel: shakes))
@@ -469,14 +576,18 @@ struct PasscodeView: View {
     private func complete() {
         let code = entered
         switch step {
+        case .enter where mode == .adopt:
+            withServer(code) { welcomeIn() }
         case .enter:
-            if Passcode.matches(code) { unlocked() } else { wrong() }
+            if PasscodeSync.stale { withServer(code) { unlocked() } }
+            else if Passcode.matches(code) { PasscodeSync.typedRight(code); unlocked() } else { wrong() }
         case .current:
-            if Passcode.matches(code) {
+            let next = {
                 store.passcodeFails = 0
                 store.passcodeWaitUntil = nil
                 go(.new)
-            } else { wrong() }
+            }
+            if PasscodeSync.stale { withServer(code, right: next) } else if Passcode.matches(code) { next() } else { wrong() }
         case .new:
             if Passcode.easy(code) { reject("That one's easy to guess. Try a different passcode.") } else { first = code; go(.confirm) }
         case .confirm:
@@ -487,7 +598,7 @@ struct PasscodeView: View {
     /// On to another step: the old words and dots slide away to the left as the new ones come in from the right.
     private func go(_ next: Step, error: String? = nil) {
         if error != nil { UINotificationFeedbackGenerator().notificationOccurred(.error) }
-        withAnimation(.smooth(duration: 0.35)) {
+        withAnimation(.smooth(duration: 0.32)) {
             step = next
             entered = ""
             words = error ?? Self.words(for: next, mode: mode, parent: isParent)
@@ -538,11 +649,40 @@ struct PasscodeView: View {
         }
     }
 
+    /// Checked with the server: the account's passcode, made or changed on another of the parent's phones. Kept here
+    /// once it's right. Offline, the one already kept here still opens ReThink.
+    private func withServer(_ code: String, right: @escaping () -> Void) {
+        busy = true
+        Task {
+            let answer = await PasscodeSync.check(code)
+            busy = false
+            switch answer {
+            case .right(let version):
+                PasscodeSync.adopt(code, version: version)
+                right()
+            case .wrong:
+                wrong()
+            case .tooMany(let message):
+                reject(message)
+            case .unavailable:
+                if mode != .adopt && Passcode.matches(code) { right() }
+                else if mode == .adopt { reject("Couldn't check your passcode. Check your connection and try again.") }
+                else { wrong() }
+            }
+        }
+    }
+
     private func created(_ code: String) {
         Passcode.save(code)
+        PasscodeSync.send(code) // a parent's other phones take it too
+        welcomeIn()
+    }
+
+    /// A passcode made here, or the account's taken on: on into ReThink.
+    private func welcomeIn() {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         // Offered once, right after creating it, as banking apps do.
-        if mode == .create && bio != nil && !store.biometricUnlock {
+        if (mode == .create || mode == .adopt) && bio != nil && !store.biometricUnlock {
             offerBiometrics = true
         } else {
             busy = true
@@ -556,14 +696,18 @@ struct PasscodeView: View {
     private func finish() {
         switch mode {
         case .unlock: model.unlocked()
-        case .create: model.passcodeCreated()
+        case .create, .adopt: model.passcodeCreated()
         case .change: model.closePasscode()
         }
     }
 
     private func biometric() async {
-        guard bioOn else { return }
-        if await Biometrics.ask(reason: "Unlock ReThink") { unlocked() } else { showKeypad() }
+        guard bioOn, !asking else { return }
+        asking = true
+        let ok = await Biometrics.ask(reason: "Unlock ReThink")
+        try? await Task.sleep(nanoseconds: 100_000_000) // ReThink is active again before it hears back
+        asking = false
+        if ok { unlocked() } else { showKeypad() }
     }
 
     /// From the greeting on to the keypad.
@@ -574,7 +718,7 @@ struct PasscodeView: View {
     }
 
     private func forgot() {
-        if isParent { forgotParent = true } else { askParent = true }
+        if mode == .adopt { chooseNew = true } else if isParent { forgotParent = true } else { askParent = true }
     }
 
     /// A parent signs in on the child's iPhone: if they're this child's parent, the child chooses a new passcode.

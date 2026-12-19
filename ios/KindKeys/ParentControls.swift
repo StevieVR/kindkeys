@@ -492,7 +492,13 @@ struct ParentSettingsTab: View {
                     } label: {
                         SettingsRow(symbol: "circle.lefthalf.filled", title: "Appearance")
                     }
-                    .onChange(of: appearance) { Appearance.apply(animated: true) }
+                    .onChange(of: appearance) {
+                        // Once the choices' menu has closed, so it isn't in the picture that fades away.
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 300_000_000)
+                            Appearance.apply(animated: true)
+                        }
+                    }
                     .accessibilityIdentifier("settings.appearance")
                 }
                 if let me = model.family?.me {
@@ -535,7 +541,9 @@ struct ParentSettingsTab: View {
             .navigationTitle("Settings")
             .animation(.smooth, value: invite) // a new invite code slides in
             .animation(.smooth, value: emailError)
-            .confirmationDialog("Sign out of ReThink?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            // A pop-up in the middle of the screen (the user's choice), not a sheet from the button.
+            .alert("Sign Out of ReThink?", isPresented: $confirmSignOut) {
+                Button("Cancel", role: .cancel) {}
                 Button("Sign Out", role: .destructive) { model.signOut() }
             }
             .sheet(isPresented: $joining) { JoinFamilyView() }

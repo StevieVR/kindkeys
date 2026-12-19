@@ -113,7 +113,8 @@ final class AppModel: ObservableObject {
         guard store.needsPasscode else { LockWindow.shared.hide(animated: false); return }
         if store.role == "parent" && store.passcodeFails >= Passcode.parentLimit { signOutForPasscode(); return }
         if !Passcode.isSet {
-            LockWindow.shared.show(.create, model: self, animated: animated)
+            // The account's passcode if it has one (made on another phone), else a new one.
+            LockWindow.shared.show(PasscodeSync.waiting ? .adopt : .create, model: self, animated: animated)
         } else if locked {
             LockWindow.shared.show(.unlock, model: self, animated: false)
         } else if LockWindow.shared.kind == .cover || LockWindow.shared.kind == .unlock {
@@ -153,6 +154,12 @@ final class AppModel: ObservableObject {
     }
 
     func becameActive() {
+        // Unlinked while ReThink was away (ReThink Keyboard heard it from the server): back to the start.
+        if role == "child" && !store.isLinkedChild {
+            role = nil
+            LockWindow.shared.hide(animated: false)
+            return
+        }
         if let leftAt, Date().timeIntervalSince(leftAt) > allowAway { locked = true }
         leftAt = nil
         allowAway = 30
@@ -167,9 +174,12 @@ final class AppModel: ObservableObject {
 
     // MARK: Parent
 
-    func signedIn(token: String) {
+    func signedIn(token: String) async {
         store.parentToken = token
         locked = false
+        // Whether the account has a passcode already, made on another phone: this one takes it rather than making one.
+        struct MeReply: Codable { let me: Me }
+        if let r: MeReply = try? await api.get("/v1/me", token: token) { PasscodeSync.heard(r.me.passcodeVersion) }
         // Creating a passcode for opening ReThink comes next (setRole shows it), then notifications.
         notificationsAfterPasscode = !Passcode.isSet
         setRole("parent")
@@ -220,6 +230,7 @@ final class AppModel: ObservableObject {
             // For the greeting when ReThink is opened with Face ID or Touch ID.
             store.myName = got.me.name
             store.myPhoto = got.me.photo
+            PasscodeSync.heard(got.me.passcodeVersion) // changed on another phone? It's checked with the server next time
             loadError = nil
         } catch let e as ApiError where e.status == 401 {
             signOut()
@@ -315,6 +326,7 @@ final class AppModel: ObservableObject {
     func signOut() {
         if let token { let api = self.api; Task { try? await api.call("POST", "/v1/auth/signout", token: token) } }
         store.clear()
+        PasscodeSync.forget()
         PhotoCache.clear()
         family = nil
         childPages = [:]

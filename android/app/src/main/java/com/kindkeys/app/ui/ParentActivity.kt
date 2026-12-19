@@ -218,6 +218,7 @@ class ParentActivity : IosActivity() {
                 f.optJSONObject("me")?.let { me ->
                     prefs.myName = me.optString("name").ifEmpty { null }
                     prefs.myPhoto = if (me.isNull("photo")) null else me.optString("photo").ifEmpty { null }
+                    PasscodeSync.heard(prefs, me) // changed on another phone? It's checked with the server next time
                 }
                 loadError = null
                 if (pushed == null && tab != "map") {
@@ -1992,6 +1993,7 @@ class ParentActivity : IosActivity() {
         ParentFeedWorker.setEnabled(this, false)
         shown = null
         prefs.clear()
+        PasscodeSync.forget()
         replaceWith(Intent(this, MainActivity::class.java))
     }
 

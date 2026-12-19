@@ -262,7 +262,7 @@ struct AccountFormView: View {
             defer { busy = false }
             let r: AuthReply = try await api.post("/v1/auth/google/finish", token: nil,
                 json: ["code": value("code") ?? "", "verifier": verifier, "deviceName": UIDevice.current.name])
-            model.signedIn(token: r.token)
+            await model.signedIn(token: r.token)
         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
             // Closed without signing in.
         } catch {
@@ -284,7 +284,7 @@ struct AccountFormView: View {
             } else {
                 let r: AuthReply = try await api.post("/v1/auth/signin", token: nil,
                     json: ["email": email, "password": password, "deviceName": UIDevice.current.name])
-                model.signedIn(token: r.token)
+                await model.signedIn(token: r.token)
             }
         } catch {
             self.error = error.localizedDescription
@@ -363,7 +363,7 @@ struct SignUpCodeView: View {
             body["code"] = code
             body["deviceName"] = UIDevice.current.name
             let r: AuthReply = try await SharedStore.shared.api.post("/v1/auth/signup", token: nil, json: body)
-            model.signedIn(token: r.token)
+            await model.signedIn(token: r.token)
         } catch {
             self.error = error.localizedDescription
         }
@@ -518,7 +518,7 @@ struct ResetCodeView: View {
         do {
             let r: AuthReply = try await SharedStore.shared.api.post("/v1/auth/reset/confirm", token: nil,
                 json: ["email": email, "code": code, "newPassword": password])
-            model.signedIn(token: r.token)
+            await model.signedIn(token: r.token)
         } catch {
             self.error = error.localizedDescription
         }

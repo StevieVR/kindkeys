@@ -101,8 +101,8 @@ struct TimeRulerSheet: View {
                 Text(minutesText(picked ?? start))
                     .font(.system(size: 40, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .animation(.snappy, value: picked)
+                    .contentTransition(.numericText(value: Double(picked ?? start)))
+                    .animation(.easeOut(duration: 0.16), value: picked)
                     .accessibilityHidden(true)
                 TimeRuler(title: title, values: values, picked: $picked)
                 if let none {

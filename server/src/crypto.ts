@@ -64,6 +64,12 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return sameText(await pbkdf2(password, salt, Number(iter)), hash);
 }
 
+/** HMAC-SHA256 of [message] with [key], as hex. */
+export async function hmac(key: string, message: string): Promise<string> {
+  const k = await crypto.subtle.importKey("raw", enc.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(message))));
+}
+
 /** Compares without stopping at the first difference. */
 export function sameText(a: string, b: string): boolean {
   if (a.length !== b.length) return false;

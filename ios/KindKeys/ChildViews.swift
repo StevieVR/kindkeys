@@ -478,6 +478,7 @@ struct ChildHomeView: View {
                 PasscodeSection()
             }
             .navigationTitle("ReThink")
+            .frostedTop() // the top fades as rows scroll under it, as on the parent's Alerts and Map
             .refreshable { await ChildSync.shared.run(force: true) }
             .onChange(of: phase) { p in if p == .active { photosAllowed = PhotoCheck.allowed } }
             .sheet(item: $asking) { kind in AskView(kind: kind) }
@@ -488,7 +489,7 @@ struct ChildHomeView: View {
                     withAnimation(.smooth) { asked = true }
                 }
             }
-            .confirmationDialog("Send SOS?", isPresented: $confirmSOS, titleVisibility: .visible) {
+            .alert("Send SOS?", isPresented: $confirmSOS) {
                 Button("Send SOS", role: .destructive) { Task { await sendSOS() } }
                 Button("Call 112") { if let url = URL(string: "tel://112") { openURL(url) } }
                 Button("Cancel", role: .cancel) {}
@@ -570,8 +571,10 @@ struct AskView: View {
                             Text(minutesText(minutes))
                                 .font(.system(size: 44, weight: .semibold, design: .rounded))
                                 .monospacedDigit()
-                                .contentTransition(.numericText())
-                                .animation(.snappy, value: minutes)
+                                // The digits roll a little as it changes (a strong dissolve was too much while the
+                                // ruler moves).
+                                .contentTransition(.numericText(value: Double(minutes)))
+                                .animation(.easeOut(duration: 0.16), value: minutes)
                                 .frame(maxWidth: .infinity)
                                 .accessibilityHidden(true)
                             TimeRuler(title: "Extra Time", values: minuteSteps(5, 120, by: 5),

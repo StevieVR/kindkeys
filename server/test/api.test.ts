@@ -12,7 +12,7 @@ const MIN = 60_000, DAY = 86_400_000;
 /** What the test "not a robot" check accepts. */
 const HUMAN = "passed-the-check";
 
-function server() {
+function server(noPepper = false) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   migrate(sqlite, (name) => readFileSync(new URL("../migrations/" + name, import.meta.url), "utf8"));
@@ -32,7 +32,7 @@ function server() {
       mail: { send: async (to, subject, text, html, headers) => { sent.push({ to, subject, text, html, headers }); return true } },
       push: { send: async (t, data) => { pushed.push({ token: t, data }); return gone.has(t) ? "gone" : "ok" } },
       google: { clientId: "test-client", exchange: async (code, uri) => uri === "https://rethink.test/v1/auth/google/callback" ? googleUsers[code] ?? null : null },
-      later: (p) => { pending.push(p) } });
+      pepper: noPepper ? undefined : "test-pepper", later: (p) => { pending.push(p) } });
     assert.ok(r, `${path} isn't an API path`);
     const json = (r.headers.get("Content-Type") ?? "").includes("json");
     return { status: r.status, location: r.headers.get("Location"), body: (json ? await r.json() : new Uint8Array(await r.arrayBuffer())) as any };
@@ -119,6 +119,52 @@ test("sign up, sign in, sign out", async () => {
   assert.equal((await s.call("GET", "/v1/me", undefined, again.body.token)).status, 401);
   assert.equal((await s.call("GET", "/v1/me", undefined, token)).status, 200);
   assert.equal((await s.call("GET", "/v1/me")).status, 401);
+});
+
+test("a parent's passcode carries over to the next phone they sign in on", async () => {
+  const s = server();
+  const { token } = await parentWithChild(s);
+  assert.equal((await s.call("GET", "/v1/me", undefined, token)).body.me.passcodeVersion, 0);
+  assert.equal((await s.call("POST", "/v1/me/passcode/check", { passcode: "4821" }, token)).status, 404); // none yet
+  for (const bad of ["123", "12345", "12a4", 1234]) {
+    assert.equal((await s.call("PUT", "/v1/me/passcode", { passcode: bad }, token)).status, 400, String(bad));
+  }
+  const set = await s.call("PUT", "/v1/me/passcode", { passcode: "4821" }, token);
+  assert.equal(set.status, 200);
+  assert.equal(set.body.version, 1);
+  // Only a keyed, salted hash is kept.
+  const row = (await s.db.first("SELECT passcode_hash FROM parents")) as any;
+  assert.ok(!String(row.passcode_hash).includes("4821"));
+  assert.match(String(row.passcode_hash), /^pbkdf2\$/);
+  // Another phone: signed in, it sees there's one, and checks what's typed.
+  s.clock.now += 2 * MIN;
+  const other = (await s.call("POST", "/v1/auth/signin", { email: "parent@example.com", password: "correct horse" })).body.token;
+  assert.equal((await s.call("GET", "/v1/me", undefined, other)).body.me.passcodeVersion, 1);
+  assert.equal((await s.call("GET", "/v1/family", undefined, other)).body.me.passcodeVersion, 1);
+  assert.equal((await s.call("POST", "/v1/me/passcode/check", { passcode: "1111" }, other)).status, 403);
+  const right = await s.call("POST", "/v1/me/passcode/check", { passcode: "4821" }, other);
+  assert.equal(right.status, 200);
+  assert.deepEqual(right.body, { ok: true, version: 1 });
+  // Changed there: the first phone sees a newer version, and the old passcode no longer works.
+  assert.equal((await s.call("PUT", "/v1/me/passcode", { passcode: "7395" }, other)).body.version, 2);
+  assert.equal((await s.call("GET", "/v1/me", undefined, token)).body.me.passcodeVersion, 2);
+  assert.equal((await s.call("POST", "/v1/me/passcode/check", { passcode: "4821" }, token)).status, 403);
+  assert.equal((await s.call("POST", "/v1/me/passcode/check", { passcode: "7395" }, token)).status, 200);
+  // Ten wrong in an hour: no more tries, even the right one, until the hour's up.
+  for (let i = 0; i < 8; i++) assert.equal((await s.call("POST", "/v1/me/passcode/check", { passcode: "0000" }, token)).status, 403);
+  assert.equal((await s.call("POST", "/v1/me/passcode/check", { passcode: "7395" }, token)).status, 429);
+  s.clock.now += 61 * MIN;
+  assert.equal((await s.call("POST", "/v1/me/passcode/check", { passcode: "7395" }, token)).status, 200);
+  // Not signed in: nothing.
+  assert.equal((await s.call("POST", "/v1/me/passcode/check", { passcode: "7395" })).status, 401);
+});
+
+test("without the passcode secret, passcodes stay on each phone", async () => {
+  const s = server(true);
+  const { token } = await parentWithChild(s);
+  assert.equal((await s.call("PUT", "/v1/me/passcode", { passcode: "4821" }, token)).status, 503);
+  assert.equal((await s.call("POST", "/v1/me/passcode/check", { passcode: "4821" }, token)).status, 503);
+  assert.equal((await s.call("GET", "/v1/me", undefined, token)).body.me.passcodeVersion, 0);
 });
 
 test("password guessing needs the robot check after three tries, then waits", async () => {

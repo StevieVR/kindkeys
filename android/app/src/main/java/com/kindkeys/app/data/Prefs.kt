@@ -225,6 +225,16 @@ class Prefs(context: Context) {
     var passcodeSalt: String?
         get() = str("passcode_salt")
         set(v) = put("passcode_salt", v)
+    /**
+     * A parent's passcode also goes to the server (kept there only as a keyed hash), so it carries over to each phone
+     * they sign in on: which version the one kept here is (0: not sent), and the newest the server has (0: none yet).
+     */
+    var passcodeVersion: Int
+        get() = sp.getInt("passcode_version", 0)
+        set(v) = sp.edit().putInt("passcode_version", v).apply()
+    var serverPasscodeVersion: Int
+        get() = sp.getInt("server_passcode_version", 0)
+        set(v) = sp.edit().putInt("server_passcode_version", v).apply()
     /** Wrong passcodes in a row, and when the next try is allowed after too many. */
     var passcodeFails: Int
         get() = sp.getInt("passcode_fails", 0)

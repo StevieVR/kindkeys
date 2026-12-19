@@ -439,8 +439,9 @@ struct RoutineEditor: View {
         }
         .navigationTitle(routine.name.isEmpty ? "Routine" : routine.name)
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Delete \(routine.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete Routine", role: .destructive) { dismiss(); delete() }
+        .alert("Delete \(routine.name)?", isPresented: $confirmDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { dismiss(); delete() }
         }
     }
 }

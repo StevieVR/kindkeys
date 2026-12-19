@@ -579,13 +579,19 @@ final class KeyboardViewController: UIInputViewController {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                              CFNotificationName(SharedStore.keyboardOpenedNotice as CFString), nil, nil, true)
         let store = self.store
-        // Tells the parent the keyboard is on (at most every 30 minutes) and picks up their latest choices.
+        // Tells the parent the keyboard is on (at most every 2 minutes) and picks up their latest choices. Without
+        // Apple's push (it needs a paid developer account), this and ReThink opening are how an iPhone hears that
+        // its parent unlinked it: told so here, it stops at once, rather than whenever ReThink is next opened.
         if store.isLinkedChild, let token = store.deviceToken,
-           store.lastCheckin.map({ Date().timeIntervalSince($0) > 1800 }) ?? true {
+           store.lastCheckin.map({ Date().timeIntervalSince($0) > 120 }) ?? true {
             store.lastCheckin = Date()
             let body = store.checkinBody(protections: ["keyboard": true, "fullAccess": true, "keyboardInUse": true])
             Task {
-                if let reply = try? await store.api.checkin(token: token, body: body) { store.apply(reply) }
+                do {
+                    store.apply(try await store.api.checkin(token: token, body: body))
+                } catch let e as ApiError where e.status == 401 {
+                    store.clear() // unlinked by the parent: nothing more goes to them from this iPhone
+                } catch {}
             }
         }
         Task { await store.flushQueue() }

@@ -99,6 +99,87 @@ struct BirthDateRow: View {
     static var start: Date { Calendar.current.date(byAdding: .year, value: -10, to: Date())! }
 }
 
+/// The picture at the top of a profile: tap it, or Change Picture (Add Picture), to choose one from Photos; Remove
+/// takes it off. The two buttons are plain capsules like the rows below them, as the Google button on the sign-in
+/// page is (the user found iOS's blue bordered buttons out of place here), Remove's words in red.
+struct PictureChooser: View {
+    let name: String
+    /// The saved picture, if there is one.
+    let photo: String?
+    @Binding var chosen: UIImage?
+    /// The chosen picture, ready to send.
+    @Binding var data: String?
+    @Binding var removed: Bool
+    @Binding var error: String?
+    var size: CGFloat = 112
+
+    @State private var picked: PhotosPickerItem?
+    @State private var bump = false
+
+    private var pictured: Bool { chosen != nil || (photo != nil && !removed) }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            PhotosPicker(selection: $picked, matching: .images) {
+                Avatar(name: name, size: size, photo: removed ? nil : photo, image: chosen)
+                    .scaleEffect(bump ? 1 : 0.92)
+            }
+            .buttonStyle(PressFade())
+            .accessibilityLabel(pictured ? "Change Picture" : "Add Picture")
+            HStack(spacing: 10) {
+                PhotosPicker(selection: $picked, matching: .images) {
+                    capsule(pictured ? "Change Picture" : "Add Picture", color: .primary)
+                        .contentTransition(.opacity)
+                }
+                .buttonStyle(PressFade())
+                if pictured {
+                    Button {
+                        withAnimation(.smooth) { chosen = nil; data = nil; removed = true }
+                    } label: {
+                        capsule("Remove", color: .red)
+                    }
+                    .buttonStyle(PressFade())
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                }
+            }
+            .animation(.smooth, value: pictured)
+        }
+        .frame(maxWidth: .infinity)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+        .onAppear { withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) { bump = true } }
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            Task { await use(item) }
+        }
+    }
+
+    private func capsule(_ title: String, color: Color) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 36)
+            .background(Capsule().fill(Color(uiColor: .secondarySystemGroupedBackground)))
+            .contentShape(Capsule())
+    }
+
+    private func use(_ item: PhotosPickerItem) async {
+        picked = nil
+        guard let raw = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: raw),
+              let shrunk = PhotoCache.shrink(image) else {
+            withAnimation(.smooth) { error = "That picture couldn't be opened. Try another." }
+            return
+        }
+        error = nil
+        bump = false
+        chosen = shrunk.0
+        data = shrunk.1
+        removed = false
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) { bump = true }
+    }
+}
+
 /// A profile being changed: the picture (tap it, or Change Picture, to choose one from Photos), the name, and
 /// for a parent their email, with their current password once the email's changed.
 struct ProfileEditor: View {
@@ -120,16 +201,12 @@ struct ProfileEditor: View {
     @State private var newName = ""
     @State private var newEmail = ""
     @State private var password = ""
-    @State private var picked: PhotosPickerItem?
     @State private var chosen: UIImage?
     @State private var data: String?
     @State private var removed = false
     @State private var error: String?
     @State private var saving = false
-    @State private var bump = false
     @State private var born: Date?
-
-    private var pictured: Bool { chosen != nil || (photo != nil && !removed) }
     private var emailChanged: Bool {
         email != nil && newEmail.trimmingCharacters(in: .whitespaces).lowercased() != email!.lowercased()
     }
@@ -141,25 +218,8 @@ struct ProfileEditor: View {
     private var form: some View {
         Form {
             Section {
-                VStack(spacing: 14) {
-                    PhotosPicker(selection: $picked, matching: .images) {
-                        Avatar(name: newName.isEmpty ? name : newName, size: 112, photo: removed ? nil : photo, image: chosen)
-                            .scaleEffect(bump ? 1 : 0.92)
-                    }
-                    .accessibilityLabel(pictured ? "Change Picture" : "Add Picture")
-                    HStack(spacing: 10) {
-                        PhotosPicker(selection: $picked, matching: .images) { Text(pictured ? "Change Picture" : "Add Picture") }
-                            .buttonStyle(.bordered)
-                        if pictured {
-                            Button("Remove", role: .destructive) {
-                                withAnimation(.smooth) { chosen = nil; data = nil; removed = true }
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
+                PictureChooser(name: newName.isEmpty ? name : newName, photo: photo, chosen: $chosen, data: $data,
+                               removed: $removed, error: $error)
             }
             Section {
                 TextField("Name", text: $newName)
@@ -207,27 +267,7 @@ struct ProfileEditor: View {
             newName = name
             newEmail = email ?? ""
             born = birthDate.flatMap { Child.birthFormat.date(from: $0) }
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) { bump = true }
         }
-        .onChange(of: picked) { _, item in
-            guard let item else { return }
-            Task { await use(item) }
-        }
-    }
-
-    private func use(_ item: PhotosPickerItem) async {
-        picked = nil
-        guard let raw = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: raw),
-              let shrunk = PhotoCache.shrink(image) else {
-            error = "That picture couldn't be opened. Try another."
-            return
-        }
-        error = nil
-        bump = false
-        chosen = shrunk.0
-        data = shrunk.1
-        removed = false
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) { bump = true }
     }
 
     private func doSave() async {

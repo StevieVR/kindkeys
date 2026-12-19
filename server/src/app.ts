@@ -2,7 +2,7 @@
 // follows, and what the phones report back (alerts, requests, screen time, apps, location).
 // The same code runs on Cloudflare Workers (worker.ts) and on Node for testing (node.ts).
 import type { Db, Row } from "./db.ts";
-import { hashPassword, randomDigits, randomId, randomToken, recoveryKey, sameText, sha256, verifyPassword } from "./crypto.ts";
+import { hashPassword, hmac, randomDigits, randomId, randomToken, recoveryKey, sameText, sha256, verifyPassword } from "./crypto.ts";
 import { defaultPolicy, mergePolicy, readPolicy, type Place } from "./policy.ts";
 import type { Pusher } from "./push.ts";
 
@@ -65,8 +65,12 @@ export function resend(apiKey?: string, from?: string): Mailer | undefined {
           headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
           body: JSON.stringify({ from, to: [to], subject, text, html, ...(headers ? { headers } : {}) }),
         });
+        // Alert and weekly emails go without anyone waiting on them: a refusal is noted in the server's log, with
+        // Resend's kind of error only (its message can name an address).
+        if (!r.ok) console.error(`Email not sent: Resend answered ${r.status} ${String((await r.json().catch(() => ({})) as any)?.name ?? "")}`.trim());
         return r.ok;
-      } catch {
+      } catch (e) {
+        console.error("Email not sent: Resend couldn't be reached", e instanceof Error ? e.name : "");
         return false;
       }
     },
@@ -78,10 +82,10 @@ export function resend(apiKey?: string, from?: string): Mailer | undefined {
  * an SOS or a worrying alert (Firebase, once set up).
  * later: runs work after the answer is sent (Cloudflare's waitUntil), so a parent isn't kept waiting for it.
  */
-export type Env = { db: Db; now?: number; ip?: string; captcha?: Captcha; mail?: Mailer; push?: Pusher; google?: Google; later?: (p: Promise<unknown>) => void };
+export type Env = { db: Db; now?: number; ip?: string; captcha?: Captcha; mail?: Mailer; push?: Pusher; google?: Google; pepper?: string; later?: (p: Promise<unknown>) => void };
 type Ctx = {
   db: Db; now: number; ip: string; origin: string; req: Request; p: string[]; q: URLSearchParams; body: any; captcha: Captcha; mail: Mailer | null;
-  push: Pusher | null; google: Google | null; later: (p: Promise<unknown>) => void;
+  push: Pusher | null; google: Google | null; pepper: string | null; later: (p: Promise<unknown>) => void;
 };
 
 /** Sign in with Google: who a Google account is, from the code Google sends back after the parent picks one. */
@@ -116,7 +120,7 @@ export function googleSignIn(clientId?: string, secret?: string): Google | undef
     },
   };
 }
-type Parent = { id: string; email: string; name: string; familyId: string; role: string; photo: string | null; emailAlerts: boolean; weeklyEmail: boolean };
+type Parent = { id: string; email: string; name: string; familyId: string; role: string; photo: string | null; emailAlerts: boolean; weeklyEmail: boolean; passcodeVersion: number };
 type Result = [number, unknown];
 type Route = [string, RegExp, "none" | "parent" | "device" | "either", (c: Ctx, who: any) => Promise<Result>];
 
@@ -283,12 +287,12 @@ async function newSession(c: Ctx, parentId: string): Promise<string> {
 async function parentFor(c: Ctx): Promise<Parent> {
   const hash = await sha256(bearer(c.req));
   const r = await c.db.first(
-    `SELECT p.id, p.email, p.name, p.photo, p.email_alerts, p.weekly_email, m.family_id, m.role, s.last_used FROM sessions s
+    `SELECT p.id, p.email, p.name, p.photo, p.email_alerts, p.weekly_email, p.passcode_version, m.family_id, m.role, s.last_used FROM sessions s
      JOIN parents p ON p.id = s.parent_id JOIN members m ON m.parent_id = p.id WHERE s.token_hash = ?`, hash);
   if (!r || r.last_used < c.now - KEEP.sessions) throw new HttpError(401, "Please sign in again.");
   if (c.now - r.last_used > HOUR) await c.db.run("UPDATE sessions SET last_used = ? WHERE token_hash = ?", c.now, hash);
   return { id: r.id, email: r.email, name: r.name, familyId: r.family_id, role: r.role, photo: r.photo ?? null,
-    emailAlerts: !!r.email_alerts, weeklyEmail: !!r.weekly_email };
+    emailAlerts: !!r.email_alerts, weeklyEmail: !!r.weekly_email, passcodeVersion: r.passcode_version ?? 0 };
 }
 
 async function deviceFor(c: Ctx): Promise<Row> {
@@ -802,10 +806,43 @@ async function signOut(c: Ctx): Promise<Result> {
 }
 
 const meJson = (who: Parent) => ({ id: who.id, email: who.email, name: who.name, role: who.role, photo: who.photo,
-  emailAlerts: who.emailAlerts, weeklyEmail: who.weeklyEmail });
+  emailAlerts: who.emailAlerts, weeklyEmail: who.weeklyEmail, passcodeVersion: who.passcodeVersion });
 
 async function me(c: Ctx, who: Parent): Promise<Result> {
   return [200, { me: meJson(who) }];
+}
+
+/**
+ * A parent's passcode for opening ReThink, carried over to each phone they sign in on. Only a slow, salted hash is
+ * kept, of the passcode keyed with a secret that isn't in the database: four digits alone would be quick to try one by
+ * one from a copy of the database. Off (each phone keeps its own, as before) until that secret is set.
+ */
+async function passcodeKey(c: Ctx, code: unknown): Promise<string> {
+  if (!c.pepper) throw new HttpError(503, "Passcodes don't carry over between phones yet.");
+  if (typeof code !== "string" || !/^\d{4}$/.test(code)) throw new HttpError(400, "A passcode is 4 digits.");
+  return hmac(c.pepper, "passcode:" + code);
+}
+
+/** A phone's new passcode (just made, or changed): the other phones take it at their next look (passcodeVersion). */
+async function setPasscode(c: Ctx, who: Parent): Promise<Result> {
+  const stored = await hashPassword(await passcodeKey(c, c.body.passcode));
+  await c.db.run("UPDATE parents SET passcode_hash = ?, passcode_version = passcode_version + 1 WHERE id = ?", stored, who.id);
+  const r = await c.db.first("SELECT passcode_version FROM parents WHERE id = ?", who.id);
+  return [200, { version: r?.passcode_version ?? 0 }];
+}
+
+/** Is this the passcode? From a phone just signed in on, or one whose passcode was changed on another. 10 wrong an hour. */
+async function checkPasscode(c: Ctx, who: Parent): Promise<Result> {
+  const key = await passcodeKey(c, c.body.passcode);
+  const tries = "passcode:" + who.id;
+  if (await tooMany(c, tries, 10, HOUR)) throw new HttpError(429, "Too many tries. Try again in an hour, or choose a new passcode.");
+  const r = await c.db.first("SELECT passcode_hash, passcode_version FROM parents WHERE id = ?", who.id);
+  if (!r?.passcode_hash) throw new HttpError(404, "There's no passcode to check yet.");
+  if (!(await verifyPassword(key, r.passcode_hash))) {
+    await failed(c, tries);
+    throw new HttpError(403, "Wrong passcode. Try again.");
+  }
+  return [200, { ok: true, version: r.passcode_version }];
 }
 
 /**
@@ -2032,6 +2069,8 @@ const ROUTES: Route[] = [
   ["PUT", /^\/v1\/me\/push$/, "parent", setMyPush],
   ["DELETE", /^\/v1\/me\/push$/, "parent", setMyPush],
   ["PUT", /^\/v1\/me\/photo$/, "parent", setMyPhoto],
+  ["PUT", /^\/v1\/me\/passcode$/, "parent", setPasscode],
+  ["POST", /^\/v1\/me\/passcode\/check$/, "parent", checkPasscode],
   ["DELETE", /^\/v1\/me\/photo$/, "parent", removeMyPhoto],
   ["GET", new RegExp(`^/v1/photos/${ID}$`), "either", getPhoto],
   ["GET", /^\/v1\/family$/, "parent", family],
@@ -2122,7 +2161,7 @@ export async function handle(req: Request, env: Env): Promise<Response | null> {
     const c: Ctx = {
       db: env.db, now: env.now ?? Date.now(), ip: ipKey(env.ip ?? "unknown"), origin: url.origin, req,
       p: url.pathname.match(re)!.slice(1), q: url.searchParams, body, captcha: env.captcha ?? turnstile(), mail: env.mail ?? null,
-      push: env.push ?? null, google: env.google ?? null, later: env.later ?? ((p) => { p.catch((e) => console.error("after answering:", e)); }),
+      push: env.push ?? null, google: env.google ?? null, pepper: env.pepper || null, later: env.later ?? ((p) => { p.catch((e) => console.error("after answering:", e)); }),
     };
     const who = auth === "parent" ? await parentFor(c) : auth === "device" ? await deviceFor(c)
       : auth === "either" ? (bearer(req).startsWith("s_") ? await parentFor(c) : await deviceFor(c)) : null;

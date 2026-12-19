@@ -383,13 +383,22 @@ enum Appearance {
     static var choice: String { UserDefaults.standard.string(forKey: key) ?? "system" }
     static var style: UIUserInterfaceStyle { choice == "light" ? .light : choice == "dark" ? .dark : .unspecified }
 
-    /// Every window takes the choice; [animated]: the whole screen cross-fades into it.
+    /// Every window takes the choice; [animated]: the screen fades from the old look to the new. A still picture of
+    /// the screen as it was is laid over it while everything changes underneath at once, then faded away, so nothing
+    /// is redrawn mid-fade (a live cross-fade left iOS's glass bars and the band patchy for a moment).
     @MainActor static func apply(animated: Bool = false) {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows where window.overrideUserInterfaceStyle != style {
-                if animated && !UIAccessibility.isReduceMotionEnabled {
-                    UIView.transition(with: window, duration: 0.3, options: [.transitionCrossDissolve, .allowAnimatedContent]) {
-                        window.overrideUserInterfaceStyle = style
+                if animated, !UIAccessibility.isReduceMotionEnabled, !window.isHidden,
+                   let still = window.snapshotView(afterScreenUpdates: false) {
+                    still.frame = window.bounds
+                    still.isUserInteractionEnabled = false
+                    window.addSubview(still)
+                    window.overrideUserInterfaceStyle = style
+                    UIView.animate(withDuration: 0.35, delay: 0.05, options: [.curveEaseInOut]) {
+                        still.alpha = 0
+                    } completion: { _ in
+                        still.removeFromSuperview()
                     }
                 } else {
                     window.overrideUserInterfaceStyle = style
