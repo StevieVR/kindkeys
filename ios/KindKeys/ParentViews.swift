@@ -191,7 +191,7 @@ struct HomeBand: ViewModifier {
                     .font(.subheadline).foregroundStyle(.white.opacity(0.72))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 16) // in line with the logo, which the bar keeps 16 points in
             .padding(.top, 4)
             .padding(.bottom, 18)
             .accessibilityElement(children: .combine)
