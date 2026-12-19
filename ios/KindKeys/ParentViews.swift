@@ -313,6 +313,7 @@ private struct PageBackdrop: UIViewRepresentable {
     final class Installer: UIView {
         private weak var nav: UINavigationController?
         private weak var backdrop: Backdrop?
+        private weak var cover: CornerCover?
         var depth = 0 {
             didSet {
                 // A page opening from Family: once its slide has started, fade the band's colour out along with it.
@@ -330,8 +331,10 @@ private struct PageBackdrop: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if window == nil {
-                // Family has gone behind a page: what's behind is the pages' grey (for pages opening from that one).
+                // Family has gone behind a page (or another tab): the pages' grey behind, and no corners covered.
                 backdrop?.top.alpha = 0
+                hiding?.cancel()
+                cover?.alpha = 0
                 return
             }
             install()
@@ -347,17 +350,33 @@ private struct PageBackdrop: UIViewRepresentable {
             nav.view.insertSubview(b, at: 0)
             self.nav = nav
             backdrop = b
+            // And the screen's top corners, filled on top of everything while a slide shows Family's corners.
+            if let w = window {
+                let c = CornerCover()
+                c.frame = w.bounds
+                c.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                c.alpha = 0
+                w.addSubview(c)
+                cover = c
+            }
         }
 
         /// The band's colour to [alpha] along with the slide under way, or at once with none ([tries]: looks again on
-        /// the next turns first, for a slide about to start).
+        /// the next turns first, for a slide about to start). The corner cover follows it, then goes once the slide and
+        /// iOS's rounded corners after it are over.
         private func follow(to alpha: CGFloat, tries: Int = 0) {
             guard let top = backdrop?.top else { return }
+            let cover = self.cover
+            if let cover { cover.superview?.bringSubviewToFront(cover) }
             guard let slide = nav?.transitionCoordinator, slide.isAnimated else {
                 if tries > 0 {
                     DispatchQueue.main.async { [weak self] in self?.follow(to: alpha, tries: tries - 1) }
                 } else {
                     top.alpha = alpha
+                    // No slide to follow (or iOS didn't say): Family coming on screen gets its corners covered for
+                    // as long as a slide back and the rounded corners after it last.
+                    cover?.alpha = alpha
+                    if alpha > 0 { hideCover(after: 0.9) }
                 }
                 return
             }
@@ -367,9 +386,31 @@ private struct PageBackdrop: UIViewRepresentable {
                 slide.containerView.insertSubview(b, at: 0)
             }
             top.alpha = 1 - alpha
-            slide.animate(alongsideTransition: { _ in top.alpha = alpha }, completion: { context in
+            cover?.alpha = 1 - alpha
+            slide.animate(alongsideTransition: { _ in
+                top.alpha = alpha
+                cover?.alpha = alpha
+            }, completion: { [weak self] context in
                 top.alpha = context.isCancelled ? 1 - alpha : alpha
+                if context.isCancelled || alpha == 0 {
+                    cover?.alpha = 0
+                } else {
+                    cover?.alpha = 1
+                    self?.hideCover(after: 0.6) // iOS rounds Family's corners for about 0.4 s after it's back
+                }
             })
+        }
+
+        private var hiding: DispatchWorkItem?
+
+        private func hideCover(after seconds: Double) {
+            hiding?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let cover = self?.cover else { return }
+                UIView.animate(withDuration: 0.15) { cover.alpha = 0 }
+            }
+            hiding = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
         }
 
         private func navigation() -> UINavigationController? {
@@ -379,6 +420,37 @@ private struct PageBackdrop: UIViewRepresentable {
                 r = next
             }
             return nil
+        }
+    }
+
+    /**
+     * The screen's two top corners in the band's colour, on top of the pages while Family is showing. After Family
+     * slides back, iOS keeps its page's corners rounded a moment longer, a little rounder than the screen's own, and
+     * the thin curve between them showed white (measured in the user's recording: about 0.4 s, round 61 points).
+     * Only the corners are drawn, outside a curve rounder still, so it never reaches the logo or the buttons.
+     */
+    final class CornerCover: UIView {
+        private static let radius: CGFloat = 66
+        private let shape = CAShapeLayer()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = BandColors.uiShade
+            shape.fillRule = .evenOdd
+            layer.mask = shape
+            accessibilityElementsHidden = true
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let r = Self.radius
+            let box = CGRect(x: 0, y: 0, width: bounds.width, height: r + 10)
+            let path = UIBezierPath(rect: box)
+            path.append(UIBezierPath(roundedRect: box, byRoundingCorners: [.topLeft, .topRight], cornerRadii: CGSize(width: r, height: r)))
+            shape.frame = bounds
+            shape.path = path.cgPath
         }
     }
 
