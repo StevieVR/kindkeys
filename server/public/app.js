@@ -908,15 +908,6 @@ function countUp(el, to, format) {
   requestAnimationFrame(step);
 }
 
-/** Brings a title in a word at a time, each rising out of a soft blur (the sign-in page's, once). */
-function revealWords(el) {
-  if (still()) return;
-  const words = el.textContent.split(/(\s+)/).filter(Boolean);
-  el.replaceChildren(...words.map((w) => (/^\s+$/.test(w) ? w : h("span", { class: "word" }, w))));
-  el.querySelectorAll(".word").forEach((s, i) => s.animate([{ opacity: 0, transform: "translateY(.25em)", filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }],
-    { duration: 640, delay: 120 + i * 80, easing: IOS_EASE, fill: "backwards" }));
-}
-
 /** Empties a text box by letting what's typed blur and drift apart, as after a wrong password. */
 function dissolveClear(input) {
   if (!input.value) return;
@@ -1159,21 +1150,7 @@ function authPage(mode = "signin", sentTo = "", account = null, problem = "") {
       mode === "verify" ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); authPage("signup", sentTo, account); } }, "Use a different email") : null)));
   (mode === "signup" ? name : mode === "code" || mode === "verify" ? code : email).focus({ preventScroll: true });
   if (problem) { err.textContent = problem; err.hidden = false; }
-  if (!titleShown) {
-    // Opening the website: the logo settles in, the title appears word by word, and the rest rises in after it.
-    titleShown = true;
-    if (mode === "signin") revealWords($app.querySelector("h1"));
-    const page = $app.querySelector(".center-page");
-    if (page && !still()) {
-      page.querySelector(".logo")?.animate([{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "none" }],
-        { duration: 620, easing: "cubic-bezier(.34, 1.5, .64, 1)", fill: "backwards" });
-      [...page.children].filter((el) => !el.matches(".logo, h1")).forEach((el, i) => el.animate(
-        [{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }],
-        { duration: 520, delay: 180 + i * 70, easing: IOS_EASE, fill: "backwards" }));
-    }
-  }
 }
-let titleShown = false;
 
 // ---- Sign in with Google -------------------------------------------------------------------------
 // The page goes to Google through the server, and comes back with a one-time code, which is swapped for a sign-in

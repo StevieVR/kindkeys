@@ -156,6 +156,10 @@ class Prefs(context: Context) {
     var locked: Boolean
         get() = sp.getBoolean("locked", false)
         set(v) = sp.edit().putBoolean("locked", v).apply()
+    /** Whether the server has Sign in with Google set up, as it said last time. */
+    var googleOn: Boolean
+        get() = sp.getBoolean("google_on", false)
+        set(v) = sp.edit().putBoolean("google_on", v).apply()
     /** Until when the extra time a parent last gave runs (ms): till then it works through downtime and routines too. */
     var bonusUntil: Long
         get() = sp.getLong("bonus_until", 0)

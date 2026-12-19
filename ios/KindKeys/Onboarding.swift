@@ -87,7 +87,8 @@ struct AccountFormView: View {
     /// The box for agreeing to the terms, which has to be ticked before an account can be made.
     @State private var agreed = false
     /// Whether the server has Sign in with Google set up.
-    @State private var googleOn = false
+    /// Whether Sign in with Google is set up, as last time at first, so its button is there from the start.
+    @AppStorage("auth.googleOn") private var googleOn = false
     @Environment(\.webAuthenticationSession) private var webAuth
     @Environment(\.colorScheme) private var scheme
     @FocusState private var focus: Field?
@@ -223,7 +224,7 @@ struct AccountFormView: View {
         }
         .onAppear { focus = mode == .signUp ? .name : .email }
         .task {
-            if let o: AuthOptions = try? await SharedStore.shared.api.get("/v1/auth/options", token: nil) { withAnimation(.smooth) { googleOn = o.google } }
+            if let o: AuthOptions = try? await SharedStore.shared.api.get("/v1/auth/options", token: nil) { googleOn = o.google }
         }
     }
 

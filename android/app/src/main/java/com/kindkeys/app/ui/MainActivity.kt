@@ -209,10 +209,15 @@ class MainActivity : IosActivity() {
             }
         }
         // Sign in with Google, once it's set up on the server. A new account with it needs the box ticked too.
-        val or = View(this).apply { visibility = View.GONE }.also { p.add(it, bottom = 10) } // a small gap, no "or" line
-        val google = googleButton { startGoogle(signUp, agree?.isChecked == true) }.apply { visibility = View.GONE }.also { p.add(it) }
+        // (Shown at once if it was there last time, rather than popping in when the server answers.)
+        val shown = if (prefs.googleOn) View.VISIBLE else View.GONE
+        val or = View(this).apply { visibility = shown }.also { p.add(it, bottom = 10) } // a small gap, no "or" line
+        val google = googleButton { startGoogle(signUp, agree?.isChecked == true) }.apply { visibility = shown }.also { p.add(it) }
         bg({ prefs.api.get("/v1/auth/options") }) { r ->
-            if (r.getOrNull()?.optBoolean("google") == true) { or.visibility = View.VISIBLE; google.visibility = View.VISIBLE }
+            val on = r.getOrNull()?.optBoolean("google") ?: return@bg
+            prefs.googleOn = on
+            val v = if (on) View.VISIBLE else View.GONE
+            or.visibility = v; google.visibility = v
         }
         agree?.let { box -> go.enabled(false); google.enabled(false); box.setOnCheckedChangeListener { _, on -> go.enabled(on); google.enabled(on) } }
         if (problem != null) err.showError(problem)

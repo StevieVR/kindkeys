@@ -300,7 +300,6 @@ dialog h1.large { font-size: 24px !important; margin: 0 0 16px; }
 
 /* ---- Small movements (app.js): toasts, a drawn tick, popping numbers, loading shapes and shimmering words.
    Each stands still with Reduce Motion. ---- */
-.word { display: inline-block; }
 .btn.small.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .btn.small.with-icon .mark { display: grid; place-items: center; height: 1lh; }
 .btn .mark { display: grid; place-items: center; }
