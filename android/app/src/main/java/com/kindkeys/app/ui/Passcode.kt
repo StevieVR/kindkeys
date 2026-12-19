@@ -151,7 +151,7 @@ object PasscodeSync {
                 p.passcodeVersion = r.optInt("version", 0)
                 p.serverPasscodeVersion = p.passcodeVersion
             } catch (e: ApiException) {
-                if ((e.code == 503 || e.code == 400) && unsent == code) unsent = null // not taken: this phone keeps its own
+                if ((e.code == 503 || e.code == 404 || e.code == 400) && unsent == code) unsent = null // not taken (an older server, or off): this phone keeps its own
             } catch (_: Exception) {}
         }.start()
     }

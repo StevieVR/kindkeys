@@ -154,8 +154,8 @@ enum PasscodeSync {
                 if unsent == code { unsent = nil }
                 store.passcodeVersion = r.version
                 store.serverPasscodeVersion = r.version
-            } catch let e as ApiError where e.status == 503 || e.status == 400 {
-                if unsent == code { unsent = nil } // not taken (the server's side is off): this phone keeps its own
+            } catch let e as ApiError where e.status == 503 || e.status == 404 || e.status == 400 {
+                if unsent == code { unsent = nil } // not taken (an older server, or its side is off): this phone keeps its own
             } catch {}
         }
     }
