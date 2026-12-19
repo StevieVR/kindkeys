@@ -1,4 +1,5 @@
 import CoreLocation
+import UIKit
 import XCTest
 
 /// A parent setting up ReThink on their iPhone, with screenshots of each screen: creating an account,
@@ -145,7 +146,7 @@ final class ReThinkParentTests: XCTestCase {
             sleep(1)
         }
 
-        // Dark mode, chosen in Settings › Appearance: the band turns white.
+        // Dark mode, chosen in Settings › Appearance: the band turns the rows' grey.
         app.tabBars.buttons["Settings"].tap()
         sleep(1)
         let appearance = app.buttons["settings.appearance"].firstMatch
@@ -159,12 +160,34 @@ final class ReThinkParentTests: XCTestCase {
                 shot("parent-settings-dark")
                 familyTop()
                 shot("parent-family-dark")
+                bandIsDark("in dark mode")
                 let alex = app.buttons["family.child.Alex"]
                 if alex.waitForExistence(timeout: 5) {
                     press(alex)
                     sleep(2)
                     shot("parent-child-dark")
                 }
+            }
+        }
+
+        // Back to light on Settings, then straight to Family: the band was drawn white here once (it still thought it
+        // was dark mode while being drawn in light).
+        familyTop()
+        app.tabBars.buttons["Settings"].tap()
+        sleep(1)
+        if appearance.waitForExistence(timeout: 5) {
+            press(appearance)
+            sleep(1)
+            let light = app.buttons["Light"].firstMatch
+            if light.waitForExistence(timeout: 3) {
+                light.tap()
+                sleep(1)
+                app.tabBars.buttons["Family"].tap()
+                usleep(300_000)
+                bandIsDark("just after switching from Settings, back in light mode")
+                sleep(1)
+                shot("parent-family-light-again")
+                bandIsDark("back in light mode")
             }
         }
 
@@ -183,6 +206,26 @@ final class ReThinkParentTests: XCTestCase {
             }
             shot("parent-search")
         }
+    }
+
+    /// Fails if the band at the top of Family is drawn light (it's near-black, or the rows' grey in dark mode):
+    /// a point at its left edge, below the "ReThink" row, where nothing is written.
+    private func bandIsDark(_ when: String) {
+        let image = XCUIScreen.main.screenshot().image
+        guard let cg = image.cgImage else { return }
+        let scale = image.scale
+        let x = Int(4 * scale), y = Int(150 * scale)
+        var px = [UInt8](repeating: 0, count: 4)
+        let drawn: Bool = px.withUnsafeMutableBytes { buffer in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: -CGFloat(x), y: -CGFloat(cg.height - y - 1), width: CGFloat(cg.width), height: CGFloat(cg.height)))
+            return true
+        }
+        guard drawn else { return }
+        let brightness = (Double(px[0]) + Double(px[1]) + Double(px[2])) / 3 / 255
+        XCTAssertLessThan(brightness, 0.4, "Family's band is light (\(brightness)) \(when)")
     }
 
     /// The Family tab at its top: the tab, then back until its search button shows.

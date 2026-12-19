@@ -116,9 +116,17 @@ struct FamilyTab: View {
 
 /// ReThink's band at the top of Family: near-black, and in dark mode the grey of the rows (the children's), as the
 /// user chose after trying white. White words on it either way, and a white clock.
+///
+/// One colour that picks its shade where it's drawn, never white. It used to be chosen from the page's light or dark
+/// setting and then drawn as the rows' grey, which takes its own shade from the screen: after the theme was changed on
+/// Settings, Family could still be marked dark while being drawn light, and the rows' grey in light is white.
 struct BandColors {
-    let scheme: ColorScheme
-    var band: Color { scheme == .dark ? Color(uiColor: .secondarySystemGroupedBackground) : Color(white: 0.07) }
+    private static let shade = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.secondarySystemGroupedBackground.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
+            : UIColor(white: 0.07, alpha: 1)
+    })
+    var band: Color { Self.shade }
     var ink: Color { .white }
     var faint: Color { .white.opacity(0.7) }
 }
@@ -142,13 +150,12 @@ struct HomeBand: ViewModifier {
     let familyName: String
     let me: Me?
     @EnvironmentObject private var model: AppModel
-    @Environment(\.colorScheme) private var scheme
     @State private var barHeight: CGFloat = 44
     @State private var searchDown = false
     @State private var pictureDown = false
 
     func body(content: Content) -> some View {
-        let c = BandColors(scheme: scheme)
+        let c = BandColors()
         let banded = content
             .contentMargins(.top, 0, for: .scrollContent)
             .navigationBarTitleDisplayMode(.inline)
