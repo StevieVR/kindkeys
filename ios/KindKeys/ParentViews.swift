@@ -114,7 +114,7 @@ struct FamilyTab: View {
 }
 
 
-/// ReThink's band at the top of Family and of a child's page: near-black, and white in dark mode (the user's choice),
+/// ReThink's band at the top of Family: near-black, and white in dark mode (the user's choice),
 /// with the words on it in the other colour, and the clock and bar buttons to match.
 struct BandColors {
     let scheme: ColorScheme
@@ -166,26 +166,6 @@ struct BandTop<Below: View>: ViewModifier {
             barred.scrollEdgeEffectHidden(true, for: .top) // no blur under the bar either: the band is there, solid
         } else {
             barred
-        }
-    }
-}
-
-/// The band on a page when [on], with the bar's title hidden (the band already says it).
-struct BandIfOn<Below: View>: ViewModifier {
-    let on: Bool
-    @ViewBuilder let below: (BandColors) -> Below
-
-    func body(content: Content) -> some View {
-        if !on {
-            content
-        } else if #available(iOS 26.0, *) {
-            content.modifier(BandTop(below: below)).toolbar {
-                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }.sharedBackgroundVisibility(.hidden)
-            }
-        } else {
-            content.modifier(BandTop(below: below)).toolbar {
-                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-            }
         }
     }
 }
@@ -583,7 +563,7 @@ struct ChildDetailView: View {
     var body: some View {
         List {
             if let detail, let policy = Binding($policy) {
-                if !Self.withBand { header(detail.child) }
+                header(detail.child)
                 screenTime(detail)
                 phones(detail)
                 if !detail.requests.isEmpty {
@@ -614,7 +594,6 @@ struct ChildDetailView: View {
         .animation(.smooth, value: detail == nil) // the page fades in if it had to load
         .navigationTitle(detail?.child.name ?? listed?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .modifier(BandIfOn(on: Self.withBand) { c in band(c) })
         .toolbar {
             // There from the start (rather than appearing once the page loads), usable once it has.
             ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true }.disabled(detail == nil) }
@@ -656,33 +635,6 @@ struct ChildDetailView: View {
 
     /// While the page loads (the first time it's opened, before it's been fetched): iOS's spinner.
     private var loading: some View { LoadingRow() }
-
-    /// The band at the top of the page, as on Family: tried for the user to see (Self.withBand turns it off).
-    static let withBand = true
-
-    /// On the band: the child's picture (tap it to change it), their name and age and how many phones they have.
-    private func band(_ c: BandColors) -> some View {
-        let child = detail?.child ?? listed
-        let name = child?.name ?? ""
-        let phones = child?.devices?.count ?? 0
-        let parts = [child?.age.map { "Age \($0)" }, phones == 0 ? nil : phones == 1 ? "1 phone" : "\(phones) phones"].compactMap { $0 }
-        return HStack(spacing: 14) {
-            Button { editing = true } label: {
-                Avatar(name: name, size: 56, photo: child?.photo)
-                    .overlay(Circle().stroke(c.ink.opacity(c.scheme == .dark ? 0.12 : 0.85), lineWidth: 1.5))
-            }
-            .buttonStyle(.plain)
-            .disabled(detail == nil)
-            .accessibilityLabel("Edit \(name)'s Profile")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.title3.weight(.semibold)).foregroundStyle(c.ink)
-                if !parts.isEmpty {
-                    Text(parts.joined(separator: " · ")).font(.subheadline).foregroundStyle(c.faint)
-                }
-            }
-            .accessibilityElement(children: .combine)
-        }
-    }
 
     // MARK: Sections
 
