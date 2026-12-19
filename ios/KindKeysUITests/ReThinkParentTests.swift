@@ -145,21 +145,6 @@ final class ReThinkParentTests: XCTestCase {
             sleep(1)
         }
 
-        // Search, from the top of Family (Alex's page is still open there): a setting.
-        let search = app.buttons["family.search"].firstMatch
-        familyTop()
-        if search.waitForExistence(timeout: 5) {
-            search.tap()
-            sleep(2)
-            let field = app.searchFields.firstMatch
-            if field.waitForExistence(timeout: 3) {
-                if !((field.value(forKey: "hasKeyboardFocus") as? Bool) ?? false) { field.tap() }
-                field.typeText("web")
-                sleep(1)
-            }
-            shot("parent-search")
-        }
-
         // Dark mode, chosen in Settings › Appearance: the band turns white.
         app.tabBars.buttons["Settings"].tap()
         sleep(1)
@@ -181,6 +166,22 @@ final class ReThinkParentTests: XCTestCase {
                     shot("parent-child-dark")
                 }
             }
+        }
+
+        // Search, from the top of Family (a child's page may still be open there): a setting. Last, as
+        // the keyboard it brings up stays over the tab bar.
+        let search = app.buttons["family.search"].firstMatch
+        familyTop()
+        if search.waitForExistence(timeout: 5) {
+            search.tap()
+            sleep(2)
+            let field = app.searchFields.firstMatch
+            if field.waitForExistence(timeout: 3) {
+                if !((field.value(forKey: "hasKeyboardFocus") as? Bool) ?? false) { field.tap() }
+                field.typeText("web")
+                sleep(1)
+            }
+            shot("parent-search")
         }
     }
 

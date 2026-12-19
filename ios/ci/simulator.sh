@@ -289,7 +289,7 @@ if [ "$FLOW" = true ]; then
     n=0
     while true; do
       sleep 30
-      pid=$(pgrep -f "/KindKeys.app/KindKeys$" | head -1)
+      pid=$(pgrep -f "KindKeys\.app/KindKeys( |$)" | head -1) # its launch arguments follow it
       [ -n "$pid" ] || continue
       cpu=$(ps -o %cpu= -p "$pid" | tr -d " ")
       echo "$(date +%T) cpu $cpu" >> "$OUT/samples/cpu.txt"
