@@ -321,7 +321,86 @@ struct Shimmer: ViewModifier {
     }
 }
 
+/// A button that dims a little while it's held, as iOS's own do.
+struct PressFade: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// While a page loads: iOS's own spinner in the middle, after a moment (a quick load shows nothing at all), fading in.
+/// It took the place of grey shapes shaped like the rows to come, which the user found looked bad on the iPhone.
+struct LoadingRow: View {
+    @State private var shown = false
+
+    var body: some View {
+        ProgressView()
+            .controlSize(.large)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 48)
+            .opacity(shown ? 1 : 0)
+            .listRowBackground(Color.clear)
+            .accessibilityLabel("Loading")
+            .task {
+                try? await Task.sleep(for: .milliseconds(300))
+                withAnimation(.easeIn(duration: 0.2)) { shown = true }
+            }
+    }
+}
+
+/// The top of a page on frosted glass, as on the Map tab: what scrolls under the bar is blurred and washed with the
+/// page's colour, the frost running up under the clock and thinning to nothing a little below the bar.
+struct FrostedTop: ViewModifier {
+    func body(content: Content) -> some View {
+        let frosted = content.overlay(alignment: .top) {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(LinearGradient(colors: [Color.onInk.opacity(0.7), Color.onInk.opacity(0.3)], startPoint: .top, endPoint: .bottom))
+                .mask {
+                    VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                    }
+                }
+                .frame(height: 18)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        if #available(iOS 26.0, *) {
+            frosted.scrollEdgeEffectHidden(true, for: .top) // the frost instead of iOS's own blur
+        } else {
+            frosted
+        }
+    }
+}
+
+/// Light, dark, or as the iPhone is: the parent's choice in Settings › Appearance, for all of ReThink's windows.
+enum Appearance {
+    static let key = "appearance"
+    static var choice: String { UserDefaults.standard.string(forKey: key) ?? "system" }
+    static var style: UIUserInterfaceStyle { choice == "light" ? .light : choice == "dark" ? .dark : .unspecified }
+
+    /// Every window takes the choice; [animated]: the whole screen cross-fades into it.
+    @MainActor static func apply(animated: Bool = false) {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows where window.overrideUserInterfaceStyle != style {
+                if animated && !UIAccessibility.isReduceMotionEnabled {
+                    UIView.transition(with: window, duration: 0.3, options: [.transitionCrossDissolve, .allowAnimatedContent]) {
+                        window.overrideUserInterfaceStyle = style
+                    }
+                } else {
+                    window.overrideUserInterfaceStyle = style
+                }
+            }
+        }
+    }
+}
+
 extension View {
+    func frostedTop() -> some View { modifier(FrostedTop()) }
     func shimmer() -> some View { modifier(Shimmer()) }
     /// Grey shapes in place of the words while something loads, a light passing over them; read as one thing.
     func placeholderLook() -> some View {

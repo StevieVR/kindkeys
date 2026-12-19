@@ -114,6 +114,7 @@ final class LockWindow {
         let fresh = window == nil
         let w = window ?? UIWindow(windowScene: scene)
         w.windowLevel = .normal + 1
+        w.overrideUserInterfaceStyle = Appearance.style
         let root: AnyView
         switch k {
         case .cover: root = AnyView(LockCover())
@@ -299,9 +300,13 @@ struct PasscodeView: View {
         .alert("Unlock with \(bio?.name ?? "Face ID")?", isPresented: $offerBiometrics) {
             Button("Not Now", role: .cancel) { finish() }
             Button("Turn On") {
+                // The passcode screen goes first and Face ID asks over ReThink: asked here, the screen came back for
+                // the moment Face ID took, then faded away a second time.
+                let reason = "Turn on \(bio?.name ?? "Face ID") for ReThink"
+                finish()
                 Task {
-                    if await Biometrics.ask(reason: "Turn on \(bio?.name ?? "Face ID") for ReThink") { store.biometricUnlock = true }
-                    finish()
+                    try? await Task.sleep(for: .milliseconds(300))
+                    if await Biometrics.ask(reason: reason) { SharedStore.shared.biometricUnlock = true }
                 }
             }
         } message: {

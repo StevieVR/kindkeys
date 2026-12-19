@@ -139,16 +139,12 @@ struct HistoryView: View {
                     Section { Button("Show More") { Task { await load(before: items.last?.at) } } }
                 }
             } else {
-                Section {
-                    ForEach(0..<6, id: \.self) { _ in
-                        ActivityRow(item: ActivityItem(id: 0, kind: kind.rawValue, at: Date().timeIntervalSince1970 * 1000, title: "A website you know",
-                                                       detail: "A page's title", appName: "Chrome", appPackage: nil)).placeholderLook()
-                    }
-                }
+                LoadingRow()
             }
         }
         .navigationTitle("History")
         .navigationBarTitleDisplayMode(.inline)
+        .animation(.smooth, value: items == nil) // the list fades in once it's loaded
         .task(id: kind) { items = nil; await load() }
         .refreshable { await load() }
     }
@@ -218,13 +214,12 @@ struct DayTimelineView: View {
                     Section(part.id) { ForEach(part.items) { row($0) } }
                 }
             } else {
-                Section {
-                    ForEach(0..<5, id: \.self) { _ in SettingsRow(symbol: "mappin", title: "Somewhere they were", value: "9:41 AM").placeholderLook() }
-                }
+                LoadingRow()
             }
         }
         .navigationTitle(placesOnly ? "Location History" : "Timeline")
         .navigationBarTitleDisplayMode(.inline)
+        .animation(.smooth, value: items == nil) // the list fades in once it's loaded
         .task(id: back) { items = nil; await load() }
         .refreshable { await load() }
     }

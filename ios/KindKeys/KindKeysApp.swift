@@ -28,6 +28,7 @@ struct KindKeysApp: App {
                 .tint(.accent)
                 .toggleStyle(InkSwitchStyle())
                 .onOpenURL { model.open($0) }
+                .onAppear { Appearance.apply() } // light or dark, as chosen in Settings
                 .onReceive(NotificationCenter.default.publisher(for: .rethinkUnlinked)) { _ in
                     model.role = nil
                     LockWindow.shared.hide(animated: false)
@@ -64,11 +65,18 @@ final class AppModel: ObservableObject {
     /// A new parent is asked about notifications once they've created their passcode, not over it.
     private var notificationsAfterPasscode = false
 
+    /// The parent's tab: search can take them to Settings.
+    enum ParentTab: Hashable { case family, map, alerts, settings }
+    @Published var parentTab = ParentTab.family
+
     // A parent's view of the family.
     @Published var family: FamilyReply?
     @Published var alerts: [AlertItem] = []
     @Published var requests: [RequestItem] = []
     @Published var loadError: String?
+
+    /// Alerts no parent has opened yet (the "info" ones, such as a phone not checking in, aside).
+    var newAlerts: Int { alerts.filter { $0.seen != true && !$0.isInfo }.count }
 
     init() {
         role = store.role
@@ -270,11 +278,22 @@ final class AppModel: ObservableObject {
     }
 
     /// Saves what a parent did with an alert: opened it, saved it, or said whether it helped (nil: no answer).
+    /// Shown at once (the bookmark fills, the answer lights up), then saved; put back if saving fails.
     func reviewAlert(_ id: Int, _ body: [String: Any]) async {
         guard let token else { return }
+        let before = alerts.first { $0.id == id }
+        if let i = alerts.firstIndex(where: { $0.id == id }) {
+            withAnimation(.smooth(duration: 0.3)) {
+                if let saved = body["saved"] as? Bool { alerts[i].saved = saved }
+                if let seen = body["seen"] as? Bool { alerts[i].seen = seen }
+                if body.keys.contains("helpful") { alerts[i].helpful = body["helpful"] as? Bool }
+            }
+        }
         struct Reply: Codable { let alert: AlertItem }
-        if let r: Reply = try? await api.post("/v1/alerts/\(id)", method: "PATCH", token: token, json: body),
-           let i = alerts.firstIndex(where: { $0.id == id }) { alerts[i] = r.alert }
+        let r: Reply? = try? await api.post("/v1/alerts/\(id)", method: "PATCH", token: token, json: body)
+        guard let i = alerts.firstIndex(where: { $0.id == id }) else { return }
+        if let r { alerts[i] = r.alert }
+        else if let before { withAnimation(.smooth(duration: 0.3)) { alerts[i] = before } }
     }
 
     /// An alert opened: it's no longer new, here at once and for the family's other parents.

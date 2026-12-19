@@ -141,6 +141,50 @@ final class ReThinkParentTests: XCTestCase {
             press(me)
             sleep(2)
             shot("parent-profile")
+            app.navigationBars.buttons.firstMatch.tap()
+            sleep(1)
+        }
+
+        // Search, from the top of Family: a setting, then an alert's words.
+        app.tabBars.buttons["Family"].tap()
+        sleep(1)
+        let search = app.buttons["family.search"].firstMatch
+        if search.waitForExistence(timeout: 5) {
+            search.tap()
+            sleep(2)
+            let field = app.searchFields.firstMatch
+            if field.waitForExistence(timeout: 3) {
+                if !((field.value(forKey: "hasKeyboardFocus") as? Bool) ?? false) { field.tap() }
+                field.typeText("web")
+                sleep(1)
+            }
+            shot("parent-search")
+            app.navigationBars.buttons.firstMatch.tap()
+            sleep(1)
+        }
+
+        // Dark mode, chosen in Settings › Appearance: the band turns white.
+        app.tabBars.buttons["Settings"].tap()
+        sleep(1)
+        let appearance = app.buttons["settings.appearance"].firstMatch
+        if appearance.waitForExistence(timeout: 5) {
+            press(appearance)
+            sleep(1)
+            let dark = app.buttons["Dark"].firstMatch
+            if dark.waitForExistence(timeout: 3) {
+                dark.tap()
+                sleep(1)
+                shot("parent-settings-dark")
+                app.tabBars.buttons["Family"].tap()
+                sleep(1)
+                shot("parent-family-dark")
+                let alex = app.buttons["family.child.Alex"]
+                if alex.waitForExistence(timeout: 5) {
+                    press(alex)
+                    sleep(2)
+                    shot("parent-child-dark")
+                }
+            }
         }
     }
 

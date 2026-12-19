@@ -9,10 +9,11 @@ struct ParentRootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TabView {
+        TabView(selection: $model.parentTab) {
             FamilyTab()
                 .tint(.accent)
                 .tabItem { Label("Family", systemImage: "figure.2.and.child.holdinghands") }
+                .tag(AppModel.ParentTab.family)
             NavigationStack {
                 LiveMapView(title: "Map")
                     .navigationTitle("Map")
@@ -20,13 +21,17 @@ struct ParentRootView: View {
             }
             .tint(.accent)
             .tabItem { Label("Map", systemImage: "map") }
+            .tag(AppModel.ParentTab.map)
             AlertsTab()
                 .tint(.accent)
                 .tabItem { Label("Alerts", systemImage: "bell") }
-                .badge(model.alerts.filter { $0.receivedAt > (Date().timeIntervalSince1970 - 86400) * 1000 && !$0.isInfo }.count)
+                // The new ones, as the band on Family and the website's tab count them.
+                .badge(model.newAlerts)
+                .tag(AppModel.ParentTab.alerts)
             ParentSettingsTab()
                 .tint(.accent)
                 .tabItem { Label("Settings", systemImage: "gear") }
+                .tag(AppModel.ParentTab.settings)
         }
         .tint(Color.ink) // the tab bar: black, as the user chose
         .task {
@@ -53,22 +58,7 @@ struct FamilyTab: View {
                 if let error = model.loadError, model.family == nil {
                     Section { ErrorText(message: error) }
                 } else if model.family == nil {
-                    // While the family loads: rows shaped like the children's, a light passing over them.
-                    Section {
-                        ForEach(0..<2, id: \.self) { i in
-                            HStack(spacing: 14) {
-                                Circle().fill(Color(uiColor: .systemGray5)).frame(width: 48, height: 48)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(i == 0 ? "Child's name" : "Name").font(.headline)
-                                    Text(i == 0 ? "1 phone · 2 hr today" : "1 phone · 45 min today").font(.subheadline)
-                                }
-                                Spacer()
-                            }
-                            .padding(.vertical, 4)
-                            .placeholderLook()
-                        }
-                    }
-                    .accessibilityLabel("Loading")
+                    LoadingRow()
                 }
                 let sos = model.alerts.filter { $0.isSOS && $0.receivedAt > (Date().timeIntervalSince1970 - 86400) * 1000 }
                 if !sos.isEmpty {
@@ -111,9 +101,12 @@ struct FamilyTab: View {
                         .accessibilityIdentifier("family.addChild")
                 }
             }
+            .animation(.smooth, value: model.family == nil) // the family fades in once it's loaded
             .navigationTitle(model.family?.family.name ?? "Family")
             .modifier(HomeBand(familyName: model.family?.family.name ?? "Family", me: model.family?.me))
             .navigationDestination(for: String.self) { ChildDetailView(childId: $0, page: model.childPages[$0]) }
+            .navigationDestination(for: SearchRoute.self) { _ in FamilySearchView() }
+            .navigationDestination(for: ProfileRoute.self) { _ in MyProfilePage() }
             .refreshable { await model.refreshAll() }
             .sheet(isPresented: $addingChild) { AddChildView() }
         }
@@ -121,92 +114,161 @@ struct FamilyTab: View {
 }
 
 
+/// ReThink's band at the top of Family and of a child's page: near-black, and white in dark mode (the user's choice),
+/// with the words on it in the other colour, and the clock and bar buttons to match.
+struct BandColors {
+    let scheme: ColorScheme
+    var band: Color { scheme == .dark ? .white : Color(white: 0.07) }
+    /// Words and marks on the band.
+    var ink: Color { scheme == .dark ? .black : .white }
+    var faint: Color { ink.opacity(scheme == .dark ? 0.6 : 0.72) }
+    /// The bar's own scheme: dark over the black band (white clock), light over the white one.
+    var bar: ColorScheme { scheme == .dark ? .light : .dark }
+}
+
 /**
- * The top of the Family tab, as the user liked in a school app: a band in ReThink's colour (not blue) with the logo
- * and name and the parent's picture in the bar, then the family's name and today's date, all in white. The bar is
- * the real navigation bar, coloured, so the clock and battery turn white over it; the rest sits under it in the same
- * colour, and the page meets it with rounded top corners, staying put while the page scrolls beneath. (Pages opened
- * from here have the plain bar. Android tried it too, and the user had it taken off there.)
+ * The band under the bar, as the user liked in a school app: [below] on the band's colour, then the page's top edge
+ * curving up into it at both corners, staying put while the page scrolls beneath. The bar itself is see-through (but
+ * "visible", so it takes the band's colour scheme for the clock): the band is drawn by the page, up behind the bar, so it
+ * slides with the page when another page opens or closes. Coloured by the bar instead, it snapped across the whole top
+ * at once while the rest slid. (Android tried a band too, and the user had it taken off there.)
  */
+struct BandTop<Below: View>: ViewModifier {
+    @ViewBuilder let below: (BandColors) -> Below
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let c = BandColors(scheme: scheme)
+        let barred = content
+            .contentMargins(.top, 0, for: .scrollContent)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.clear, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(c.bar, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    below(c)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16) // in line with the bar's first item, which the bar keeps 16 points in
+                        .padding(.top, 4)
+                        .padding(.bottom, 18)
+                        .background(c.band.ignoresSafeArea(edges: .top)) // up behind the bar and the clock
+                    // Only the two corners are drawn: between them is the page itself, so rows scrolling up pass under
+                    // a curved edge rather than a strip that covers them.
+                    BandCorners(radius: 28)
+                        .fill(c.band)
+                        .frame(height: 28)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+        if #available(iOS 26.0, *) {
+            barred.scrollEdgeEffectHidden(true, for: .top) // no blur under the bar either: the band is there, solid
+        } else {
+            barred
+        }
+    }
+}
+
+/// The band on a page when [on], with the bar's title hidden (the band already says it).
+struct BandIfOn<Below: View>: ViewModifier {
+    let on: Bool
+    @ViewBuilder let below: (BandColors) -> Below
+
+    func body(content: Content) -> some View {
+        if !on {
+            content
+        } else if #available(iOS 26.0, *) {
+            content.modifier(BandTop(below: below)).toolbar {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }.sharedBackgroundVisibility(.hidden)
+            }
+        } else {
+            content.modifier(BandTop(below: below)).toolbar {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+            }
+        }
+    }
+}
+
+/// Opens Search, and the parent's own profile, from the top of Family.
+struct SearchRoute: Hashable {}
+struct ProfileRoute: Hashable {}
+
+/// The top of the Family tab: the logo and "ReThink" at the left of the bar, Search and the parent's picture (their
+/// profile) at the right; under it the family's name and how many alerts are new.
 struct HomeBand: ViewModifier {
     let familyName: String
     let me: Me?
     @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var scheme
 
-    /// ReThink's own colour for the band: near-black, and charcoal in dark mode so it still stands apart from the
-    /// page. Fixed from the page's light or dark, not left to each part: the bar is told it's dark (for the white
-    /// clock), and would otherwise take the charcoal in light mode too.
-    private var band: Color { scheme == .dark ? Color(white: 0.17) : Color(white: 0.07) }
-
     func body(content: Content) -> some View {
-        // The bar itself is see-through (but "visible", so it still takes the dark colour scheme for the white clock):
-        // the band is drawn by the page, up behind the bar, so it slides with the page when a child's page opens or
-        // closes. Coloured by the bar instead, the black snapped across the whole top at once while the rest slid.
-        let barred = content
-            .contentMargins(.top, 0, for: .scrollContent)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color.clear, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .safeAreaInset(edge: .top, spacing: 0) { below }
+        let c = BandColors(scheme: scheme)
+        let banded = content.modifier(BandTop { c in below(c) })
         // On iOS 26 each thing in a bar sits on its own piece of glass; here they're part of the band instead.
         if #available(iOS 26.0, *) {
-            // No blur under the bar either: the band is there, solid.
-            barred.scrollEdgeEffectHidden(true, for: .top).toolbar {
-                ToolbarItem(placement: .topBarLeading) { brand }.sharedBackgroundVisibility(.hidden)
+            banded.toolbar {
+                ToolbarItem(placement: .topBarLeading) { brand(c) }.sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }.sharedBackgroundVisibility(.hidden)
-                ToolbarItem(placement: .topBarTrailing) { picture }.sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .topBarTrailing) { search(c) }.sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .topBarTrailing) { picture(c) }.sharedBackgroundVisibility(.hidden)
             }
         } else {
-            barred.toolbar {
-                ToolbarItem(placement: .topBarLeading) { brand }
+            banded.toolbar {
+                ToolbarItem(placement: .topBarLeading) { brand(c) }
                 ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                ToolbarItem(placement: .topBarTrailing) { picture }
+                ToolbarItem(placement: .topBarTrailing) { search(c) }
+                ToolbarItem(placement: .topBarTrailing) { picture(c) }
             }
         }
     }
 
     /// The logo and "ReThink", as an app's name sits at the top of its home.
-    private var brand: some View {
+    private func brand(_ c: BandColors) -> some View {
         HStack(spacing: 9) {
-            LogoMark().fill(.white).frame(width: 24, height: 25)
-            Text("ReThink").font(.title2.weight(.bold)).foregroundStyle(.white)
+            LogoMark().fill(c.ink).frame(width: 24, height: 25)
+            Text("ReThink").font(.title2.weight(.bold)).foregroundStyle(c.ink)
         }
         .fixedSize() // its whole width: a bar's item is otherwise squeezed, down to the logo alone
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
-    private var picture: some View {
-        Avatar(name: me?.name ?? model.store.myName ?? "", size: 34, photo: me?.photo ?? model.store.myPhoto)
-            .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 1.5))
-            .accessibilityLabel(me?.name ?? "You")
+    /// Search: children, alerts and settings.
+    private func search(_ c: BandColors) -> some View {
+        NavigationLink(value: SearchRoute()) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(c.ink)
+                .frame(width: 34, height: 34)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Search")
+        .accessibilityIdentifier("family.search")
     }
 
-    /// The family's name and the date, under the bar; then the page's top edge, curving up into the band at both
-    /// corners as the school app's does. Only the two corners are drawn (in the band's colour): between them is the
-    /// page itself, so rows scrolling up pass under a curved edge rather than a grey strip that covers them.
-    private var below: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(familyName).font(.title3.weight(.semibold)).foregroundStyle(.white)
-                    .contentTransition(.opacity)
-                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                    .font(.subheadline).foregroundStyle(.white.opacity(0.72))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16) // in line with the logo, which the bar keeps 16 points in
-            .padding(.top, 4)
-            .padding(.bottom, 18)
-            .background(band.ignoresSafeArea(edges: .top)) // up behind the bar and the clock
-            .accessibilityElement(children: .combine)
-            BandCorners(radius: 28)
-                .fill(band)
-                .frame(height: 28)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+    /// Their picture: tap it for their profile (picture, name and email), as on Apple's own apps.
+    private func picture(_ c: BandColors) -> some View {
+        NavigationLink(value: ProfileRoute()) {
+            Avatar(name: me?.name ?? model.store.myName ?? "", size: 34, photo: me?.photo ?? model.store.myPhoto)
+                .overlay(Circle().stroke(c.ink.opacity(scheme == .dark ? 0.12 : 0.85), lineWidth: 1.5))
         }
+        .accessibilityLabel("Your Profile")
+        .accessibilityIdentifier("family.profile")
+    }
+
+    /// The family's name, and whether any alerts are new (rather than the date).
+    private func below(_ c: BandColors) -> some View {
+        let n = model.newAlerts
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(familyName).font(.title3.weight(.semibold)).foregroundStyle(c.ink)
+                .contentTransition(.opacity)
+            Text(n == 0 ? "No new alerts" : n == 1 ? "1 new alert" : "\(n) new alerts")
+                .font(.subheadline).foregroundStyle(c.faint)
+                .contentTransition(.numericText(value: Double(n)))
+                .animation(.smooth, value: n)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -521,7 +583,7 @@ struct ChildDetailView: View {
     var body: some View {
         List {
             if let detail, let policy = Binding($policy) {
-                header(detail.child)
+                if !Self.withBand { header(detail.child) }
                 screenTime(detail)
                 phones(detail)
                 if !detail.requests.isEmpty {
@@ -549,8 +611,10 @@ struct ChildDetailView: View {
                 loading
             }
         }
+        .animation(.smooth, value: detail == nil) // the page fades in if it had to load
         .navigationTitle(detail?.child.name ?? listed?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(BandIfOn(on: Self.withBand) { c in band(c) })
         .toolbar {
             // There from the start (rather than appearing once the page loads), usable once it has.
             ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true }.disabled(detail == nil) }
@@ -590,28 +654,34 @@ struct ChildDetailView: View {
         }
     }
 
-    /// While the page loads: grey shapes where the picture, screen time and phones will be, a light passing over them.
-    @ViewBuilder private var loading: some View {
-        Section {
-            VStack(spacing: 8) {
-                Circle().fill(Color(uiColor: .systemGray5)).frame(width: 80, height: 80)
-                Text("Child's name").font(.title2.bold())
+    /// While the page loads (the first time it's opened, before it's been fetched): iOS's spinner.
+    private var loading: some View { LoadingRow() }
+
+    /// The band at the top of the page, as on Family: tried for the user to see (Self.withBand turns it off).
+    static let withBand = true
+
+    /// On the band: the child's picture (tap it to change it), their name and age and how many phones they have.
+    private func band(_ c: BandColors) -> some View {
+        let child = detail?.child ?? listed
+        let name = child?.name ?? ""
+        let phones = child?.devices?.count ?? 0
+        let parts = [child?.age.map { "Age \($0)" }, phones == 0 ? nil : phones == 1 ? "1 phone" : "\(phones) phones"].compactMap { $0 }
+        return HStack(spacing: 14) {
+            Button { editing = true } label: {
+                Avatar(name: name, size: 56, photo: child?.photo)
+                    .overlay(Circle().stroke(c.ink.opacity(c.scheme == .dark ? 0.12 : 0.85), lineWidth: 1.5))
             }
-            .frame(maxWidth: .infinity)
-            .placeholderLook()
-            .accessibilityLabel("Loading")
-            .listRowBackground(Color.clear)
-        }
-        Section {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Today").font(.subheadline)
-                Text("2 hr 30 min").font(.system(.largeTitle, design: .rounded).weight(.semibold))
+            .buttonStyle(.plain)
+            .disabled(detail == nil)
+            .accessibilityLabel("Edit \(name)'s Profile")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.title3.weight(.semibold)).foregroundStyle(c.ink)
+                if !parts.isEmpty {
+                    Text(parts.joined(separator: " · ")).font(.subheadline).foregroundStyle(c.faint)
+                }
             }
-            .padding(.vertical, 6)
-            .placeholderLook()
-            SettingsRow(symbol: "hourglass.badge.plus", title: "Give Extra Time Today").placeholderLook()
+            .accessibilityElement(children: .combine)
         }
-        Section { SettingsRow(symbol: "iphone", title: "Child's phone", value: "Seen just now").placeholderLook() }
     }
 
     // MARK: Sections
@@ -824,7 +894,8 @@ struct ChildDetailView: View {
 
     private func location(_ d: ChildDetail, policy: Binding<Policy>) -> some View {
         Section {
-            Toggle(isOn: policy.location.enabled) {
+            // Turning it on or off slides the map and places in or out, rather than them jumping.
+            Toggle(isOn: policy.location.enabled.animation(.smooth)) {
                 SettingsRow(symbol: "location.fill", title: "Share Location")
             }
             if policy.wrappedValue.location.enabled {
@@ -883,7 +954,7 @@ struct ChildDetailView: View {
     private func load(keepPolicy: Bool = false) async {
         do {
             let page = try await model.loadChildPage(childId)
-            withAnimation(detail == nil ? nil : .smooth) {
+            withAnimation(.smooth) {
                 detail = page.detail
                 if !keepPolicy || policy == nil { policy = page.detail.child.policy }
                 week = page.week
@@ -1266,28 +1337,7 @@ struct AlertsList: View {
         let shown = items
         let ids = shown.map(\.id)
         List {
-            if loading {
-                // While the family loads: the picker and alerts shaped like the ones to come, a light passing over them.
-                Section {
-                    Capsule().fill(Color(uiColor: .systemGray5)).frame(height: 32).placeholderLook()
-                        .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-                }
-                Section("Today") {
-                    ForEach(0..<4, id: \.self) { i in
-                        HStack(alignment: .top, spacing: 12) {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(uiColor: .systemGray5)).frame(width: 40, height: 40)
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) { Text(i % 2 == 0 ? "Bullying" : "Mental Health").font(.headline); Text("3:11 PM").font(.footnote) }
-                                Text("Name · Message in an app").font(.footnote)
-                                Text(i % 2 == 0 ? "A message that was sent today" : "A search from this afternoon").font(.subheadline)
-                            }
-                        }
-                        .padding(.vertical, 3)
-                        .placeholderLook()
-                    }
-                }
-                .accessibilityLabel("Loading")
-            }
+            if loading { LoadingRow() }
             if !mine.isEmpty {
                 Section {
                     Picker("Show", selection: $show) {
@@ -1359,6 +1409,13 @@ struct AlertsList: View {
         .navigationDestination(for: AlertRoute.self) { r in
             AlertDetailView(alertId: r.alert.id, first: r.alert, ids: r.ids) { if show == "unread" { justRead = r.alert.id } }
         }
+        .animation(.smooth, value: loading) // the alerts fade in once they've loaded
+        // Choosing All, Unread or Saved, a child, a type or the order: the list moves to its new rows.
+        .animation(.smooth, value: show)
+        .animation(.smooth, value: type)
+        .animation(.smooth, value: oldest)
+        .animation(.smooth, value: child)
+        .frostedTop() // frosted under the bar, thinning away below it, as on the Map tab
         .onChange(of: show) { justRead = nil }
         .navigationTitle(title)
         .refreshable { await model.refreshAlerts() }
@@ -1500,6 +1557,8 @@ struct AlertDetailView: View {
                 Text("Was This Alert Helpful?")
             } footer: {
                 Text(a.helpful == nil ? "It helps ReThink tell you about the right things." : "Thanks for letting us know.")
+                    .contentTransition(.opacity)
+                    .animation(.smooth(duration: 0.3), value: a.helpful == nil)
             }
             if let next, let following = model.alerts.first(where: { $0.id == next }) {
                 Section {
@@ -1511,9 +1570,12 @@ struct AlertDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                // The bookmark fills (or empties) as it's tapped, as in Apple's apps.
                 Button { Task { await model.reviewAlert(a.id, ["saved": a.saved != true]) } } label: {
-                    Label(a.saved == true ? "Saved" : "Save", systemImage: a.saved == true ? "bookmark.fill" : "bookmark")
+                    Image(systemName: a.saved == true ? "bookmark.fill" : "bookmark")
+                        .contentTransition(.symbolEffect(.replace))
                 }
+                .accessibilityLabel(a.saved == true ? "Saved" : "Save")
                 .accessibilityIdentifier("alert.save")
                 ShareLink(item: shareText(a)) { Label("Share", systemImage: "square.and.arrow.up") }
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
@@ -1557,22 +1619,29 @@ struct AlertDetailView: View {
         }
     }
 
+    /// Yes or No: grey with blue words, or blue with white once picked. The capsule's colour, the words' colour and
+    /// the thumb (filling in) all change together (before, the words switched at once while the capsule faded).
     private func helpfulButton(_ a: AlertItem, yes: Bool) -> some View {
         let picked = a.helpful == yes
+        let thumb = yes ? "hand.thumbsup" : "hand.thumbsdown"
         return Button {
             let answer: Any = picked ? NSNull() : yes // the same again takes the answer back
             Task { await model.reviewAlert(a.id, ["helpful": answer]) }
         } label: {
-            Label(yes ? "Yes" : "No", systemImage: picked ? (yes ? "hand.thumbsup.fill" : "hand.thumbsdown.fill") : (yes ? "hand.thumbsup" : "hand.thumbsdown"))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+            HStack(spacing: 8) {
+                Image(systemName: picked ? thumb + ".fill" : thumb)
+                    .contentTransition(.symbolEffect(.replace))
+                Text(yes ? "Yes" : "No")
+            }
+            .font(.body.weight(.medium))
+            .foregroundStyle(picked ? Color.white : Color.blue)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Capsule().fill(picked ? Color.blue : Color(uiColor: .tertiarySystemFill)))
+            .contentShape(Capsule())
         }
-        .buttonStyle(.borderedProminent)
-        .tint(picked ? Color.blue : Color(uiColor: .tertiarySystemFill))
-        .foregroundStyle(picked ? Color.white : Color.blue)
-        .buttonBorderShape(.capsule)
+        .buttonStyle(PressFade())
         .accessibilityAddTraits(picked ? .isSelected : [])
-        .animation(.easeInOut(duration: 0.24), value: picked) // the colour fades in and out, rather than jumping
+        .animation(.smooth(duration: 0.3), value: picked)
     }
 
     private func shareText(_ a: AlertItem) -> String {

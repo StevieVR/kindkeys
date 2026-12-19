@@ -115,7 +115,8 @@ struct AppsEditor: View {
                 }
             }
         }
-        .searchable(text: $search, prompt: "Search Apps")
+        // Always showing (rather than hidden until the list is pulled down, where it went unnoticed).
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Apps")
         .navigationTitle("Apps")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -432,6 +433,7 @@ struct ParentSettingsTab: View {
     @State private var editingMe = false
     @State private var emailError: String?
     @State private var emailChoice: [String: Bool] = [:]
+    @AppStorage(Appearance.key) private var appearance = "system"
 
     var body: some View {
         NavigationStack {
@@ -482,6 +484,16 @@ struct ParentSettingsTab: View {
                         if on { Task { await model.askForNotifications(); notifications = SharedStore.shared.parentNotifications } }
                         else { SharedStore.shared.parentNotifications = false }
                     }
+                    // Light, dark, or as the iPhone is set (as Display & Brightness has it).
+                    Picker(selection: $appearance) {
+                        Text("Automatic").tag("system")
+                        Text("Light").tag("light")
+                        Text("Dark").tag("dark")
+                    } label: {
+                        SettingsRow(symbol: "circle.lefthalf.filled", title: "Appearance")
+                    }
+                    .onChange(of: appearance) { Appearance.apply(animated: true) }
+                    .accessibilityIdentifier("settings.appearance")
                 }
                 if let me = model.family?.me {
                     Section {
@@ -521,20 +533,15 @@ struct ParentSettingsTab: View {
                 }
             }
             .navigationTitle("Settings")
+            .animation(.smooth, value: invite) // a new invite code slides in
+            .animation(.smooth, value: emailError)
             .confirmationDialog("Sign out of ReThink?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sign Out", role: .destructive) { model.signOut() }
             }
             .sheet(isPresented: $joining) { JoinFamilyView() }
             .sheet(isPresented: $deleting) { DeleteAccountView() }
             // A page of its own, like Apple Account in Settings.
-            .navigationDestination(isPresented: $editingMe) {
-                if let me = model.family?.me {
-                    ProfileEditor(title: "Your Profile", name: me.name, photo: me.photo, email: me.email,
-                                  footer: "To change your email, enter your current password too.", pushed: true) { c in
-                        try await model.saveMyProfile(c)
-                    }
-                }
-            }
+            .navigationDestination(isPresented: $editingMe) { MyProfilePage() }
             .fileExporter(isPresented: $exporting, document: export, contentType: .json,
                           defaultFilename: "rethink-data-\(Date().formatted(.iso8601.year().month().day()))") { _ in export = nil }
         }
@@ -574,6 +581,20 @@ struct ParentSettingsTab: View {
         guard let token = model.token else { return }
         struct Reply: Codable { let code: String }
         invite = (try? await model.api.post("/v1/family/invites", token: token, as: Reply.self))?.code
+    }
+}
+
+/// The parent's own picture, name and email: from the top of Settings, or their picture at the top of Family.
+struct MyProfilePage: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        if let me = model.family?.me {
+            ProfileEditor(title: "Your Profile", name: me.name, photo: me.photo, email: me.email,
+                          footer: "To change your email, enter your current password too.", pushed: true) { c in
+                try await model.saveMyProfile(c)
+            }
+        }
     }
 }
 

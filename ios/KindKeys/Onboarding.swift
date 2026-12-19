@@ -183,16 +183,10 @@ struct AccountFormView: View {
                 .accessibilityIdentifier("account.submit")
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
-                if mode == .signIn {
-                    Button("Forgot Password?") { showForgot = true }
-                        .frame(maxWidth: .infinity)
-                        .listRowBackground(Color.clear)
-                }
-            }
-            if googleOn {
-                // Sign in with Google: Google's G on a plain white capsule like the rows above it (the website's
-                // outlined button looked out of place here). A new account needs the box ticked too.
-                Section {
+                if googleOn {
+                    // Sign in with Google, right under the main button (no "or" between them): Google's G on a plain
+                    // white capsule like the rows above (the website's outlined button looked out of place here).
+                    // A new account needs the box ticked too.
                     Button { Task { await google() } } label: {
                         HStack(spacing: 10) {
                             Image("GoogleG").resizable().frame(width: 18, height: 18).accessibilityHidden(true)
@@ -203,14 +197,22 @@ struct AccountFormView: View {
                         .background(Capsule().fill(Color(uiColor: .secondarySystemGroupedBackground)))
                         .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressFade())
                     .disabled(busy || (mode == .signUp && !agreed))
                     .opacity(mode == .signUp && !agreed ? 0.4 : 1)
+                    .animation(.smooth, value: agreed)
                     .accessibilityIdentifier("account.google")
+                    .padding(.top, 12)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
-                } header: {
-                    Text("or").font(.subheadline).foregroundStyle(.secondary).textCase(nil).frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+                }
+                // Under both ways of signing in, as everywhere else has it.
+                if mode == .signIn {
+                    Button("Forgot Password?") { showForgot = true }
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
             }
         }
