@@ -2699,7 +2699,7 @@ function alertsPage(childId) {
     : v.show === "unread" ? "No new alerts." : v.show === "saved" ? "Alerts you save show up here." : "No alerts like this.";
   const loading = !state.family && !state.loadError;
   const page = h("div", { class: childId ? "alerts-page" : "top alerts-page" }, childId ? nav("", () => open(() => childPage(childId))) : null,
-    h("div", { class: "title-row" }, h("h1", { class: "large" }, "Alerts"),
+    h("div", { class: "title-row" + (!loading && kids.length > 1 ? " with-who" : "") }, h("h1", { class: "large" }, "Alerts"),
       // Whose alerts, when more than one child has some: their picture, which opens a menu of everyone.
       !loading && kids.length > 1 ? whoPicker(kids, v.child, (id) => {
         v.child = id;
