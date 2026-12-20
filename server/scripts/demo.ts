@@ -3,7 +3,7 @@
 //   node scripts/demo.ts                  (in another; or: node scripts/demo.ts http://127.0.0.1:8787)
 // Then sign in on the website as demo@example.com with the password "demo-password".
 // Only for a server on your own computer: it refuses any other address.
-// With --pictures (for the website's pictures): no names anywhere ("Your Family", one child called "Your Child"), and
+// With --pictures (for the website's pictures): no names or brands anywhere ("Your Family", one child called "Your Child"), and
 // nothing a front page shouldn't show (no SOS, no self-harm alerts or searches).
 
 const pictures = process.argv.includes("--pictures");
@@ -38,7 +38,7 @@ if (!pictures) await call("POST", "/v1/children", token, { name: "Maya", birthYe
 
 // Link Alex's phone the way the app does: a code, a claim, the parent's approval.
 const link = await call("POST", `/v1/children/${alex.id}/links`, token);
-const claim = await call("POST", "/v1/link/claim", null, { code: link.code, deviceName: `${kid}'s Pixel`, platform: "android", model: "Pixel 8a", osVersion: "16" });
+const claim = await call("POST", "/v1/link/claim", null, { code: link.code, deviceName: pictures ? `${kid}'s Phone` : `${kid}'s Pixel`, platform: "android", model: pictures ? "Android phone" : "Pixel 8a", osVersion: "16" });
 await call("POST", `/v1/links/${link.id}/approve`, token);
 const { deviceToken } = await call("GET", `/v1/link/claim/${claim.claimId}`, claim.claimToken);
 
