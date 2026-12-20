@@ -7,6 +7,7 @@
 #                      or "light and dark"
 #   REFERENCE=true     photograph Apple's own keyboard again (light and dark)
 #   HEIGHTS=true       try each way of asking iOS for the keyboard's height
+#   SHOWCASE=true      photograph the parent's screens with a made-up family, for the website (showcase-*.png)
 #   IPA=true           also build the app file for the phone (out-ipa/KindKeys.ipa)
 #   ZIP=true           put everything in rethink-run.zip as well (for services that keep single files)
 #   TRY=true           afterwards, leave the simulator on screen with ReThink installed and the parent's
@@ -22,6 +23,7 @@ FLOW=${FLOW:-true}
 PICTURES=${PICTURES:-none}
 REFERENCE=${REFERENCE:-false}
 HEIGHTS=${HEIGHTS:-false}
+SHOWCASE=${SHOWCASE:-false}
 IPA=${IPA:-false}
 ZIP=${ZIP:-false}
 TRY=${TRY:-false}
@@ -102,7 +104,7 @@ note "$(xcodebuild -version | tr '\n' ' ')"
 
 # With no test chosen (only the app file for the phone), there's no simulator to start or build for.
 SIMULATOR=true
-if [ "$FLOW" != true ] && [ "$REFERENCE" != true ] && [ "$PICTURES" = none ] && [ "$HEIGHTS" != true ] \
+if [ "$FLOW" != true ] && [ "$REFERENCE" != true ] && [ "$PICTURES" = none ] && [ "$HEIGHTS" != true ] && [ "$SHOWCASE" != true ] \
     && [ "$TRY" != true ]; then
   SIMULATOR=false
 fi
@@ -272,6 +274,20 @@ run_tests() {
   fi
   return $status
 }
+
+if [ "$SHOWCASE" = true ]; then
+  # A made-up family (server/scripts/demo.ts: nothing a front page shouldn't show), the clock at 9:41 and full
+  # bars as Apple shows phones, then the parent's screens photographed.
+  if node server/scripts/demo.ts http://127.0.0.1:8787 --pictures > "$OUT/demo.log" 2>&1; then
+    xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+      --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 2>/dev/null || true
+    export TEST_RUNNER_RETHINK_SERVER=http://localhost:8787 # localhost: the app allows plain http only to local names
+    run_tests showcase 10 KindKeysUITests/ReThinkShowcaseTests || true
+    xcrun simctl status_bar "$UDID" clear 2>/dev/null || true
+  else
+    note "!! showcase: the made-up family couldn't be set up"; tail -5 "$OUT/demo.log" >> "$SUMMARY"; failed=1
+  fi
+fi
 
 if [ "$REFERENCE" = true ]; then
   for look in light dark; do
