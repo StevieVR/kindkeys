@@ -1,113 +1,73 @@
-// ReThink Setup's window: asks the program what's on this computer, then shows one step at a time: install (or
-// update), installing, ready, or what went wrong. The program (src/main.rs) does the installing.
+// ReThink Setup's window: asks the program what's on this computer, then says what it will do, installs (a thin line
+// fills as it goes), and offers to open ReThink. The program (src/main.rs) does the installing.
 const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
-function h(tag, props, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props ?? {})) {
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else el.setAttribute(k, v);
-  }
-  el.append(...children.filter((c) => c != null));
-  return el;
-}
-
-const button = (label, kind, onclick) => h("button", { class: `button ${kind}`, type: "button", onclick }, label);
-
+const $ = (id) => document.getElementById(id);
 let busy = false;
 let info = { version: "", state: "new", installed: null };
 
-/** Shows a step: its words out, the new ones in. */
-async function show(...children) {
-  const step = document.getElementById("step");
-  if (step.childElementCount && !reduced.matches) {
-    step.classList.add("leaving");
-    await new Promise((r) => setTimeout(r, 160));
-    step.classList.remove("leaving");
-  }
-  step.replaceChildren(...children);
+function button(label, kind, onclick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = `button ${kind}`;
+  b.textContent = label;
+  b.addEventListener("click", onclick);
+  return b;
+}
+
+/** Says what's happening, with these buttons under it. */
+function say(text, buttons = [], error = false) {
+  $("status").textContent = text;
+  $("status").classList.toggle("error", error);
+  $("actions").replaceChildren(...buttons);
+}
+
+/** Fills the line to this share (0 to 1); null hides it. */
+function fill(share) {
+  $("line").hidden = share === null;
+  $("line").firstElementChild.style.transform = `scaleX(${share ?? 0})`;
+  $("line").setAttribute("aria-valuenow", String(Math.round((share ?? 0) * 100)));
 }
 
 function welcome() {
-  document.body.classList.remove("done");
   const { version, state, installed } = info;
-  if (state === "same") {
-    return show(
-      h("h1", {}, "ReThink is installed"),
-      h("p", {}, `Version ${version} is already on this computer.`),
-      h("div", { class: "actions" }, button("Open ReThink", "solid", open), button("Reinstall", "soft", install)),
-    );
-  }
-  if (state === "newer") {
-    return show(
-      h("h1", {}, "A newer ReThink is installed"),
-      h("p", {}, `Version ${installed} is already on this computer, so there's nothing to install.`),
-      h("div", { class: "actions" }, button("Open ReThink", "solid", open), button("Close", "soft", quit)),
-    );
-  }
-  const update = state === "update";
-  return show(
-    h("h1", {}, update ? "Update ReThink" : "Install ReThink"),
-    h("p", {}, update
-      ? `This updates ReThink from version ${installed} to ${version}. You'll stay signed in.`
-      : "Your family's dashboard in its own window, and checks for your child's iPhone over your home Wi-Fi."),
-    h("div", { class: "actions" }, button(update ? "Update" : "Install", "solid", install)),
-    h("div", { class: "note" }, update ? "If ReThink is open, it closes while it updates." : `Version ${version} · For this Windows account only`),
-  );
+  fill(null);
+  if (state === "same") return say("Already installed", [button("Open ReThink", "main", open), button("Reinstall", "other", install)]);
+  if (state === "newer") return say(`A newer version (${installed}) is installed`, [button("Open ReThink", "main", open), button("Close", "other", quit)]);
+  if (state === "update") return say(`Version ${installed} is installed · Update to ${version}`, [button("Update", "main", install)]);
+  return say("Ready to install", [button("Install", "main", install)]);
 }
 
 async function install() {
   if (busy) return;
   busy = true;
-  document.getElementById("close").disabled = true;
-  const bar = h("i");
-  await show(
-    h("h1", {}, info.state === "update" ? "Updating ReThink" : "Installing ReThink"),
-    h("div", { class: "progress", role: "progressbar", "aria-label": "Progress" }, bar),
-    h("p", {}, "This only takes a moment."),
-  );
-  // The installer runs quietly and doesn't say how far it is, so the bar eases towards the end while it works (most
+  $("close").disabled = true;
+  say(info.state === "update" ? "Updating…" : "Installing…");
+  // The installer runs quietly and doesn't say how far it is, so the line eases towards the end while it works (most
   // of the way in a few seconds), then fills when it's done.
   const start = performance.now();
-  let frame = 0;
-  let filled = 0;
-  const tick = (now) => {
-    filled = 0.92 * (1 - Math.exp(-(now - start) / 2200));
-    bar.style.transform = `scaleX(${filled})`;
-    frame = requestAnimationFrame(tick);
-  };
-  frame = requestAnimationFrame(tick);
-  const [result] = await Promise.allSettled([invoke("install"), new Promise((r) => setTimeout(r, 1400))]);
-  cancelAnimationFrame(frame);
+  const timer = setInterval(() => fill(0.9 * (1 - Math.exp(-(performance.now() - start) / 2200))), 120);
+  fill(0);
+  const [result] = await Promise.allSettled([invoke("install"), new Promise((r) => setTimeout(r, 1500))]);
+  clearInterval(timer);
   busy = false;
-  document.getElementById("close").disabled = false;
-  if (result.status === "rejected") return failed(String(result.reason));
-  bar.style.transition = "transform .35s cubic-bezier(.22, 1, .36, 1)";
-  bar.style.transform = "scaleX(1)";
-  await new Promise((r) => setTimeout(r, 420));
+  $("close").disabled = false;
+  if (result.status === "rejected") {
+    fill(null);
+    return say(String(result.reason), [button("Try Again", "main", install), button("Close", "other", quit)], true);
+  }
+  fill(1);
+  await new Promise((r) => setTimeout(r, 350));
+  fill(null);
   info = { ...info, state: "same", installed: info.version };
-  document.body.classList.add("done");
-  return show(
-    h("h1", {}, "ReThink is ready"),
-    h("p", {}, "You'll find it in the Start menu and on your desktop."),
-    h("div", { class: "actions" }, button("Open ReThink", "solid", open), button("Close", "soft", quit)),
-  );
-}
-
-function failed(message) {
-  return show(
-    h("h1", {}, "ReThink couldn't be installed"),
-    h("p", {}, message),
-    h("div", { class: "actions" }, button("Try Again", "solid", install), button("Close", "soft", quit)),
-  );
+  say("Installed", [button("Open ReThink", "main", open), button("Close", "other", quit)]);
 }
 
 async function open() {
   try {
     await invoke("open_app");
   } catch (e) {
-    failed(String(e));
+    say(String(e), [button("Close", "other", quit)], true);
   }
 }
 
@@ -116,22 +76,22 @@ function quit() {
 }
 
 async function start() {
-  document.getElementById("minimise").addEventListener("click", () => invoke("minimize"));
-  document.getElementById("close").addEventListener("click", quit);
+  $("minimise").addEventListener("click", () => invoke("minimize"));
+  $("close").addEventListener("click", quit);
   // The window moves when dragged anywhere but a button.
   addEventListener("mousedown", (e) => {
     if (e.button !== 0 || (e.target instanceof Element && e.target.closest("button"))) return;
     e.preventDefault();
     invoke("drag");
   });
-  // Escape closes; Enter presses the step's main button (unless another button has the keyboard's focus).
+  // Escape closes; Enter presses the main button (unless another button has the keyboard's focus).
   addEventListener("keydown", (e) => {
     if (e.key === "Escape") quit();
-    if (e.key === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) document.querySelector("#step .button.solid")?.click();
+    if (e.key === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) document.querySelector("#actions .main")?.click();
   });
   addEventListener("contextmenu", (e) => e.preventDefault());
   info = await invoke("info");
-  await welcome();
+  welcome();
   invoke("ready"); // shows the window, now that it's drawn
 }
 

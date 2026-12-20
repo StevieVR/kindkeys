@@ -136,7 +136,7 @@ fn main() {
         .setup(|app| {
             let window = tauri::WebviewWindowBuilder::new(app.handle(), "setup", tauri::WebviewUrl::App("index.html".into()))
                 .title("ReThink Setup")
-                .inner_size(540.0, 420.0)
+                .inner_size(480.0, 300.0)
                 .resizable(false)
                 .maximizable(false)
                 .decorations(false)

@@ -19,25 +19,75 @@
   sync();
 })();
 
-// Download: the main button is for the visitor's own kind of computer (Windows when it can't tell). On a phone or
-// a tablet it stays as it is, and the list beside it has every kind.
-(async () => {
-  const button = document.getElementById("get-app");
-  if (!button) return;
+// Download: one button, for the visitor's own computer. Which system comes from the browser; Arm or Intel from
+// Chrome and Edge's hints, the browser's own words (Firefox on Linux), or on a Mac its graphics (Apple silicon's can
+// read ASTC textures, Intel Macs' can't); a .deb for Ubuntu, Debian and the like, an AppImage for other Linux. A phone
+// or a tablet gets the list of every version instead.
+const VERSIONS = {
+  "windows-x64": ["windows", "Windows", "Windows 10 and 11 · Intel or AMD"],
+  "windows-arm64": ["windows", "Windows", "Windows 11 · Arm"],
+  "mac-apple-silicon": ["mac", "Mac", "macOS 11 or later · Apple silicon"],
+  "mac-intel": ["mac", "Mac", "macOS 11 or later · Intel"],
+  "linux-x64-deb": ["linux", "Linux", ".deb for Ubuntu and Debian · Intel or AMD"],
+  "linux-x64-appimage": ["linux", "Linux", "AppImage · Intel or AMD"],
+  "linux-arm64-deb": ["linux", "Linux", ".deb for Ubuntu and Debian · Arm"],
+  "linux-arm64-appimage": ["linux", "Linux", "AppImage · Arm"],
+};
+
+/** On a Mac in Safari, which tells nothing else: Apple silicon if its graphics read ASTC textures. */
+function appleSilicon() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl");
+    if (!gl) return true;
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+    if (/Apple M\d/i.test(renderer)) return true;
+    if (/Intel|AMD|Radeon|NVIDIA/i.test(renderer)) return false;
+    return (gl.getSupportedExtensions() ?? []).includes("WEBGL_compressed_texture_astc");
+  } catch {
+    return true;
+  }
+}
+
+async function whichDownload() {
   const ua = navigator.userAgent;
   const hints = navigator.userAgentData;
-  const platform = (hints?.platform || navigator.platform || "").toLowerCase();
-  if (/iphone|ipad|android/i.test(ua) || hints?.mobile || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return;
-  let key = "windows-x64";
-  let label = "Download for Windows";
-  if (platform.startsWith("mac") || /Macintosh/.test(ua)) [key, label] = ["mac-apple-silicon", "Download for Mac"];
-  else if (platform.includes("linux") || /Linux|X11/.test(ua)) [key, label] = ["linux-x64-deb", "Download for Linux"];
-  // Chrome and Edge say whether the computer is Arm or Intel (Safari doesn't: a Mac gets Apple silicon's, as most
-  // are now, and Intel's is in the list).
+  if (/iPhone|iPad|iPod|Android/i.test(ua) || hints?.mobile || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return null;
   const arch = await hints?.getHighEntropyValues?.(["architecture"]).then((v) => v.architecture).catch(() => "");
-  if (arch === "arm") key = { "windows-x64": "windows-arm64", "linux-x64-deb": "linux-arm64-deb" }[key] ?? key;
-  if (arch === "x86" && key === "mac-apple-silicon") key = "mac-intel";
+  const platform = (hints?.platform || navigator.platform || "").toLowerCase();
+  if (platform.startsWith("win") || /Windows/.test(ua)) return arch === "arm" ? "windows-arm64" : "windows-x64";
+  if (platform.startsWith("mac") || /Macintosh/.test(ua)) {
+    if (arch === "arm") return "mac-apple-silicon";
+    if (arch === "x86") return "mac-intel";
+    return appleSilicon() ? "mac-apple-silicon" : "mac-intel";
+  }
+  if (/linux|cros/.test(platform) || /Linux|X11|CrOS/.test(ua)) {
+    const arm = arch === "arm" || /aarch64|arm64|armv8/i.test(`${ua} ${navigator.platform}`);
+    const other = /Fedora|Red Hat|CentOS|SUSE|Arch Linux|Manjaro|Gentoo|NixOS/i.test(ua);
+    return `linux-${arm ? "arm64" : "x64"}-${other ? "appimage" : "deb"}`;
+  }
+  return null;
+}
+
+(async () => {
+  const card = document.getElementById("get");
+  if (!card) return;
+  const key = await whichDownload();
+  if (!key) {
+    card.dataset.os = "none";
+    document.getElementById("get-name").textContent = "ReThink for Computers";
+    document.getElementById("get-detail").textContent = "For Windows, Mac and Linux. Open this page on your computer, or choose a version.";
+    card.querySelector(".others").open = true;
+    return;
+  }
+  const [os, name, detail] = VERSIONS[key];
+  const button = document.getElementById("get-app");
+  card.dataset.os = os;
   button.href = `/download/${key}`;
-  button.textContent = label;
-  document.querySelector(`.platforms [data-os="${key.split("-")[0]}"]`)?.classList.add("mine");
+  document.getElementById("get-name").textContent = `ReThink for ${name}`;
+  document.getElementById("get-detail").textContent = detail;
+  // Its size, from the download's own answer.
+  const res = await fetch(button.href, { method: "HEAD" }).catch(() => null);
+  const size = Number(res?.ok && res.headers.get("Content-Length"));
+  if (size > 0) document.getElementById("get-detail").textContent = `${detail} · ${Math.round(size / 1048576)} MB`;
 })();

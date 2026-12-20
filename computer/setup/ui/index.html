@@ -8,24 +8,24 @@
   <script src="setup.js" defer></script>
 </head>
 <body>
-  <!-- ReThink Setup's window: no system title bar, so the window's own buttons sit at the top right, as in the app. -->
+  <!-- ReThink Setup: a small flat window with the name in the middle; a thin line fills while it installs. -->
   <header class="bar">
-    <div class="bar-buttons">
-      <button class="bar-button" id="minimise" type="button" aria-label="Minimise">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9" /></svg>
-      </button>
-      <button class="bar-button close" id="close" type="button" aria-label="Close">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
-      </button>
-    </div>
+    <button class="bar-button" id="minimise" type="button" aria-label="Minimise">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9" /></svg>
+    </button>
+    <button class="bar-button close" id="close" type="button" aria-label="Close">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+    </button>
   </header>
 
   <main>
-    <div class="mark" aria-hidden="true">
-      <svg class="r" viewBox="20 14 70 72"><path d="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z" /></svg>
-      <span class="badge"><svg viewBox="0 0 16 16"><path d="m4.2 8.4 2.6 2.5 5-5.6" /></svg></span>
+    <div class="brand">
+      <svg class="r" viewBox="20 14 70 72" aria-hidden="true"><path d="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z" /></svg>
+      <span class="name">ReThink</span>
     </div>
-    <section id="step" aria-live="polite"></section>
+    <div class="line" id="line" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><i></i></div>
+    <p class="status" id="status" aria-live="polite"></p>
+    <div class="actions" id="actions"></div>
   </main>
 </body>
 </html>

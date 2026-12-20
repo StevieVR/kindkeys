@@ -24,6 +24,7 @@ const KINDS: [key: string, ending: RegExp][] = [
   ["linux-x64-deb", /_amd64\.deb$/],
   ["linux-x64-appimage", /_amd64\.AppImage$/],
   ["linux-arm64-deb", /_arm64\.deb$/],
+  ["linux-arm64-appimage", /_aarch64\.AppImage$/],
 ];
 
 type Item = { name: string; size: number; sha256: string; pieces: { path: string; size: number }[] };
