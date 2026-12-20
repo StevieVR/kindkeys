@@ -20,7 +20,10 @@
   <header class="nav">
     <div class="wrap nav-in">
       <a class="brand" href="/" aria-label="ReThink home">
-        <svg viewBox="20 14 70 72" aria-hidden="true"><path d="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z"/></svg>
+        <picture class="brand-icon">
+          <source srcset="/img/icon-dark.svg" media="(prefers-color-scheme: dark)">
+          <img src="/img/icon.svg" width="26" height="26" alt="">
+        </picture>
         <span>ReThink</span>
       </a>
       <nav class="links" aria-label="On this page">
@@ -38,19 +41,17 @@
 
   <main>
     <section class="hero">
-      <div class="wrap hero-in">
-        <!-- The app's Liquid Glass icon, as iOS draws it in the visitor's light or dark mode. -->
-        <picture class="app-icon">
-          <source srcset="/img/icon-dark.svg" media="(prefers-color-scheme: dark)">
-          <img src="/img/icon.svg" width="96" height="96" alt="">
-        </picture>
+      <div class="wrap">
         <h1>Think before you send</h1>
-        <p class="lead">ReThink helps children pause before they send something hurtful, and gives parents the insight to
-          step in when it matters.</p>
-        <div class="cta">
-          <a class="button solid signed-out" href="/dashboard#create">Create Account</a>
-          <a class="button soft signed-out" href="/dashboard">Sign In</a>
-          <a class="button solid signed-in" href="/dashboard">Open Dashboard</a>
+        <p class="lead">ReThink gives children a moment to reconsider a hurtful message before it's sent, and gives parents
+          the insight to step in when it matters.</p>
+        <div class="hero-row">
+          <div class="cta">
+            <a class="button solid signed-out" href="/dashboard#create">Create Account</a>
+            <a class="button soft signed-out" href="/dashboard">Sign In</a>
+            <a class="button solid signed-in" href="/dashboard">Open Dashboard</a>
+          </div>
+          <a class="tag" href="#privacy"><b>Private</b><span>Messages are checked on your child's phone</span><i aria-hidden="true">→</i></a>
         </div>
       </div>
     </section>
@@ -83,7 +84,8 @@
 
     <section id="features" class="section">
       <div class="wrap">
-        <h2 class="center">Safety that respects your child</h2>
+        <h2 class="duo">Safety that respects your child.<span>A pause before hurtful messages, insight for parents,
+          and privacy built in.</span></h2>
 
         <div class="feature">
           <div class="feature-text">
@@ -172,31 +174,37 @@
 
         <div class="grid">
           <article class="card">
+            <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>
             <h3>Timely alerts</h3>
             <p>Parents are told when a flagged message is sent anyway, or when messages suggest bullying, self-harm or
               eating concerns: in the app, on the web and by email.</p>
           </article>
           <article class="card">
+            <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12.2l2.2 2.2 4.3-4.6"/></svg>
             <h3>Checked on the device</h3>
             <p>Photos are checked for nudity on the phone itself and are never uploaded. Only concerning searches,
               such as for self-harm or adult content, are reported; everyday browsing stays private.</p>
           </article>
           <article class="card">
+            <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></svg>
             <h3>Healthy screen time</h3>
             <p>Daily limits, downtime, app and category limits, and routines such as school hours. Children can ask
               for more time, a new app or a website. (Android)</p>
           </article>
           <article class="card">
+            <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.5 5.3 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.3-3.5-8.5s1.1-6.1 3.5-8.5z"/></svg>
             <h3>Safer browsing</h3>
             <p>Adult websites are blocked in every app, with your own list of sites to always allow or never allow.
               (Android)</p>
           </article>
           <article class="card">
+            <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
             <h3>Location and places</h3>
             <p>A live map, notifications when your child arrives at or leaves places such as home and school, and an
               SOS button for emergencies.</p>
           </article>
           <article class="card">
+            <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="14" height="10" rx="1.5"/><path d="M6 18.5h7"/><rect x="15.5" y="9" width="6" height="11" rx="1.5"/></svg>
             <h3>Works on any device</h3>
             <p>Use the dashboard in any web browser today. Apps for iPhone and Android are coming soon.</p>
           </article>
@@ -206,7 +214,7 @@
 
     <section id="how" class="section">
       <div class="wrap">
-        <h2 class="center">Get started in minutes</h2>
+        <h2 class="duo">Get started in minutes.<span>Three steps, and your family is set up.</span></h2>
         <ol class="steps">
           <li>
             <span class="num" aria-hidden="true">01</span>
@@ -230,7 +238,7 @@
     <section id="privacy" class="section">
       <div class="wrap split">
         <div>
-          <h2>Private by design</h2>
+          <h2 class="duo">Private by design.<span>Your family's data stays your family's.</span></h2>
           <p class="lead">Messages are checked on your child's phone. Only concerning messages are shared, and only with
             your family's parents. We never sell your data or use it for advertising, and there are no third-party
             trackers.</p>
@@ -246,13 +254,12 @@
     </section>
 
     <section class="section end">
-      <div class="wrap">
-        <h2 class="center">Give your family a moment to rethink</h2>
-        <p class="lead center">Create your family account in a few minutes.</p>
+      <div class="wrap end-row">
+        <h2 class="duo">Give your family a moment to rethink.<span>Create your account in a few minutes.</span></h2>
         <div class="cta">
-          <a class="button white signed-out" href="/dashboard#create">Create Account</a>
-          <a class="button ghost signed-out" href="/dashboard">Sign In</a>
-          <a class="button white signed-in" href="/dashboard">Open Dashboard</a>
+          <a class="button solid signed-out" href="/dashboard#create">Create Account</a>
+          <a class="button soft signed-out" href="/dashboard">Sign In</a>
+          <a class="button solid signed-in" href="/dashboard">Open Dashboard</a>
         </div>
       </div>
     </section>
@@ -261,7 +268,10 @@
   <footer class="foot">
     <div class="wrap foot-in">
       <a class="brand" href="/" aria-label="ReThink home">
-        <svg viewBox="20 14 70 72" aria-hidden="true"><path d="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z"/></svg>
+        <picture class="brand-icon">
+          <source srcset="/img/icon-dark.svg" media="(prefers-color-scheme: dark)">
+          <img src="/img/icon.svg" width="26" height="26" alt="">
+        </picture>
         <span>ReThink</span>
       </a>
       <nav aria-label="More">

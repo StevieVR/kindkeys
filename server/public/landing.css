@@ -1,5 +1,5 @@
-/* ReThink's landing page: plain near-white in light mode and black in dark mode, top to bottom, with the real apps
-   pictured in the visitor's mode. */
+/* ReThink's landing page: plain near-white in light mode and black in dark mode; left-aligned words, hairlines
+   between sections, and the real apps pictured in the visitor's mode. */
 @font-face { font-family: "Inter"; src: url("/fonts/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 
 :root {
@@ -13,7 +13,7 @@
   --window: #121214; --window-edge: rgba(255, 255, 255, .13); --bar: #161618; --dot: #3a3b40; --address: rgba(255, 255, 255, .06);
   --shadow: rgba(0, 0, 0, .6);
   /* The icon's hairline glass edge: catching the light on black. */
-  --rim: linear-gradient(135deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, .3) 30%, rgba(255, 255, 255, .12) 55%, rgba(255, 255, 255, .7));
+  --glass-rim: linear-gradient(135deg, rgba(255, 255, 255, .7), rgba(255, 255, 255, .18) 35%, rgba(255, 255, 255, .08) 60%, rgba(255, 255, 255, .45));
   /* The iPhone's aluminium: black in dark mode, silver in light. */
   --rim: linear-gradient(140deg, #55565b 0%, #222327 22%, #3a3b3f 55%, #1d1e21 80%, #47484c 100%);
   --rim-edge: rgba(255, 255, 255, .1); --key: linear-gradient(90deg, #26272a, #5b5c61 55%, #2a2b2e);
@@ -24,7 +24,7 @@
     color-scheme: light;
     --page: #fafafb; --raised: #fff; --text: #0b0b0f; --muted: #5c5f67; --dim: #9a9ca3;
     --line: rgba(0, 0, 0, .08); --line2: rgba(0, 0, 0, .14);
-    --rim: linear-gradient(135deg, rgba(0, 0, 0, .06), rgba(0, 0, 0, .14) 40%, rgba(0, 0, 0, .2) 70%, rgba(0, 0, 0, .1));
+    --glass-rim: linear-gradient(135deg, rgba(0, 0, 0, .08), rgba(0, 0, 0, .16) 40%, rgba(0, 0, 0, .22) 70%, rgba(0, 0, 0, .12));
     --nav: rgba(250, 250, 251, .78); --cta: #0b0b0f; --cta-text: #fff; --cta-hover: #26262c;
     --ghost: rgba(0, 0, 0, .04); --ghost-hover: rgba(0, 0, 0, .08);
     --panel: radial-gradient(70% 80% at 30% 20%, #2e2f35, transparent 70%), radial-gradient(60% 70% at 85% 85%, #1a1b1f, transparent 70%), #0b0b0d;
@@ -63,11 +63,18 @@ html.is-signed-in body .signed-out { display: none !important; }
 }
 .nav-in { display: flex; align-items: center; gap: 28px; height: 64px; }
 .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 17px; letter-spacing: -.01em; }
-.brand svg { width: 17px; height: 18px; fill: currentColor; }
-.links { display: flex; gap: 26px; }
+/* The app icon, small, with iOS's corner rounding and its hairline glass edge (no shadow). */
+.brand-icon { position: relative; display: block; border-radius: 23%; }
+.brand-icon img { display: block; width: 26px; height: 26px; border-radius: inherit; }
+.brand-icon::after {
+  content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; pointer-events: none; background: var(--glass-rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.links { display: flex; gap: 26px; margin-left: auto; }
 .links a, .quiet { font-size: 14px; opacity: .72; transition: opacity .15s; }
 .links a:hover, .quiet:hover { opacity: 1; }
-.actions { display: flex; align-items: center; gap: 18px; margin-left: auto; }
+.actions { display: flex; align-items: center; gap: 18px; padding-left: 26px; border-left: 1px solid var(--line2); }
 
 .button {
   display: inline-flex; align-items: center; justify-content: center; height: 46px; padding: 0 22px;
@@ -78,33 +85,26 @@ html.is-signed-in body .signed-out { display: none !important; }
 .button.solid:hover { background: var(--cta-hover); }
 .button.soft { background: var(--ghost); color: var(--text); border: 1px solid var(--line2); }
 .button.soft:hover { background: var(--ghost-hover); }
-.button.white { background: var(--cta); color: var(--cta-text); }
-.button.white:hover { background: var(--cta-hover); }
-.button.ghost { background: var(--ghost); color: var(--text); border: 1px solid var(--line2); }
-.button.ghost:hover { background: var(--ghost-hover); }
 
-/* ---- the top: the icon and the words ---- */
-.hero { padding: 168px 0 72px; text-align: center; }
-.hero-in { display: flex; flex-direction: column; align-items: center; }
-/* The app icon, with iOS's corner rounding for icons and, as on iOS, no shadow: just a hairline glass edge, brighter
-   where the light catches it (top left and bottom right). */
-.app-icon { position: relative; display: block; margin-bottom: 40px; border-radius: 22.4%; }
-.app-icon img { display: block; width: 96px; height: 96px; border-radius: inherit; }
-.app-icon::after {
-  content: ""; position: absolute; inset: 0; padding: 1.25px; border-radius: inherit; pointer-events: none;
-  background: var(--rim);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+/* ---- the top: the words on the left, the buttons, and a small link to how privacy works ---- */
+.hero { padding: 176px 0 64px; }
+h1 { font-size: clamp(44px, 6vw, 76px); line-height: 1.02; font-weight: 500; letter-spacing: -.04em; }
+.lead { max-width: 34em; margin-top: 22px; color: var(--muted); font-size: clamp(17px, 1.6vw, 20px); line-height: 1.55; }
+.hero-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; margin-top: 40px; }
+.cta { display: flex; flex-wrap: wrap; gap: 10px; }
+.tag {
+  display: inline-flex; align-items: center; gap: 10px; height: 36px; padding: 0 14px 0 5px; border: 1px solid var(--line2);
+  border-radius: 999px; color: var(--muted); font-size: 13.5px; transition: border-color .15s, color .15s;
 }
-h1 { font-size: clamp(42px, 6.4vw, 78px); line-height: 1.04; font-weight: 500; letter-spacing: -.035em; }
-.lead { max-width: 36em; margin-top: 22px; font-size: clamp(17px, 1.7vw, 20px); line-height: 1.55; opacity: .8; }
-.hero .lead, .lead.center { margin-left: auto; margin-right: auto; text-align: center; }
-.end .lead { margin-top: 16px; color: var(--muted); opacity: 1; }
-.cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 38px; }
+.tag b { padding: 4px 10px; border-radius: 999px; background: var(--ghost-hover); color: var(--text); font-weight: 500; }
+.tag i { font-style: normal; transition: transform .15s; }
+.tag:hover { border-color: var(--text); color: var(--text); }
+.tag:hover i { transform: translateX(2px); }
 
 /* ---- the real apps, pictured: a browser window and an iPhone ---- */
-.showcase { position: relative; padding-bottom: 40px; }
-.shots { position: relative; max-width: 1120px; padding-right: 70px; }
+.showcase { position: relative; padding-bottom: 24px; }
+.shots > .browser { -webkit-mask-image: linear-gradient(to bottom, #000 58%, transparent 98%); mask-image: linear-gradient(to bottom, #000 58%, transparent 98%); }
+.shots { position: relative; }
 figure { margin: 0; }
 .browser {
   overflow: hidden; border-radius: 14px; background: var(--window);
@@ -137,16 +137,17 @@ figure { margin: 0; }
 .key.side { top: 26.5%; height: 11.8%; }
 /* Camera Control sits nearly flush: sapphire in a thin metal surround. */
 .key.camera { top: 55%; height: 7%; right: -.35%; background: linear-gradient(90deg, #1a1a1d, #3d3e43 60%, #1a1a1d); }
-.iphone.floating { position: absolute; right: 0; bottom: -40px; width: 23%; min-width: 150px; }
+.iphone.floating { position: absolute; right: 3%; bottom: 4%; width: 21%; min-width: 150px; }
 
 /* ---- the rest of the page ---- */
-.section { padding: clamp(90px, 12vw, 150px) 0 0; }
-.section.end { padding-bottom: clamp(100px, 12vw, 150px); }
-h2 { font-size: clamp(32px, 4.8vw, 56px); line-height: 1.08; font-weight: 500; letter-spacing: -.03em; }
-h2.center { text-align: center; }
+.section { margin-top: clamp(40px, 6vw, 72px); padding-top: clamp(80px, 10vw, 128px); border-top: 1px solid var(--line); }
+.section.end { padding-bottom: clamp(90px, 11vw, 140px); }
+h2 { font-size: clamp(28px, 3.4vw, 42px); line-height: 1.15; font-weight: 600; letter-spacing: -.028em; }
+.duo { max-width: 22em; }
+.duo span { display: block; color: var(--muted); font-weight: 500; }
 h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015em; }
 
-.feature { display: grid; grid-template-columns: 1fr 1.25fr; gap: 56px; align-items: center; margin-top: 80px; }
+.feature { display: grid; grid-template-columns: 1fr 1.25fr; gap: 56px; align-items: center; margin-top: 72px; }
 .feature-text p, .card p, .steps p { margin-top: 12px; color: var(--muted); font-size: 16px; line-height: 1.6; }
 .feature-text h3 { font-size: 26px; }
 .stage {
@@ -159,7 +160,7 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 .feature.flip { grid-template-columns: 1.25fr 1fr; }
 .feature.flip .feature-text { order: 2; }
 .pocket { margin-top: 110px; }
-.feature-text.center { max-width: 560px; margin: 0 auto; text-align: center; }
+.feature-text.center { max-width: 560px; }
 .feature-text.center h3 { font-size: 26px; }
 .phones {
   display: grid; grid-template-columns: repeat(3, minmax(0, 270px)); justify-content: center; gap: clamp(16px, 3vw, 40px);
@@ -168,15 +169,19 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 }
 .phones .iphone:nth-child(2) { transform: translateY(-18px); }
 
-.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 64px; }
-.card { padding: 28px 26px 32px; border: 1px solid var(--line); border-radius: 18px; background: var(--raised); }
+.grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-top: 110px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 18px; background: var(--line);
+}
+.card { padding: 30px 28px 34px; background: var(--page); }
+.card-icon { display: block; width: 22px; height: 22px; margin-bottom: 18px; fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; margin: 64px 0 0; padding: 0; list-style: none; }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; margin: 56px 0 0; padding: 0; list-style: none; }
 .steps li { padding-top: 26px; border-top: 1px solid var(--line2); }
-.num { display: block; margin-bottom: 26px; color: var(--dim); font: 400 40px/1 var(--mono); letter-spacing: -.04em; }
+.num { display: block; margin-bottom: 22px; color: var(--dim); font: 400 13px/1 var(--mono); letter-spacing: .04em; }
 
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
-.split .lead { margin: 22px 0 28px; color: var(--muted); opacity: 1; }
+.split .lead { margin: 22px 0 28px; font-size: 17px; }
 .arrow { font-size: 15px; font-weight: 500; border-bottom: 1px solid var(--line2); padding-bottom: 2px; }
 .arrow::after { content: " →"; }
 .arrow:hover { border-color: var(--text); }
@@ -185,6 +190,8 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 .facts div + div { border-top: 1px solid var(--line); }
 .facts dt { color: var(--muted); font-size: 15px; }
 .facts dd { margin: 0; font-size: 15px; font-weight: 500; }
+
+.end-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 32px; }
 
 /* ---- footer ---- */
 .foot { border-top: 1px solid var(--line); padding: 36px 0 calc(36px + env(safe-area-inset-bottom)); }
@@ -203,8 +210,8 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 @media (max-width: 760px) {
   .links { display: none; }
   .steps { grid-template-columns: 1fr; gap: 32px; }
-  .hero { padding: 128px 0 56px; }
-  .shots { padding-right: 40px; }
+  .hero { padding: 132px 0 48px; }
+  .actions { padding-left: 0; border-left: 0; }
   .address { display: none; }
   .phones { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 32px 14px; }
 }
@@ -212,8 +219,7 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
   .wrap { width: min(1160px, 100% - 36px); }
   .grid { grid-template-columns: 1fr; }
   .actions .quiet { display: none; }
-  .app-icon { margin-bottom: 30px; }
-  .app-icon img { width: 80px; height: 80px; }
+  .tag span { display: none; }
   .facts div { grid-template-columns: 1fr; gap: 4px; padding: 16px 20px; }
   .stage { min-height: 400px; }
   .iphone.floating { min-width: 110px; bottom: -24px; }
