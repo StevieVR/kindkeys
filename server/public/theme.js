@@ -7,7 +7,8 @@
     const t = read();
     const on = t === "dark" || (t === "system" && dark.matches);
     document.documentElement.dataset.theme = on ? "dark" : "light";
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", on ? "#0e0e0e" : "#f4f5f7");
+    const bar = document.querySelector('meta[name="theme-color"]');
+    bar?.setAttribute("content", on ? bar.dataset.dark || "#0e0e0e" : bar.dataset.light || "#f4f5f7");
   };
   window.theme = {
     get: read,

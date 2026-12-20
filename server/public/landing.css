@@ -6,7 +6,7 @@
   color-scheme: dark;
   --ink: #0b0b0f; --page: #000; --raised: #0d0d0f; --text: #f4f4f6; --muted: #9a9ca3; --dim: #63656c;
   --line: rgba(255, 255, 255, .09); --line2: rgba(255, 255, 255, .16);
-  --nav: rgba(0, 0, 0, .7); --cta: #fff; --cta-text: #0b0b0f; --cta-hover: #e9e9ee;
+  --cta: #fff; --cta-text: #0b0b0f; --cta-hover: #e9e9ee;
   --ghost: rgba(255, 255, 255, .06); --ghost-hover: rgba(255, 255, 255, .11);
   /* Behind the pictures: the opposite of the page, a soft white on black. */
   --panel: radial-gradient(70% 80% at 30% 20%, #fff, transparent 70%), radial-gradient(60% 70% at 85% 85%, #dcdde3, transparent 70%), #eeeff2;
@@ -17,19 +17,18 @@
   --rim-edge: rgba(255, 255, 255, .1); --key: linear-gradient(90deg, #26272a, #5b5c61 55%, #2a2b2e);
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 }
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --page: #fafafb; --raised: #fff; --text: #0b0b0f; --muted: #5c5f67; --dim: #9a9ca3;
-    --line: rgba(0, 0, 0, .08); --line2: rgba(0, 0, 0, .14);
-    --nav: rgba(250, 250, 251, .78); --cta: #0b0b0f; --cta-text: #fff; --cta-hover: #26262c;
-    --ghost: rgba(0, 0, 0, .04); --ghost-hover: rgba(0, 0, 0, .08);
-    --panel: radial-gradient(70% 80% at 30% 20%, #2e2f35, transparent 70%), radial-gradient(60% 70% at 85% 85%, #1a1b1f, transparent 70%), #0b0b0d;
-    --window: #fff; --window-edge: rgba(0, 0, 0, .1); --bar: #f3f3f5; --dot: #d4d4d9; --address: rgba(0, 0, 0, .05);
-    --shadow: rgba(35, 40, 90, .2);
-    --rim: linear-gradient(140deg, #f4f4f6 0%, #c9cace 24%, #e6e7ea 55%, #b9babf 80%, #eeeff1 100%);
-    --rim-edge: rgba(0, 0, 0, .12); --key: linear-gradient(90deg, #a9aaaf, #eeeef0 55%, #b4b5ba);
-  }
+/* Light: following the device, or chosen in the dashboard's Settings (theme.js sets data-theme). */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #fafafb; --raised: #fff; --text: #0b0b0f; --muted: #5c5f67; --dim: #9a9ca3;
+  --line: rgba(0, 0, 0, .08); --line2: rgba(0, 0, 0, .14);
+  --cta: #0b0b0f; --cta-text: #fff; --cta-hover: #26262c;
+  --ghost: rgba(0, 0, 0, .04); --ghost-hover: rgba(0, 0, 0, .08);
+  --panel: radial-gradient(70% 80% at 30% 20%, #2e2f35, transparent 70%), radial-gradient(60% 70% at 85% 85%, #1a1b1f, transparent 70%), #0b0b0d;
+  --window: #fff; --window-edge: rgba(0, 0, 0, .1); --bar: #f3f3f5; --dot: #d4d4d9; --address: rgba(0, 0, 0, .05);
+  --shadow: rgba(35, 40, 90, .2);
+  --rim: linear-gradient(140deg, #f4f4f6 0%, #c9cace 24%, #e6e7ea 55%, #b9babf 80%, #eeeff1 100%);
+  --rim-edge: rgba(0, 0, 0, .12); --key: linear-gradient(90deg, #a9aaaf, #eeeef0 55%, #b4b5ba);
 }
 * { box-sizing: border-box; }
 html { background: var(--page); -webkit-text-size-adjust: 100%; scrollbar-width: none; }
@@ -52,12 +51,9 @@ body .signed-in { display: none !important; }
 html.is-signed-in body .signed-in { display: inline-flex !important; }
 html.is-signed-in body .signed-out { display: none !important; }
 
-/* ---- top bar: clear at the top; frosted once the page scrolls under it (landing.js adds .scrolled) ---- */
-.nav { position: fixed; inset: 0 0 auto; z-index: 10; color: var(--text); transition: background-color .25s, border-color .25s; border-bottom: 1px solid transparent; }
-.nav.scrolled {
-  color: var(--text); background: var(--nav); border-color: var(--line);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
-}
+/* ---- top bar: the page's own colour; a hairline under it once the page scrolls under it (landing.js) ---- */
+.nav { position: fixed; inset: 0 0 auto; z-index: 10; color: var(--text); background: var(--page); border-bottom: 1px solid transparent; transition: border-color .25s; }
+.nav.scrolled { border-color: var(--line); }
 .nav-in { display: flex; align-items: center; gap: 28px; height: 64px; }
 .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 17px; letter-spacing: -.01em; }
 .brand svg { width: 17px; height: 18px; fill: currentColor; }

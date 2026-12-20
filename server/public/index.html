@@ -3,8 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#fafafb" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#fafafb" data-light="#fafafb" data-dark="#000000">
   <meta name="color-scheme" content="light dark">
   <title>ReThink · Think before you send</title>
   <meta name="description" content="ReThink is a parental controls and family safety app for Android and iPhone. It warns a child before they send a hurtful message, tells parents about bullying and worrying messages, and manages screen time, apps, websites and location. Free while it's being tested.">
@@ -13,6 +12,8 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <!-- Sends the computer app and Google's sign-in answer on to the dashboard, and marks a signed-in visitor. -->
   <script src="/go.js"></script>
+  <!-- Light or dark: the website's theme, following the device unless chosen in the dashboard's Settings. -->
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/landing.css">
   <script src="/landing.js" defer></script>
 </head>
