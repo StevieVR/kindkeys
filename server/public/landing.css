@@ -4,7 +4,7 @@
 
 :root {
   color-scheme: dark;
-  --ink: #0b0b0f; --page: #000; --raised: #0d0d0f; --text: #f4f4f6; --muted: #9a9ca3; --dim: #63656c;
+  --ink: #0b0b0f; --page: #0e0e0e; --raised: #171717; --text: #f4f4f6; --muted: #9a9ca3; --dim: #63656c;
   --line: rgba(255, 255, 255, .09); --line2: rgba(255, 255, 255, .16);
   --cta: #fff; --cta-text: #0b0b0f; --cta-hover: #e9e9ee;
   --ghost: rgba(255, 255, 255, .06); --ghost-hover: rgba(255, 255, 255, .11);
@@ -20,7 +20,7 @@
 /* Light: following the device, or chosen in the dashboard's Settings (theme.js sets data-theme). */
 :root[data-theme="light"] {
   color-scheme: light;
-  --page: #fafafb; --raised: #fff; --text: #0b0b0f; --muted: #5c5f67; --dim: #9a9ca3;
+  --page: #f4f5f7; --raised: #fff; --text: #0b0b0f; --muted: #5c5f67; --dim: #9a9ca3;
   --line: rgba(0, 0, 0, .08); --line2: rgba(0, 0, 0, .14);
   --cta: #0b0b0f; --cta-text: #fff; --cta-hover: #26262c;
   --ghost: rgba(0, 0, 0, .04); --ghost-hover: rgba(0, 0, 0, .08);
