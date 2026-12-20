@@ -101,6 +101,12 @@ async function whichDownload() {
     details.querySelector("summary").addEventListener("click", (e) => {
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       e.preventDefault();
+      // Where the list is now (part-way, if it's still moving), so a second click turns it round from there.
+      const shown = details.open && list.getBoundingClientRect().height > 0;
+      const now = shown
+        ? { height: `${list.getBoundingClientRect().height}px`, paddingTop: getComputedStyle(list).paddingTop, opacity: getComputedStyle(list).opacity }
+        : { height: "0px", paddingTop: "0px", opacity: 0 };
+      const closing = details.open && !details.classList.contains("closing");
       running?.cancel();
       list.style.overflow = "hidden";
       const done = () => {
@@ -108,21 +114,29 @@ async function whichDownload() {
         details.classList.remove("opening", "closing");
         running = null;
       };
-      if (details.open && !details.classList.contains("opening")) {
+      // The list's height and its space above both go, together, so nothing is left to jump when it's closed.
+      const gap = getComputedStyle(list).paddingTop;
+      details.classList.remove("opening", "closing");
+      if (closing) {
         details.classList.add("closing");
-        running = list.animate([{ height: `${list.offsetHeight}px`, opacity: 1 }, { height: "0px", opacity: 0 }], { duration: 260, easing: ease });
+        running = list.animate(
+          [now, { height: "0px", paddingTop: "0px", opacity: 0 }],
+          // Held shut at the end (fill) until it's closed, so it never shows open again for a moment.
+          { duration: 340, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" },
+        );
         running.onfinish = () => {
           details.open = false;
+          running.cancel();
           done();
         };
         return;
       }
-      details.classList.remove("closing");
       details.classList.add("opening");
+      const wasOpen = details.open;
       details.open = true;
-      running = list.animate([{ height: "0px", opacity: 0 }, { height: `${list.scrollHeight}px`, opacity: 1 }], { duration: 420, easing: ease });
+      running = list.animate([now, { height: `${list.scrollHeight}px`, paddingTop: gap, opacity: 1 }], { duration: 420, easing: ease });
       running.onfinish = done;
-      [...list.children].forEach((item, i) => item.animate(
+      if (!wasOpen) [...list.children].forEach((item, i) => item.animate(
         [{ opacity: 0, transform: "translateY(8px)", filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }],
         { duration: 520, delay: 60 + i * 35, easing: ease, fill: "backwards" },
       ));

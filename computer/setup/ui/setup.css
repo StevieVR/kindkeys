@@ -20,11 +20,16 @@ button { font: inherit; letter-spacing: inherit; color: inherit; }
 .bar { flex: none; height: 34px; display: flex; justify-content: flex-end; gap: 2px; padding: 4px 4px 0; }
 .bar-button {
   width: 38px; height: 28px; border: 0; border-radius: 6px; padding: 0; background: none; color: var(--muted);
-  display: grid; place-items: center;
+  display: grid; place-items: center; transition: background-color .18s, color .18s;
 }
 .bar-button svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
 .bar-button:hover { background: var(--button2); color: var(--text); }
 .bar-button.close:hover { background: #e5484d; color: #fff; }
+/* Close: on hover its red fills in and the X turns a quarter-turn, springing a little; back when the pointer leaves. */
+.bar-button.close svg { transition: transform .45s cubic-bezier(.34, 1.56, .64, 1); }
+.bar-button.close:hover svg { transform: rotate(90deg); }
+.bar-button.close:active svg { transform: rotate(90deg) scale(.85); transition-duration: .15s; }
+@media (prefers-reduced-motion: reduce) { .bar-button.close svg { transition: none; } .bar-button.close:hover svg { transform: none; } }
 .bar-button:disabled { opacity: .3; pointer-events: none; }
 
 /* ---- the middle: the name, the line, what's happening, and the buttons ---- */

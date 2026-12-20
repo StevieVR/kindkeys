@@ -99,6 +99,8 @@ h1 { font-size: clamp(44px, 6vw, 76px); line-height: 1.02; font-weight: 500; let
 /* The big dashboard picture melts into the page towards its foot: an eased fade (no hard start or end to it). */
 .shots > .browser { --melt: linear-gradient(to bottom, #000 46.0%, rgba(0, 0, 0, 0.976) 51.4%, rgba(0, 0, 0, 0.905) 56.8%, rgba(0, 0, 0, 0.794) 62.2%, rgba(0, 0, 0, 0.655) 67.6%, rgba(0, 0, 0, 0.500) 73.0%, rgba(0, 0, 0, 0.345) 78.4%, rgba(0, 0, 0, 0.206) 83.8%, rgba(0, 0, 0, 0.095) 89.2%, rgba(0, 0, 0, 0.024) 94.6%, transparent 100.0%); -webkit-mask-image: var(--melt); mask-image: var(--melt); }
 .shots { position: relative; }
+/* The Download page shows the whole dashboard, with no fade. */
+.whole .shots > .browser { -webkit-mask-image: none; mask-image: none; }
 figure { margin: 0; }
 .browser {
   overflow: hidden; border-radius: 14px; background: var(--window);

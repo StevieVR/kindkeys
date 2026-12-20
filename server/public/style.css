@@ -717,6 +717,11 @@ body.signed-in .frame-brand { display: flex; }
 .frame-button:hover { background: var(--fill); color: var(--label); }
 .frame-button:active { background: var(--fill2); }
 .frame-button.close:hover { background: var(--red-fill); color: #fff; }
+/* Close: on hover its red fills in and the X turns a quarter-turn, springing a little; back when the pointer leaves. */
+.frame-button.close svg { transition: transform .45s cubic-bezier(.34, 1.56, .64, 1); }
+.frame-button.close:hover svg { transform: rotate(90deg); }
+.frame-button.close:active svg { transform: rotate(90deg) scale(.85); transition-duration: .15s; }
+@media (prefers-reduced-motion: reduce) { .frame-button.close svg { transition: none; } .frame-button.close:hover svg { transform: none; } }
 /* Beside the sidebar: no bar. Its row is the sidebar's ReThink (centred 30 px down, as is a page's Back button). */
 @media (min-width: 1000px) {
   html.framed body.signed-in { --frame: 0px; }
