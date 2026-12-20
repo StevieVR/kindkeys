@@ -147,11 +147,13 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 }
 .phones .iphone:nth-child(2) { transform: translateY(-18px); }
 
-.grid {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-top: 110px; overflow: hidden;
-  border: 1px solid var(--line); border-radius: 18px; background: var(--line);
-}
-.card { padding: 30px 28px 34px; background: var(--page); }
+/* The six features: hairlines between them, none around them. The outer columns line up with the page's edges. */
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 110px; }
+.card { padding: 30px 28px 34px; border-top: 1px solid var(--line); }
+.card:nth-child(-n + 3) { border-top: 0; }
+.card:not(:nth-child(3n + 1)) { border-left: 1px solid var(--line); }
+.card:nth-child(3n + 1) { padding-left: 0; }
+.card:nth-child(3n) { padding-right: 0; }
 .card-icon { display: block; width: 22px; height: 22px; margin-bottom: 18px; fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; margin: 56px 0 0; padding: 0; list-style: none; }
@@ -183,6 +185,10 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
   .feature, .feature.flip { grid-template-columns: 1fr; gap: 36px; }
   .feature.flip .feature-text { order: 0; }
   .grid { grid-template-columns: 1fr 1fr; }
+  .card:nth-child(n) { padding-left: 28px; padding-right: 28px; border-top: 1px solid var(--line); border-left: 0; }
+  .card:nth-child(-n + 2) { border-top: 0; }
+  .card:nth-child(even) { border-left: 1px solid var(--line); padding-right: 0; }
+  .card:nth-child(odd) { padding-left: 0; }
   .split { grid-template-columns: 1fr; gap: 40px; }
 }
 @media (max-width: 760px) {
@@ -196,6 +202,8 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 @media (max-width: 600px) {
   .wrap { width: min(1160px, 100% - 36px); }
   .grid { grid-template-columns: 1fr; }
+  .card:nth-child(n) { padding-left: 0; padding-right: 0; border-top: 1px solid var(--line); border-left: 0; }
+  .card:first-child { border-top: 0; }
   .actions .quiet { display: none; }
   .facts div { grid-template-columns: 1fr; gap: 4px; padding: 16px 20px; }
   .stage { min-height: 400px; }
