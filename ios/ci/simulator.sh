@@ -278,7 +278,7 @@ run_tests() {
 if [ "$SHOWCASE" = true ]; then
   # A made-up family (server/scripts/demo.ts: nothing a front page shouldn't show), the clock at 9:41 and full
   # bars as Apple shows phones, then the parent's screens photographed.
-  if node server/scripts/demo.ts http://127.0.0.1:8787 --pictures > "$OUT/demo.log" 2>&1; then
+  if node "$ROOT/server/scripts/demo.ts" http://127.0.0.1:8787 --pictures > "$OUT/demo.log" 2>&1; then
     xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
       --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 2>/dev/null || true
     export TEST_RUNNER_RETHINK_SERVER=http://localhost:8787 # localhost: the app allows plain http only to local names
