@@ -60,7 +60,7 @@ const google: Google | undefined = googleSignIn(process.env.GOOGLE_CLIENT_ID, pr
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json",
-  ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8",
+  ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8", ".webp": "image/webp", ".jpg": "image/jpeg",
 };
 // The same headers Cloudflare adds from public/_headers.
 const PAGE_HEADERS = {

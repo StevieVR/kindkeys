@@ -1,17 +1,43 @@
-/* ReThink's landing page: a soft wash of colour at the top, drawn over in drifting characters (landing.js), fading
-   into black, with the dashboard pictured and the rest of the page on black. */
+/* ReThink's landing page: plain near-white in light mode and black in dark mode, top to bottom, with the real apps
+   pictured in the visitor's mode. */
 @font-face { font-family: "Inter"; src: url("/fonts/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 
 :root {
-  --ink: #0b0b0f; --black: #000; --raised: #0d0d0f; --text: #f4f4f6; --muted: #9a9ca3; --dim: #63656c;
+  color-scheme: dark;
+  --ink: #0b0b0f; --page: #000; --raised: #0d0d0f; --text: #f4f4f6; --muted: #9a9ca3; --dim: #63656c;
   --line: rgba(255, 255, 255, .09); --line2: rgba(255, 255, 255, .16);
+  --nav: rgba(0, 0, 0, .7); --cta: #fff; --cta-text: #0b0b0f; --cta-hover: #e9e9ee;
+  --ghost: rgba(255, 255, 255, .06); --ghost-hover: rgba(255, 255, 255, .11);
+  --window: #121214; --window-edge: rgba(255, 255, 255, .13); --bar: #161618; --dot: #3a3b40; --address: rgba(255, 255, 255, .06);
+  --shadow: rgba(0, 0, 0, .6);
+  /* The icon's hairline glass edge: catching the light on black. */
+  --rim: linear-gradient(135deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, .3) 30%, rgba(255, 255, 255, .12) 55%, rgba(255, 255, 255, .7));
+  /* The iPhone's aluminium: black in dark mode, silver in light. */
+  --rim: linear-gradient(140deg, #55565b 0%, #222327 22%, #3a3b3f 55%, #1d1e21 80%, #47484c 100%);
+  --rim-edge: rgba(255, 255, 255, .1); --key: linear-gradient(90deg, #26272a, #5b5c61 55%, #2a2b2e);
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 }
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --page: #fafafb; --raised: #fff; --text: #0b0b0f; --muted: #5c5f67; --dim: #9a9ca3;
+    --line: rgba(0, 0, 0, .08); --line2: rgba(0, 0, 0, .14);
+    --rim: linear-gradient(135deg, rgba(0, 0, 0, .06), rgba(0, 0, 0, .14) 40%, rgba(0, 0, 0, .2) 70%, rgba(0, 0, 0, .1));
+    --nav: rgba(250, 250, 251, .78); --cta: #0b0b0f; --cta-text: #fff; --cta-hover: #26262c;
+    --ghost: rgba(0, 0, 0, .04); --ghost-hover: rgba(0, 0, 0, .08);
+    --window: #fff; --window-edge: rgba(0, 0, 0, .1); --bar: #f3f3f5; --dot: #d4d4d9; --address: rgba(0, 0, 0, .05);
+    --shadow: rgba(35, 40, 90, .2);
+    --rim: linear-gradient(140deg, #f4f4f6 0%, #c9cace 24%, #e6e7ea 55%, #b9babf 80%, #eeeff1 100%);
+    --rim-edge: rgba(0, 0, 0, .12); --key: linear-gradient(90deg, #a9aaaf, #eeeef0 55%, #b4b5ba);
+  }
+}
 * { box-sizing: border-box; }
-html { background: var(--black); -webkit-text-size-adjust: 100%; }
+html { background: var(--page); -webkit-text-size-adjust: 100%; scrollbar-width: none; }
+/* No scroll bar on this page (it still scrolls by wheel, trackpad, keys and touch). */
+html::-webkit-scrollbar { display: none; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 body {
-  margin: 0; background: var(--black); color: var(--text);
+  margin: 0; background: var(--page); color: var(--text);
   font: 16px/1.5 Inter, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
 }
@@ -26,10 +52,10 @@ body .signed-in { display: none !important; }
 html.is-signed-in body .signed-in { display: inline-flex !important; }
 html.is-signed-in body .signed-out { display: none !important; }
 
-/* ---- top bar: dark words over the wash, light ones once it's scrolled past (landing.js adds .dark) ---- */
-.nav { position: fixed; inset: 0 0 auto; z-index: 10; color: var(--ink); transition: background-color .25s, color .25s, border-color .25s; border-bottom: 1px solid transparent; }
-.nav.dark {
-  color: var(--text); background: rgba(0, 0, 0, .7); border-color: var(--line);
+/* ---- top bar: clear at the top; frosted once the page scrolls under it (landing.js adds .scrolled) ---- */
+.nav { position: fixed; inset: 0 0 auto; z-index: 10; color: var(--text); transition: background-color .25s, border-color .25s; border-bottom: 1px solid transparent; }
+.nav.scrolled {
+  color: var(--text); background: var(--nav); border-color: var(--line);
   -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
 }
 .nav-in { display: flex; align-items: center; gap: 28px; height: 64px; }
@@ -45,80 +71,72 @@ html.is-signed-in body .signed-out { display: none !important; }
   border-radius: 999px; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background-color .15s, opacity .15s;
 }
 .button.small { height: 36px; padding: 0 16px; font-size: 14px; }
-.button.solid { background: var(--ink); color: #fff; }
-.button.solid:hover { background: #26262c; }
-.nav.dark .button.solid { background: #fff; color: var(--ink); }
-.button.soft { background: rgba(255, 255, 255, .5); color: var(--ink); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
-.button.soft:hover { background: rgba(255, 255, 255, .75); }
-.button.white { background: #fff; color: var(--ink); }
-.button.white:hover { background: #e9e9ee; }
-.button.ghost { background: rgba(255, 255, 255, .06); color: var(--text); border: 1px solid var(--line2); }
-.button.ghost:hover { background: rgba(255, 255, 255, .11); }
+.button.solid { background: var(--cta); color: var(--cta-text); }
+.button.solid:hover { background: var(--cta-hover); }
+.button.soft { background: var(--ghost); color: var(--text); border: 1px solid var(--line2); }
+.button.soft:hover { background: var(--ghost-hover); }
+.button.white { background: var(--cta); color: var(--cta-text); }
+.button.white:hover { background: var(--cta-hover); }
+.button.ghost { background: var(--ghost); color: var(--text); border: 1px solid var(--line2); }
+.button.ghost:hover { background: var(--ghost-hover); }
 
-/* ---- the top: the wash, its characters, the icon, the words ---- */
-.hero { position: relative; overflow: hidden; padding: 150px 0 300px; background: #e4e9ff; color: var(--ink); text-align: center; }
-.wash { position: absolute; inset: 0; }
-.wash span { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .9; }
-.wash span:nth-child(1) { width: 60vw; height: 60vw; left: -12vw; top: -20vw; background: #c4d0ff; }
-.wash span:nth-child(2) { width: 50vw; height: 50vw; right: -10vw; top: -8vw; background: #e6dcff; }
-.wash span:nth-child(3) { width: 55vw; height: 45vw; left: 22vw; top: 18vw; background: #a9bcff; }
-@media (prefers-reduced-motion: no-preference) {
-  .wash span:nth-child(1) { animation: drift1 22s ease-in-out infinite alternate; }
-  .wash span:nth-child(2) { animation: drift2 26s ease-in-out infinite alternate; }
-  .wash span:nth-child(3) { animation: drift3 30s ease-in-out infinite alternate; }
+/* ---- the top: the icon and the words ---- */
+.hero { padding: 168px 0 72px; text-align: center; }
+.hero-in { display: flex; flex-direction: column; align-items: center; }
+/* The app icon, with iOS's corner rounding for icons and, as on iOS, no shadow: just a hairline glass edge, brighter
+   where the light catches it (top left and bottom right). */
+.app-icon { position: relative; display: block; margin-bottom: 40px; border-radius: 22.4%; }
+.app-icon img { display: block; width: 96px; height: 96px; border-radius: inherit; }
+.app-icon::after {
+  content: ""; position: absolute; inset: 0; padding: 1.25px; border-radius: inherit; pointer-events: none;
+  background: var(--rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-@keyframes drift1 { to { transform: translate(8vw, 6vw) scale(1.1); } }
-@keyframes drift2 { to { transform: translate(-10vw, 8vw) scale(.92); } }
-@keyframes drift3 { to { transform: translate(-6vw, -6vw) scale(1.15); } }
-/* Into black at the bottom, behind the dashboard's picture. */
-.hero::after { content: ""; position: absolute; inset: auto 0 0; height: 360px; background: linear-gradient(to bottom, rgba(0, 0, 0, 0), #000 88%); pointer-events: none; }
-.ascii { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.hero-in { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; }
-.app-icon {
-  display: grid; place-items: center; width: 92px; height: 92px; margin-bottom: 40px; border-radius: 24px;
-  background: #fff; box-shadow: 0 1px 0 rgba(255, 255, 255, .8) inset, 0 10px 30px rgba(40, 50, 120, .18), 0 2px 6px rgba(40, 50, 120, .12);
-}
-.app-icon svg { width: 44px; height: 46px; fill: var(--ink); }
 h1 { font-size: clamp(42px, 6.4vw, 78px); line-height: 1.04; font-weight: 500; letter-spacing: -.035em; }
 .lead { max-width: 36em; margin-top: 22px; font-size: clamp(17px, 1.7vw, 20px); line-height: 1.55; opacity: .8; }
-.hero .lead { margin-left: auto; margin-right: auto; }
+.hero .lead, .lead.center { margin-left: auto; margin-right: auto; text-align: center; }
+.end .lead { margin-top: 16px; color: var(--muted); opacity: 1; }
 .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 38px; }
 
-/* ---- the dashboard, pictured ---- */
-.showcase { position: relative; z-index: 2; margin-top: -250px; padding-bottom: 40px; }
-.window {
-  max-width: 1080px; margin: 0 auto; border-radius: 18px; overflow: hidden; background: #111113;
-  border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 40px 120px rgba(0, 0, 0, .6), 0 0 0 1px rgba(0, 0, 0, .4);
+/* ---- the real apps, pictured: a browser window and an iPhone ---- */
+.showcase { position: relative; padding-bottom: 40px; }
+.shots { position: relative; max-width: 1120px; padding-right: 70px; }
+figure { margin: 0; }
+.browser {
+  overflow: hidden; border-radius: 14px; background: var(--window);
+  border: 1px solid var(--window-edge); box-shadow: 0 40px 120px var(--shadow);
 }
-.chrome { display: flex; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
-.chrome i { width: 12px; height: 12px; border-radius: 50%; background: #3a3b40; }
-.app { display: grid; grid-template-columns: 200px 1fr 330px; min-height: 420px; text-align: left; }
-.side { display: flex; flex-direction: column; gap: 4px; padding: 18px 12px; border-right: 1px solid var(--line); background: #0c0c0e; }
-.side-brand { display: flex; align-items: center; gap: 8px; padding: 4px 10px 16px; font-weight: 600; font-size: 15px; }
-.side-brand svg { width: 14px; height: 15px; fill: currentColor; }
-.tab { display: flex; justify-content: space-between; padding: 8px 10px; border-radius: 9px; color: var(--muted); font-size: 14px; }
-.tab.on { background: rgba(255, 255, 255, .08); color: var(--text); }
-.tab b { min-width: 20px; padding: 0 6px; border-radius: 999px; background: #fff; color: var(--ink); font-size: 12px; text-align: center; line-height: 20px; }
-.pane { padding: 26px 26px 30px; }
-.pane-title { font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
-.pane-title.small { font-size: 15px; margin-bottom: 14px; }
-.pane-sub { margin: 2px 0 22px; color: var(--muted); font-size: 14px; }
-.kid { display: grid; grid-template-columns: auto 1fr 90px; align-items: center; gap: 14px; padding: 14px; margin-bottom: 10px; border-radius: 14px; background: #19191c; }
-.av { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; font-weight: 600; color: #fff; }
-.av.a1 { background: linear-gradient(135deg, #7d8cff, #4b5bd6); }
-.av.a2 { background: linear-gradient(135deg, #c39bff, #8a5fe0); }
-.who b { display: block; font-size: 15px; font-weight: 600; }
-.who small, .alert small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
-.bar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
-.bar span { display: block; height: 100%; border-radius: inherit; background: #fff; }
-.alerts { padding: 26px 22px; border-left: 1px solid var(--line); background: #0e0e10; }
-.alert { display: flex; gap: 12px; padding: 14px; margin-bottom: 10px; border-radius: 14px; background: #19191c; }
-.alert b { display: block; font-size: 14px; font-weight: 600; line-height: 1.35; }
-.alert.dim { opacity: .6; }
-.flag { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: #ff6b5e; }
-.flag.grey { background: var(--dim); }
+.browser img { display: block; width: 100%; height: auto; }
+.chrome { position: relative; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--bar); }
+.chrome i { width: 11px; height: 11px; border-radius: 50%; background: var(--dot); }
+.address {
+  position: absolute; left: 50%; transform: translateX(-50%); padding: 4px 14px; border-radius: 8px;
+  background: var(--address); color: var(--muted); font-size: 12px; white-space: nowrap;
+}
 
-/* ---- sections on black ---- */
+/* An iPhone like the 6.3-inch base model, to scale (71.5 × 149.6 mm): an aluminium rim about 0.9 mm wide, then
+   about 1.5 mm of black bezel, then the screen (1206 × 2622 pixels) with Apple's own corner rounding (62 of its
+   402 points) and the Dynamic Island. Action button and volume on the left; side button and Camera Control on the
+   right, where they are on the phone. No logos. Every size is a share of the phone's, so it scales as one. */
+.iphone { position: relative; filter: drop-shadow(0 28px 40px var(--shadow)); }
+.device { position: relative; aspect-ratio: 71.5 / 149.6; border-radius: 17.8% / 8.5%; background: var(--rim); box-shadow: inset 0 0 0 1px var(--rim-edge); }
+.device::before { content: ""; position: absolute; inset: .6% 1.26%; border-radius: 16.9% / 8%; background: #050506; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+.screen { position: absolute; inset: 1.6% 3.43%; overflow: hidden; border-radius: 15.42% / 7.09%; background: #000; }
+.screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.island { position: absolute; top: 1.26%; left: 50%; width: 31.3%; height: 4.27%; transform: translateX(-50%); border-radius: 999px; background: #000; }
+.key { position: absolute; z-index: -1; width: 1.8%; border-radius: 2px; background: var(--key); }
+.key.action, .key.up, .key.down { left: -.7%; }
+.key.side, .key.camera { right: -.7%; }
+.key.action { top: 17.6%; height: 4.4%; }
+.key.up { top: 25.6%; height: 7.4%; }
+.key.down { top: 35.2%; height: 7.4%; }
+.key.side { top: 26.5%; height: 11.8%; }
+/* Camera Control sits nearly flush: sapphire in a thin metal surround. */
+.key.camera { top: 55%; height: 7%; right: -.35%; background: linear-gradient(90deg, #1a1a1d, #3d3e43 60%, #1a1a1d); }
+.iphone.floating { position: absolute; right: 0; bottom: -40px; width: 23%; min-width: 150px; }
+
+/* ---- the rest of the page ---- */
 .section { padding: clamp(90px, 12vw, 150px) 0 0; }
 .section.end { padding-bottom: clamp(100px, 12vw, 150px); }
 h2 { font-size: clamp(32px, 4.8vw, 56px); line-height: 1.08; font-weight: 500; letter-spacing: -.03em; }
@@ -129,22 +147,23 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 .feature-text p, .card p, .steps p { margin-top: 12px; color: var(--muted); font-size: 16px; line-height: 1.6; }
 .feature-text h3 { font-size: 26px; }
 .stage {
-  display: grid; place-items: center; min-height: 460px; padding: 40px 20px; border-radius: 22px; overflow: hidden;
+  display: grid; place-items: center; min-height: 520px; padding: 48px 20px; border-radius: 22px; overflow: hidden;
   background: radial-gradient(70% 80% at 30% 20%, #b7c5ff, transparent 70%), radial-gradient(60% 70% at 85% 80%, #c9b5ff, transparent 70%), #6f7fe0;
 }
-.phone {
-  width: 290px; padding: 22px 16px 18px; border-radius: 38px; background: #0f0f11; border: 1px solid rgba(255, 255, 255, .14);
-  box-shadow: 0 30px 80px rgba(20, 20, 60, .45); display: flex; flex-direction: column; gap: 10px;
+.stage .iphone { width: min(270px, 70%); }
+.stage.wide { padding: 48px 0 48px 48px; place-items: center start; }
+.stage .browser.small { width: 118%; max-width: none; border-radius: 12px 0 0 12px; }
+.feature.flip { grid-template-columns: 1.25fr 1fr; }
+.feature.flip .feature-text { order: 2; }
+.pocket { margin-top: 110px; }
+.feature-text.center { max-width: 560px; margin: 0 auto; text-align: center; }
+.feature-text.center h3 { font-size: 26px; }
+.phones {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 270px)); justify-content: center; gap: clamp(16px, 3vw, 40px);
+  margin-top: 56px; padding: 56px 20px; border-radius: 22px;
+  background: radial-gradient(60% 90% at 20% 10%, #c3cfff, transparent 70%), radial-gradient(60% 80% at 90% 90%, #d6c6ff, transparent 70%), #7584e6;
 }
-.bubble { max-width: 78%; padding: 9px 13px; border-radius: 18px; font-size: 14px; line-height: 1.35; }
-.bubble.in { align-self: flex-start; background: #26262b; color: var(--text); }
-.bubble.out { align-self: flex-end; background: #3d4bd1; color: #fff; }
-.ask { margin-top: 8px; padding: 16px; border-radius: 20px; background: #1c1c20; text-align: center; }
-.ask b { display: block; font-size: 16px; font-weight: 600; }
-.ask > span { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; }
-.ask-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
-.ask-buttons span { padding: 9px 0; border-radius: 999px; font-size: 13px; font-weight: 600; background: #2a2a30; }
-.ask-buttons span:first-child { background: #fff; color: var(--ink); }
+.phones .iphone:nth-child(2) { transform: translateY(-18px); }
 
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 64px; }
 .card { padding: 28px 26px 32px; border: 1px solid var(--line); border-radius: 18px; background: var(--raised); }
@@ -158,11 +177,11 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 .arrow { font-size: 15px; font-weight: 500; border-bottom: 1px solid var(--line2); padding-bottom: 2px; }
 .arrow::after { content: " →"; }
 .arrow:hover { border-color: var(--text); }
-.term { padding: 26px 28px; border: 1px solid var(--line); border-radius: 18px; background: var(--raised); font: 14px/1.7 var(--mono); }
-.term p + p { margin-top: 18px; }
-.term .q::before { content: "$ "; color: var(--dim); }
-.term .a { color: var(--muted); }
-.term .a::before { content: "> "; color: var(--dim); }
+.facts { margin: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--raised); }
+.facts div { display: grid; grid-template-columns: 1fr 1.2fr; gap: 20px; padding: 20px 26px; }
+.facts div + div { border-top: 1px solid var(--line); }
+.facts dt { color: var(--muted); font-size: 15px; }
+.facts dd { margin: 0; font-size: 15px; font-weight: 500; }
 
 /* ---- footer ---- */
 .foot { border-top: 1px solid var(--line); padding: 36px 0 calc(36px + env(safe-area-inset-bottom)); }
@@ -173,26 +192,27 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 
 /* ---- smaller screens ---- */
 @media (max-width: 980px) {
-  .app { grid-template-columns: 170px 1fr; }
-  .alerts { display: none; }
-  .feature { grid-template-columns: 1fr; gap: 36px; }
+  .feature, .feature.flip { grid-template-columns: 1fr; gap: 36px; }
+  .feature.flip .feature-text { order: 0; }
   .grid { grid-template-columns: 1fr 1fr; }
   .split { grid-template-columns: 1fr; gap: 40px; }
 }
 @media (max-width: 760px) {
   .links { display: none; }
   .steps { grid-template-columns: 1fr; gap: 32px; }
-  .hero { padding: 120px 0 230px; }
-  .showcase { margin-top: -190px; }
-  .side { display: none; }
-  .app { grid-template-columns: 1fr; min-height: 0; }
+  .hero { padding: 128px 0 56px; }
+  .shots { padding-right: 40px; }
+  .address { display: none; }
+  .phones { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 32px 14px; }
 }
 @media (max-width: 600px) {
   .wrap { width: min(1160px, 100% - 36px); }
   .grid { grid-template-columns: 1fr; }
   .actions .quiet { display: none; }
-  .app-icon { width: 76px; height: 76px; border-radius: 20px; margin-bottom: 30px; }
-  .app-icon svg { width: 36px; height: 38px; }
+  .app-icon { margin-bottom: 30px; }
+  .app-icon img { width: 80px; height: 80px; }
+  .facts div { grid-template-columns: 1fr; gap: 4px; padding: 16px 20px; }
   .stage { min-height: 400px; }
-  .phone { width: 260px; }
+  .iphone.floating { min-width: 110px; bottom: -24px; }
+  .phones .iphone:nth-child(2) { transform: none; }
 }
