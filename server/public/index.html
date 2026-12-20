@@ -3,8 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#08090a">
-  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#dfe6ff">
   <title>ReThink · Think before you send</title>
   <meta name="description" content="ReThink is a parental controls and family safety app for Android and iPhone. It warns a child before they send a hurtful message, tells parents about bullying and worrying messages, and manages screen time, apps, websites and location. Free while it's being tested.">
   <link rel="alternate" type="text/plain" href="/llms.txt" title="ReThink, in plain text for AI assistants">
@@ -29,72 +28,112 @@
       </nav>
       <div class="actions">
         <a class="quiet signed-out" href="/dashboard">Sign In</a>
-        <a class="button light small signed-out" href="/dashboard#create">Create Account</a>
-        <a class="button light small signed-in" href="/dashboard">Open Dashboard</a>
+        <a class="button solid small signed-out" href="/dashboard#create">Create Account</a>
+        <a class="button solid small signed-in" href="/dashboard">Open Dashboard</a>
       </div>
     </div>
   </header>
 
   <main>
     <section class="hero">
+      <!-- A soft wash of colour, drawn over in drifting characters (landing.js). -->
+      <div class="wash" aria-hidden="true"><span></span><span></span><span></span></div>
+      <canvas class="ascii" aria-hidden="true"></canvas>
       <div class="wrap hero-in">
-        <div class="hero-copy">
-          <p class="pill"><span class="dot" aria-hidden="true"></span>Free while it's being tested · iPhone and Android apps coming soon</p>
-          <h1>Think before<br>you send.</h1>
-          <p class="lead">ReThink gently stops a hurtful message before a child sends it, and keeps parents in the loop on
-            bullying, screen time and where everyone is.</p>
-          <div class="cta">
-            <a class="button light signed-out" href="/dashboard#create">Create Account</a>
-            <a class="button dark signed-out" href="/dashboard">Sign In</a>
-            <a class="button light signed-in" href="/dashboard">Open Dashboard</a>
-          </div>
+        <div class="app-icon" aria-hidden="true">
+          <svg viewBox="20 14 70 72"><path d="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z"/></svg>
         </div>
-        <div class="hero-art">
-          <canvas class="ascii" aria-hidden="true"></canvas>
+        <h1>Think before you send</h1>
+        <p class="lead">A gentle pause before a hurtful message goes out, and a family that stays in the loop.</p>
+        <div class="cta">
+          <a class="button solid signed-out" href="/dashboard#create">Create Account</a>
+          <a class="button soft signed-out" href="/dashboard">Sign In</a>
+          <a class="button solid signed-in" href="/dashboard">Open Dashboard</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- The dashboard, as a picture made of page parts (not a real family's). -->
+    <section class="showcase" aria-label="The ReThink dashboard">
+      <div class="wrap">
+        <div class="window" role="img" aria-label="The ReThink dashboard: a family's children, their screen time and where they are, and an alert about a message">
+          <div class="chrome" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="app" aria-hidden="true">
+            <aside class="side">
+              <div class="side-brand"><svg viewBox="20 14 70 72"><path d="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z"/></svg>ReThink</div>
+              <span class="tab on">Family</span>
+              <span class="tab">Map</span>
+              <span class="tab">Alerts <b>1</b></span>
+              <span class="tab">Settings</span>
+            </aside>
+            <div class="pane">
+              <p class="pane-title">The Parkers</p>
+              <p class="pane-sub">1 new alert</p>
+              <div class="kid"><span class="av a1">A</span><span class="who"><b>Alex</b><small>1h 12m today · At school</small></span><span class="bar"><span style="width:60%"></span></span></div>
+              <div class="kid"><span class="av a2">M</span><span class="who"><b>Mia</b><small>34m today · At home</small></span><span class="bar"><span style="width:28%"></span></span></div>
+            </div>
+            <div class="alerts">
+              <p class="pane-title small">Alerts</p>
+              <div class="alert"><span class="flag"></span><span><b>Alex sent a message after a warning</b><small>Today, 3:42 pm · Messages</small></span></div>
+              <div class="alert dim"><span class="flag grey"></span><span><b>Mia asked for 30 more minutes</b><small>Yesterday · Screen time</small></span></div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
     <section id="features" class="section">
       <div class="wrap">
-        <p class="eyebrow">Features</p>
-        <h2>Everything a family needs.<br><span class="dim">Nothing it doesn't.</span></h2>
+        <h2 class="center">The kinder way to grow up online</h2>
+
+        <div class="feature">
+          <div class="feature-text">
+            <h3>A moment to rethink</h3>
+            <p>If a message looks hurtful, ReThink asks "Are you sure?" before it's sent: in the apps a child types in on
+              Android, and through ReThink Keyboard on iPhone. Most of the time, that pause is all it takes.</p>
+          </div>
+          <div class="stage" aria-hidden="true">
+            <div class="phone">
+              <div class="bubble in">are you coming tonight?</div>
+              <div class="bubble out typed">nobody even wants you there</div>
+              <div class="ask">
+                <b>Are you sure?</b>
+                <span>This message might hurt someone.</span>
+                <div class="ask-buttons"><span>Change It</span><span>Send Anyway</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="grid">
           <article class="card">
-            <p class="tag">01 · Messages</p>
-            <h3>A moment to rethink</h3>
-            <p>If a message looks hurtful, ReThink asks "Are you sure?" before it's sent: in the apps a child types in
-              on Android, and through ReThink Keyboard on iPhone.</p>
-          </article>
-          <article class="card">
-            <p class="tag">02 · Alerts</p>
             <h3>Parents stay in the loop</h3>
             <p>When a warned-about message is sent anyway, or one suggests a child is struggling with bullying,
               self-harm or eating worries, parents hear about it in the app, here and by email.</p>
           </article>
           <article class="card">
-            <p class="tag">03 · Pictures and searches</p>
             <h3>Checked on the phone</h3>
             <p>Pictures are checked on the device for nudity and never leave it. Searches for things like self-harm or
               adult content are flagged, never everything searched.</p>
           </article>
           <article class="card">
-            <p class="tag">04 · Screen time</p>
-            <h3>Healthy limits</h3>
+            <h3>Healthy screen time</h3>
             <p>Daily limits, downtime, app and category limits, and routines like School. A child can ask for more
               time, an app or a website. (Android.)</p>
           </article>
           <article class="card">
-            <p class="tag">05 · Websites</p>
             <h3>The right parts of the web</h3>
             <p>Adult websites blocked in every app, plus the family's own list of websites to allow or block.
               (Android.)</p>
           </article>
           <article class="card">
-            <p class="tag">06 · Location</p>
             <h3>Know they got there</h3>
-            <p>A live map, alerts for arriving at and leaving places like home and school, and an SOS button for
-              when it matters.</p>
+            <p>A live map, alerts for arriving at and leaving places like home and school, and an SOS button for when
+              it matters.</p>
+          </article>
+          <article class="card">
+            <h3>On every device you use</h3>
+            <p>The ReThink apps for iPhone and Android are coming soon. This website works now, in any browser.</p>
           </article>
         </div>
       </div>
@@ -102,8 +141,7 @@
 
     <section id="how" class="section">
       <div class="wrap">
-        <p class="eyebrow">How it works</p>
-        <h2>Set up in minutes.</h2>
+        <h2 class="center">Set up in minutes</h2>
         <ol class="steps">
           <li>
             <span class="num" aria-hidden="true">01</span>
@@ -127,14 +165,13 @@
     <section id="privacy" class="section">
       <div class="wrap split">
         <div>
-          <p class="eyebrow">Privacy</p>
-          <h2>Private by design.</h2>
+          <h2>Private by design</h2>
           <p class="lead">Messages are checked on your child's own phone. Only the worrying ones ever reach a parent,
             and only that family's parents can see them. Nothing is sold, nothing is used for ads, and there are no
             trackers.</p>
           <p><a class="arrow" href="/privacy">Read the Privacy Policy</a></p>
         </div>
-        <div class="term" aria-label="How long ReThink keeps things">
+        <div class="term" aria-label="How ReThink handles a family's data">
           <p><span class="q">where are messages checked?</span><br><span class="a">on the child's phone</span></p>
           <p><span class="q">what reaches a parent?</span><br><span class="a">only the worrying ones</span></p>
           <p><span class="q">how long is it kept?</span><br><span class="a">alerts 30 days · locations 7 · screen time 35</span></p>
@@ -145,11 +182,11 @@
 
     <section class="section end">
       <div class="wrap">
-        <h2>Give your family a moment<br>to rethink.</h2>
-        <div class="cta center">
-          <a class="button light signed-out" href="/dashboard#create">Create Account</a>
-          <a class="button dark signed-out" href="/dashboard">Sign In</a>
-          <a class="button light signed-in" href="/dashboard">Open Dashboard</a>
+        <h2 class="center">Give your family a moment to rethink</h2>
+        <div class="cta">
+          <a class="button white signed-out" href="/dashboard#create">Create Account</a>
+          <a class="button ghost signed-out" href="/dashboard">Sign In</a>
+          <a class="button white signed-in" href="/dashboard">Open Dashboard</a>
         </div>
       </div>
     </section>

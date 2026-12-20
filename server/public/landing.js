@@ -1,65 +1,62 @@
-// The landing page's ReThink R, drawn in characters on a canvas: dense ones inside the letter, lighter ones at its
-// edges, a faint dust of dots around it. Characters flicker now and then, a soft light sweeps across, and they scramble
-// and brighten under the mouse (or where a finger taps). Still for anyone who asks for less motion; paused when it's
-// off screen or the tab is hidden.
+// The landing page's top: soft drifting shapes drawn in characters over the wash of colour. Where a shape is thick the
+// characters are dense (#, %, @), at its edges light (., :, -), and in between there's nothing. They drift slowly,
+// brighten and scramble under the mouse, and ripple where a finger taps. Still for anyone who asks for less motion;
+// paused when it's off screen or the tab is hidden. Also: the top bar turns dark once the top is scrolled past.
 (() => {
+  const nav = document.querySelector(".nav");
+  const hero = document.querySelector(".hero");
+  const onScroll = () => nav && hero && nav.classList.toggle("dark", window.scrollY > hero.offsetHeight - 340);
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+
   const canvas = document.querySelector(".ascii");
-  if (!canvas || !canvas.getContext) return;
+  if (!canvas || !canvas.getContext || !hero) return;
   const ctx = canvas.getContext("2d");
-  const LOGO = new Path2D("M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z");
-  const BOX = { x: 20, y: 14, w: 70, h: 72 }; // the logo's own drawing box
-  const FILL = "@#%&8$BWM";
-  const EDGE = ".:-=+*#";
-  const DUST = ".·:'`,";
+  const RAMP = " .·:-=+*%#@";
   const WILD = "!/\\|<>{}[]()?*+=~^%$#@&";
   const MONO = 'ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace';
   const still = matchMedia("(prefers-reduced-motion: reduce)");
+  // The shapes: where each sits (as parts of the width and height), how big, and how it drifts.
+  const BLOBS = [
+    { x: 0.12, y: 0.30, r: 0.19, ax: 0.06, ay: 0.05, s: 0.11, p: 0.0 },
+    { x: 0.88, y: 0.24, r: 0.18, ax: 0.05, ay: 0.06, s: 0.09, p: 1.7 },
+    { x: 0.50, y: 0.80, r: 0.22, ax: 0.10, ay: 0.04, s: 0.07, p: 3.1 },
+    { x: 0.04, y: 0.74, r: 0.13, ax: 0.04, ay: 0.06, s: 0.13, p: 4.4 },
+    { x: 0.96, y: 0.70, r: 0.14, ax: 0.05, ay: 0.05, s: 0.10, p: 5.2 },
+  ];
 
-  let cols = 0, rows = 0, cw = 0, ch = 0, fs = 0, W = 0, H = 0;
-  let cover = new Float32Array(0), seed = new Float32Array(0);
+  let cols = 0, rows = 0, cw = 0, ch = 0, fs = 0, W = 0, H = 0, dpr = 1;
+  let atlas = null, wild = null;
   const pointer = { x: -1e4, y: -1e4, on: 0, want: 0 };
   const taps = [];
   let running = false, visible = true, frame = 0, last = 0;
-
-  // A steady random number for each cell, so each has its own flicker and dust.
   const rand = (i, k) => { const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); };
+
+  // Each character drawn once, white, to copy from: much quicker than writing text thousands of times.
+  function glyphs(chars) {
+    const c = document.createElement("canvas");
+    const gw = Math.ceil(cw * dpr);
+    c.width = gw * chars.length; c.height = Math.ceil(ch * dpr);
+    const g = c.getContext("2d");
+    g.scale(dpr, dpr);
+    g.font = `${fs}px ${MONO}`; g.textBaseline = "top"; g.fillStyle = "#fff";
+    [...chars].forEach((k, i) => g.fillText(k, (i * gw) / dpr, (ch - fs) / 2));
+    return c;
+  }
 
   function layout() {
     const r = canvas.getBoundingClientRect();
     if (r.width < 10) return false;
     W = r.width; H = r.height;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    fs = Math.max(8, Math.min(13, W / 52));
+    fs = W < 600 ? 11 : 13;
     ctx.font = `${fs}px ${MONO}`;
-    cw = ctx.measureText("M").width || fs * 0.6;
-    ch = fs * 1.18;
+    cw = Math.ceil((ctx.measureText("M").width || fs * 0.6) * 1.05);
+    ch = Math.round(fs * 1.25);
     cols = Math.ceil(W / cw); rows = Math.ceil(H / ch);
-
-    // How much of each cell the letter covers: drawn once, off screen, at the canvas's own size.
-    const off = document.createElement("canvas");
-    off.width = Math.ceil(W); off.height = Math.ceil(H);
-    const o = off.getContext("2d", { willReadFrequently: true });
-    const s = (H * 0.74) / BOX.h;
-    o.setTransform(s, 0, 0, s, W / 2 - (BOX.x + BOX.w / 2) * s, H / 2 - (BOX.y + BOX.h / 2) * s);
-    o.fill(LOGO);
-    const px = o.getImageData(0, 0, off.width, off.height).data;
-    cover = new Float32Array(cols * rows);
-    seed = new Float32Array(cols * rows);
-    const n = 3; // samples across and down each cell
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
-        let hit = 0;
-        for (let sy = 0; sy < n; sy++) for (let sx = 0; sx < n; sx++) {
-          const X = Math.floor((x + (sx + 0.5) / n) * cw), Y = Math.floor((y + (sy + 0.5) / n) * ch);
-          if (X < off.width && Y < off.height && px[(Y * off.width + X) * 4 + 3] > 127) hit++;
-        }
-        const i = y * cols + x;
-        cover[i] = hit / (n * n);
-        seed[i] = rand(i, 1);
-      }
-    }
+    atlas = glyphs(RAMP); wild = glyphs(WILD);
     return true;
   }
 
@@ -68,52 +65,55 @@
     const moving = !still.matches;
     pointer.on += (pointer.want - pointer.on) * 0.12;
     ctx.clearRect(0, 0, W, H);
-    ctx.font = `${fs}px ${MONO}`;
-    ctx.textBaseline = "top";
-    ctx.fillStyle = "#f7f8f8";
-    // The light: a soft diagonal band crossing every few seconds.
-    const sweep = moving ? ((t * 0.16) % 1.6) - 0.3 : -1;
-    const radius = Math.max(70, W * 0.16);
-    for (let i = taps.length - 1; i >= 0; i--) if (t - taps[i].t > 1.4) taps.splice(i, 1);
+    for (let i = taps.length - 1; i >= 0; i--) if (t - taps[i].t > 1.6) taps.splice(i, 1);
+    const tt = moving ? t : 0;
+    const big = Math.max(W, H * 1.3);
+    const blobs = BLOBS.map((b) => ({
+      x: (b.x + Math.sin(tt * b.s + b.p) * b.ax) * W,
+      y: (b.y + Math.cos(tt * b.s * 0.8 + b.p) * b.ay) * H,
+      r2: (b.r * big) ** 2,
+    }));
+    const radius = Math.max(90, W * 0.11);
+    const gw = Math.ceil(cw * dpr), gh = Math.ceil(ch * dpr);
+    // The words sit in the middle: the characters keep clear of them.
+    const midX = W / 2, midY = H * 0.36, clearW = Math.min(W * 0.36, 460), clearH = H * 0.3;
 
     for (let y = 0; y < rows; y++) {
       const cy = (y + 0.5) * ch;
       for (let x = 0; x < cols; x++) {
-        const i = y * cols + x;
-        const c = cover[i], r = seed[i];
         const cx = (x + 0.5) * cw;
+        let f = 0;
+        for (const b of blobs) { const dx = cx - b.x, dy = cy - b.y; f += Math.exp(-(dx * dx + dy * dy) / b.r2); }
+        const ex = (cx - midX) / clearW, ey = (cy - midY) / clearH;
+        f *= Math.min(1, Math.max(0, Math.sqrt(ex * ex + ey * ey) - 0.55));
+        // Soft shapes: dense characters in their middles thinning to dots at their edges, with slow ripples running
+        // through them so they seem to flow.
+        const flow = 0.82 + 0.18 * Math.sin(cx * 0.018 + cy * 0.011 - tt * 0.9);
+        let v = Math.min(1, Math.max(0, (f * flow - 0.22) / 0.7));
+
         let near = 0;
         if (pointer.on > 0.01) {
           const d = Math.hypot(cx - pointer.x, cy - pointer.y);
           if (d < radius) near = (1 - d / radius) * pointer.on;
         }
         for (const tap of taps) {
-          const ring = (t - tap.t) * W * 0.9, d = Math.hypot(cx - tap.x, cy - tap.y);
-          const k = Math.max(0, 1 - Math.abs(d - ring) / 26) * (1 - (t - tap.t) / 1.4);
+          const ring = (t - tap.t) * W * 0.6, d = Math.hypot(cx - tap.x, cy - tap.y);
+          const k = Math.max(0, 1 - Math.abs(d - ring) / 30) * (1 - (t - tap.t) / 1.6);
           if (k > near) near = k;
         }
-        const along = (cx / W + cy / H) / 2;
-        const light = sweep > -1 ? Math.exp(-((along - sweep) ** 2) / 0.006) : 0;
-
-        let glyph = "", alpha = 0;
-        if (c > 0.04) {
-          // Each cell keeps its character for a second or two, then picks another.
-          const tick = moving ? Math.floor(t * (0.4 + r * 1.2) + r * 10) : 0;
-          if (c > 0.66) glyph = FILL[Math.floor(rand(i, tick) * FILL.length)];
-          else glyph = EDGE[Math.min(EDGE.length - 1, Math.floor(c * EDGE.length * 1.3))];
-          alpha = 0.32 + c * 0.5 + light * 0.35;
-        } else if (r < 0.16) {
-          const wave = moving ? 0.5 + 0.5 * Math.sin(t * 0.8 + x * 0.21 + y * 0.13) : 0.5;
-          glyph = DUST[Math.floor(rand(i, 2) * DUST.length)];
-          alpha = 0.05 + wave * 0.07 + light * 0.12;
+        const i = y * cols + x;
+        if (near > 0.12 && moving) {
+          const k = Math.floor(rand(i, Math.floor(t * 12)) * WILD.length);
+          ctx.globalAlpha = Math.min(0.75, 0.15 + near * 0.55);
+          ctx.drawImage(wild, k * gw, 0, gw, gh, x * cw, y * ch, gw / dpr, gh / dpr);
+          continue;
         }
-        if (near > 0.08 && moving) {
-          glyph = WILD[Math.floor(rand(i, Math.floor(t * 14)) * WILD.length)];
-          alpha = Math.max(alpha, 0.15) + near * 0.65;
-        }
-        if (!glyph) continue;
-        ctx.globalAlpha = Math.min(1, alpha);
-        ctx.fillText(glyph, x * cw, y * ch);
+        if (v < 0.04) continue;
+        // A little unevenness, so it reads as characters rather than a smooth picture.
+        v = Math.min(1, v + (rand(i, 3) - 0.5) * 0.12);
+        const k = Math.max(1, Math.min(RAMP.length - 1, Math.round(v * (RAMP.length - 1))));
+        ctx.globalAlpha = 0.35 + v * 0.55;
+        ctx.drawImage(atlas, k * gw, 0, gw, gh, x * cw, y * ch, gw / dpr, gh / dpr);
       }
     }
     ctx.globalAlpha = 1;
@@ -122,7 +122,7 @@
   function loop(now) {
     if (!running) return;
     frame = requestAnimationFrame(loop);
-    if (now - last < 33) return; // about 30 a second is plenty for characters
+    if (now - last < 40) return; // about 25 a second is plenty for drifting characters
     last = now;
     draw(now);
   }
@@ -133,14 +133,14 @@
     if (!go) draw(performance.now()); // a still picture
   }
 
-  const area = canvas.closest(".hero") || canvas;
   const at = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  area.addEventListener("pointermove", (e) => {
+  hero.addEventListener("pointermove", (e) => {
     if (e.pointerType === "touch") return;
     const p = at(e); pointer.x = p.x; pointer.y = p.y; pointer.want = 1;
   });
-  area.addEventListener("pointerleave", () => { pointer.want = 0; });
-  canvas.parentElement.addEventListener("pointerdown", (e) => {
+  hero.addEventListener("pointerleave", () => { pointer.want = 0; });
+  hero.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("a, button")) return;
     const p = at(e); taps.push({ x: p.x, y: p.y, t: performance.now() / 1000 });
   });
 
@@ -149,11 +149,17 @@
   }
   document.addEventListener("visibilitychange", update);
   still.addEventListener?.("change", update);
-  let resizing = 0;
+  let resizing = 0, width = 0;
   window.addEventListener("resize", () => {
     cancelAnimationFrame(resizing);
-    resizing = requestAnimationFrame(() => { if (layout()) update(); });
+    resizing = requestAnimationFrame(() => {
+      // Phones resize as their address bar comes and goes: only a new width means drawing afresh.
+      const w = canvas.getBoundingClientRect().width;
+      if (w === width) return;
+      width = w;
+      if (layout()) update();
+    });
   });
-  const begin = () => { if (layout()) update(); };
+  const begin = () => { width = canvas.getBoundingClientRect().width; if (layout()) update(); };
   if (document.fonts?.ready) document.fonts.ready.then(begin); else begin();
 })();
