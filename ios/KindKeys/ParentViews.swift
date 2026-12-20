@@ -249,7 +249,7 @@ struct HomeBand: ViewModifier {
                 .animation(.easeOut(duration: 0.12), value: pictureDown)
                 .frame(height: barHeight)
                 below(c)
-                    .padding(.top, -4) // close under the logo, as one block (the school app's way)
+                    .padding(.top, 4)
             }
             .padding(.horizontal, 16) // as the bar keeps its items 16 points in
             .padding(.bottom, 18)
@@ -268,12 +268,14 @@ struct HomeBand: ViewModifier {
 
     /// The logo and "ReThink", as an app's name sits at the top of its home.
     private func brand(_ c: BandColors) -> some View {
-        HStack(spacing: 8) {
-            LogoMark().fill(c.ink).frame(width: 21, height: 22)
-            // The family's name's size, so the logo, the name and the alerts line read as one.
-            Text("ReThink").font(.title3.weight(.bold)).foregroundStyle(c.ink)
+        HStack(spacing: 9) {
+            LogoMark().fill(c.ink).frame(width: 24, height: 25)
+            Text("ReThink").font(.title2.weight(.bold)).foregroundStyle(c.ink)
         }
         .fixedSize()
+        // The R's straight edge 2 points in, so it lines up with the family's name and the alerts line under it
+        // (their letters start a little in from the edge; measured on the user's phone, the R was 1.3 points left).
+        .padding(.leading, 2)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
