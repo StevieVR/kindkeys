@@ -76,20 +76,12 @@ html.is-signed-in body .signed-out { display: none !important; }
 .button.soft { background: var(--ghost); color: var(--text); border: 1px solid var(--line2); }
 .button.soft:hover { background: var(--ghost-hover); }
 
-/* ---- the top: the words on the left, the buttons, and a small link to how privacy works ---- */
+/* ---- the top: the words on the left, then the buttons ---- */
 .hero { padding: 176px 0 64px; }
 h1 { font-size: clamp(44px, 6vw, 76px); line-height: 1.02; font-weight: 500; letter-spacing: -.04em; }
 .lead { max-width: 34em; margin-top: 22px; color: var(--muted); font-size: clamp(17px, 1.6vw, 20px); line-height: 1.55; }
-.hero-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; margin-top: 40px; }
 .cta { display: flex; flex-wrap: wrap; gap: 10px; }
-.tag {
-  display: inline-flex; align-items: center; gap: 10px; height: 36px; padding: 0 14px 0 5px; border: 1px solid var(--line2);
-  border-radius: 999px; color: var(--muted); font-size: 13.5px; transition: border-color .15s, color .15s;
-}
-.tag b { padding: 4px 10px; border-radius: 999px; background: var(--ghost-hover); color: var(--text); font-weight: 500; }
-.tag i { font-style: normal; transition: transform .15s; }
-.tag:hover { border-color: var(--text); color: var(--text); }
-.tag:hover i { transform: translateX(2px); }
+.hero .cta { margin-top: 40px; }
 
 /* ---- the real apps, pictured: a browser window and an iPhone ---- */
 .showcase { position: relative; padding-bottom: 24px; }
@@ -201,7 +193,7 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
   .links { display: none; }
   .steps { grid-template-columns: 1fr; gap: 32px; }
   .hero { padding: 132px 0 48px; }
-  .actions { padding-left: 0; border-left: 0; }
+  .actions { margin-left: auto; padding-left: 0; border-left: 0; }
   .address { display: none; }
   .phones { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 32px 14px; }
 }
@@ -209,7 +201,6 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
   .wrap { width: min(1160px, 100% - 36px); }
   .grid { grid-template-columns: 1fr; }
   .actions .quiet { display: none; }
-  .tag span { display: none; }
   .facts div { grid-template-columns: 1fr; gap: 4px; padding: 16px 20px; }
   .stage { min-height: 400px; }
   .iphone.floating { min-width: 110px; bottom: -24px; }
