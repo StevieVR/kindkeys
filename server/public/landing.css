@@ -35,6 +35,20 @@ html { background: var(--page); -webkit-text-size-adjust: 100%; scrollbar-width:
 /* No scroll bar on this page (it still scrolls by wheel, trackpad, keys and touch). */
 html::-webkit-scrollbar { display: none; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+/* Opening: the heading's words come in one after another out of a soft blur, then the words under it, the buttons
+   and last the pictures, rising a little (about 1.5 s in all). Nothing moves for anyone who asks for less motion. */
+@keyframes arrive { from { opacity: 0; filter: blur(10px); transform: translateY(12px); } }
+@keyframes arrive-far { from { opacity: 0; filter: blur(14px); transform: translateY(40px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .hero .w { display: inline-block; animation: arrive .9s cubic-bezier(.2, .8, .2, 1) both; }
+  .hero .w:nth-child(2) { animation-delay: .07s; }
+  .hero .w:nth-child(3) { animation-delay: .14s; }
+  .hero .w:nth-child(4) { animation-delay: .21s; }
+  .hero .lead { animation: arrive .9s .38s cubic-bezier(.2, .8, .2, 1) both; }
+  .hero .cta { animation: arrive .9s .52s cubic-bezier(.2, .8, .2, 1) both; }
+  .showcase .shots { animation: arrive-far 1.2s .7s cubic-bezier(.2, .8, .2, 1) both; }
+}
 body {
   margin: 0; background: var(--page); color: var(--text);
   font: 16px/1.5 Inter, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -81,7 +95,8 @@ h1 { font-size: clamp(44px, 6vw, 76px); line-height: 1.02; font-weight: 500; let
 
 /* ---- the real apps, pictured: a browser window and an iPhone ---- */
 .showcase { position: relative; padding-bottom: 24px; }
-.shots > .browser { -webkit-mask-image: linear-gradient(to bottom, #000 58%, transparent 98%); mask-image: linear-gradient(to bottom, #000 58%, transparent 98%); }
+/* The big dashboard picture melts into the page towards its foot: an eased fade (no hard start or end to it). */
+.shots > .browser { --melt: linear-gradient(to bottom, #000 46.0%, rgba(0, 0, 0, 0.976) 51.4%, rgba(0, 0, 0, 0.905) 56.8%, rgba(0, 0, 0, 0.794) 62.2%, rgba(0, 0, 0, 0.655) 67.6%, rgba(0, 0, 0, 0.500) 73.0%, rgba(0, 0, 0, 0.345) 78.4%, rgba(0, 0, 0, 0.206) 83.8%, rgba(0, 0, 0, 0.095) 89.2%, rgba(0, 0, 0, 0.024) 94.6%, transparent 100.0%); -webkit-mask-image: var(--melt); mask-image: var(--melt); }
 .shots { position: relative; }
 figure { margin: 0; }
 .browser {
