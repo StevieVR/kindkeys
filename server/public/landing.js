@@ -90,3 +90,42 @@ async function whichDownload() {
   const size = Number(res?.ok && res.headers.get("Content-Length"));
   if (size > 0) document.getElementById("get-detail").textContent = `${detail} · ${Math.round(size / 1048576)} MB`;
 })();
+
+// Other versions opens with its list sliding down and each version arriving in turn, and closes by sliding back up.
+// Nothing moves for anyone who asks for less motion.
+(() => {
+  const ease = "cubic-bezier(.2, .8, .2, 1)";
+  for (const details of document.querySelectorAll("details.others")) {
+    const list = details.querySelector("ul");
+    let running = null;
+    details.querySelector("summary").addEventListener("click", (e) => {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      e.preventDefault();
+      running?.cancel();
+      list.style.overflow = "hidden";
+      const done = () => {
+        list.style.overflow = "";
+        details.classList.remove("opening", "closing");
+        running = null;
+      };
+      if (details.open && !details.classList.contains("opening")) {
+        details.classList.add("closing");
+        running = list.animate([{ height: `${list.offsetHeight}px`, opacity: 1 }, { height: "0px", opacity: 0 }], { duration: 260, easing: ease });
+        running.onfinish = () => {
+          details.open = false;
+          done();
+        };
+        return;
+      }
+      details.classList.remove("closing");
+      details.classList.add("opening");
+      details.open = true;
+      running = list.animate([{ height: "0px", opacity: 0 }, { height: `${list.scrollHeight}px`, opacity: 1 }], { duration: 420, easing: ease });
+      running.onfinish = done;
+      [...list.children].forEach((item, i) => item.animate(
+        [{ opacity: 0, transform: "translateY(8px)", filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }],
+        { duration: 520, delay: 60 + i * 35, easing: ease, fill: "backwards" },
+      ));
+    });
+  }
+})();

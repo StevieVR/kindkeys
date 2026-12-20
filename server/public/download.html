@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f5f7" data-light="#f4f5f7" data-dark="#0e0e0e">
+  <meta name="color-scheme" content="light dark">
+  <title>Download ReThink</title>
+  <meta name="description" content="Download ReThink for your computer: your family's ReThink dashboard in its own window, for Windows, Mac and Linux, which can also check your child's iPhone for hurtful messages and pictures over your home Wi-Fi.">
+  <link rel="alternate" type="text/plain" href="/llms.txt" title="ReThink, in plain text for AI assistants">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <!-- Sends the computer app and Google's sign-in answer on to the dashboard, and marks a signed-in visitor. -->
+  <script src="/go.js"></script>
+  <!-- Light or dark: the website's theme, following the device unless chosen in the dashboard's Settings. -->
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/landing.css">
+  <script src="/landing.js" defer></script>
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="/" aria-label="ReThink home">
+        <svg viewBox="20 14 70 72" aria-hidden="true"><path d="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z"/></svg>
+        <span>ReThink</span>
+      </a>
+      <nav class="links" aria-label="ReThink">
+        <a href="/#features">Features</a>
+        <a href="/#how">How it works</a>
+        <a href="/#privacy">Privacy</a>
+        <a href="/download" aria-current="page">Download</a>
+      </nav>
+      <div class="actions">
+        <a class="quiet signed-out" href="/dashboard">Sign In</a>
+        <a class="button solid small signed-out" href="/dashboard#create">Create Account</a>
+        <a class="button solid small signed-in" href="/dashboard">Open Dashboard</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- One download, for the visitor's own computer: landing.js works out which system, Arm or Intel, and .deb or
+         AppImage (Windows for Intel or AMD until it does). -->
+    <section class="hero get" id="get" data-os="windows">
+      <div class="wrap">
+        <h1><span class="w">ReThink</span> <span class="w">for</span> <span class="w">your</span> <span class="w">computer</span></h1>
+        <p class="lead">Your family's dashboard in its own window. It can also check your child's iPhone for hurtful messages
+          and pictures over your home Wi-Fi: the messages are read on your computer, and only alerts are sent on.</p>
+        <div class="get-row">
+          <a class="button solid get-button" id="get-app" href="/download/windows-x64" download><svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg><span id="get-label">Download for Windows</span></a>
+          <span class="get-detail" id="get-detail">Windows 10 and 11 · Intel or AMD</span>
+        </div>
+        <details class="others">
+          <summary>Other versions</summary>
+          <ul>
+            <li><a href="/download/windows-x64" download>Windows · Intel or AMD</a></li>
+            <li><a href="/download/windows-arm64" download>Windows · Arm</a></li>
+            <li><a href="/download/mac-apple-silicon" download>Mac · Apple silicon</a></li>
+            <li><a href="/download/mac-intel" download>Mac · Intel</a></li>
+            <li><a href="/download/linux-x64-deb" download>Linux · .deb · Intel or AMD</a></li>
+            <li><a href="/download/linux-x64-appimage" download>Linux · AppImage · Intel or AMD</a></li>
+            <li><a href="/download/linux-arm64-deb" download>Linux · .deb · Arm</a></li>
+            <li><a href="/download/linux-arm64-appimage" download>Linux · AppImage · Arm</a></li>
+          </ul>
+        </details>
+      </div>
+    </section>
+
+    <section class="showcase" aria-label="ReThink on a computer">
+      <div class="wrap shots">
+        <figure class="browser">
+          <picture>
+            <source srcset="/img/dashboard-family-dark.webp" media="(prefers-color-scheme: dark)">
+            <img src="/img/dashboard-family-light.webp" width="2880" height="1800" alt="The ReThink dashboard: today's screen time, a child, requests waiting for an answer, and the latest alerts">
+          </picture>
+        </figure>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-in">
+      <a class="brand" href="/" aria-label="ReThink home">
+        <svg viewBox="20 14 70 72" aria-hidden="true"><path d="M20 14H60.5A22.5 22.5 0 0 1 69.84 56.97L90 86H70L40.83 44H60.5A7.5 7.5 0 0 0 60.5 29H30.42L20 14ZM20 22.77L40 51.57V86H20Z"/></svg>
+        <span>ReThink</span>
+      </a>
+      <nav aria-label="More">
+        <a href="/dashboard">Dashboard</a>
+        <a href="/download">Download</a>
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/terms">Terms of Service</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
