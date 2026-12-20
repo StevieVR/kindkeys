@@ -18,3 +18,25 @@
   new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   sync();
 })();
+
+// Download: the main button is for the visitor's own kind of computer (Windows when it can't tell). On a phone or
+// a tablet it stays as it is, and the list beside it has every kind.
+(async () => {
+  const button = document.getElementById("get-app");
+  if (!button) return;
+  const ua = navigator.userAgent;
+  const hints = navigator.userAgentData;
+  const platform = (hints?.platform || navigator.platform || "").toLowerCase();
+  if (/iphone|ipad|android/i.test(ua) || hints?.mobile || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return;
+  let key = "windows-x64";
+  let label = "Download for Windows";
+  if (platform.startsWith("mac") || /Macintosh/.test(ua)) [key, label] = ["mac-apple-silicon", "Download for Mac"];
+  else if (platform.includes("linux") || /Linux|X11/.test(ua)) [key, label] = ["linux-x64-deb", "Download for Linux"];
+  // Chrome and Edge say whether the computer is Arm or Intel (Safari doesn't: a Mac gets Apple silicon's, as most
+  // are now, and Intel's is in the list).
+  const arch = await hints?.getHighEntropyValues?.(["architecture"]).then((v) => v.architecture).catch(() => "");
+  if (arch === "arm") key = { "windows-x64": "windows-arm64", "linux-x64-deb": "linux-arm64-deb" }[key] ?? key;
+  if (arch === "x86" && key === "mac-apple-silicon") key = "mac-intel";
+  button.href = `/download/${key}`;
+  button.textContent = label;
+})();

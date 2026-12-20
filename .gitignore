@@ -26,3 +26,6 @@ dist/
 
 # Cloudflare wrangler's local files (build output, caches)
 .wrangler/
+
+# ReThink for Computers installers in pieces, for the website (scripts/downloads.ts; listed in pages/downloads.json)
+server/downloads/
