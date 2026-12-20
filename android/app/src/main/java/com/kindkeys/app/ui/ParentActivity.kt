@@ -308,8 +308,9 @@ class ParentActivity : IosActivity() {
             for (a in sos) row(a.optString("message"), sub = ago(a.optLong("receivedAt")) + if (a.isNull("lat")) " · location unknown" else " · Show on Map",
                 icon = icon("sos"), chevron = true, bold = true) { if (!a.isNull("lat")) showOnMap(pinOf(a)) else open { alertDetail(a.optLong("id"), listOf(a.optLong("id")), null) } }
         }
-        if (requests.length() > 0) p.section("Requests") { for (i in 0 until requests.length()) requestRow(this, requests.getJSONObject(i)) }
         val kids = f.optJSONArray("children") ?: JSONArray()
+        needsAttention(p, (0 until kids.length()).map { kids.getJSONObject(it) }, link = true)
+        if (requests.length() > 0) p.section("Requests") { for (i in 0 until requests.length()) requestRow(this, requests.getJSONObject(i)) }
         if (kids.length() == 0) {
             p.hero("person.2", "Add Your First Child", "Then link their phone and choose their limits.", still = true)
         } else p.section {
@@ -322,6 +323,42 @@ class ParentActivity : IosActivity() {
             }
         }
         p.section { action("Add Child", icon = icon("plus")) { addChild() } }
+    }
+
+    /**
+     * Needs Attention: each phone with something switched off or gone quiet, kept at the top until it's put right
+     * (an alert says once when it happens; this stays). On the Family tab a row opens the child's page.
+     */
+    private fun needsAttention(p: Page, kids: List<JSONObject>, link: Boolean) {
+        val found = kids.flatMap { c ->
+            val ds = c.optJSONArray("devices") ?: JSONArray()
+            (0 until ds.length()).map { Triple(c, ds.getJSONObject(it), trouble(ds.getJSONObject(it))) }
+        }.filter { it.third.isNotEmpty() }
+        if (found.isEmpty()) return
+        p.section("Needs Attention", "Fix these on the phone itself, or ask your child to.") {
+            for ((c, dev, what) in found) row(dev.optString("name"), sub = what.joinToString(" · "), icon = icon("exclamationmark.triangle"), bold = true,
+                onClick = if (link) ({ open { childPage(c.getString("id")) } }) else null)
+        }
+    }
+
+    /**
+     * What's wrong with a phone or computer now: protections it says are off (a phone only reports the ones its
+     * parent turned on), or no word from it for longer than it should be (as the server's QUIET).
+     */
+    private fun trouble(dev: JSONObject): List<String> {
+        val out = mutableListOf<String>()
+        val platform = dev.optString("platform")
+        val last = dev.optLong("lastSeen")
+        val quiet = when (platform) { "ios" -> 3 * 86_400_000L; "computer" -> 4 * 86_400_000L; else -> 12 * 3_600_000L }
+        if (last > 0 && System.currentTimeMillis() - last > quiet) out += "${if (platform == "computer") "Last checked" else "Last seen"} ${ago(last).replaceFirstChar { it.lowercase() }}"
+        dev.optJSONObject("status")?.optJSONObject("protections")?.let { pr ->
+            for (k in pr.keys()) if (!pr.optBoolean(k, true)) out += when (k) {
+                "keyboardInUse" -> "ReThink Keyboard not used for a day"
+                "noDebugging" -> "Developer Options on"
+                else -> "${PROTECTION_NAMES[k] ?: k} off"
+            }
+        }
+        return out
     }
 
     private fun childSummary(c: JSONObject): String {
@@ -433,6 +470,7 @@ class ParentActivity : IosActivity() {
         p.titleAfter(p.text(name, 28f, weight = 400, center = true, bottom = 2))
         val age = c.age()
         if (age != null) p.text("Age $age", 15f, R.color.muted, center = true, bottom = 22) else p.space(18)
+        needsAttention(p, listOf(c), link = false)
 
         // Screen time
         val today = d.optJSONObject("today") ?: JSONObject()

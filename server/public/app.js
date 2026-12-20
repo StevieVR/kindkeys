@@ -1516,6 +1516,7 @@ function familyPage() {
       cell("bell", "Alerts", today.length, null, () => sideGo("alerts")),
       cell("message-square", "Requests", state.requests.length, null)) : null,
     sosSection(),
+    attentionSection(kids),
     state.requests.length ? section("Requests", requestRows(state.requests)) : null,
     kids.length ? h("div", { class: "section" }, h("div", { class: "header", role: "heading", "aria-level": "2" }, "Children"), h("div", { class: "cards" }, kids.map(childCard)))
       : f ? section(null, [h("div", { class: "row center", style: "flex-direction:column;padding:24px" },
@@ -1663,6 +1664,7 @@ function familyDashboard() {
       stacked(today.length, stat("bell", "Alerts Today", today.length, null, unreadCount() ? `${unreadCount()} unread` : today.length ? "See them in Alerts" : "Nothing worrying today", () => sideGo("alerts"))),
       stacked(state.requests.length, stat("message-square", "Requests", state.requests.length, null, state.requests.length ? "Waiting for you" : "None waiting"))),
     sosSection(),
+    attentionSection(kids),
     h("div", { class: "dash" },
       h("div", { class: "section" }, h("div", { class: "header", role: "heading", "aria-level": "2" }, "Children"),
         h("div", { class: "cards" }, ...kids.map(childCard),
@@ -1790,6 +1792,35 @@ function sosSection() {
       h("div", { class: "sub" }, `${ago(a.receivedAt)}${a.lat != null ? "" : " · location unknown"}`)),
     a.lat != null ? mapLink(a.lat, a.lon, a.message, a.occurredAt || a.receivedAt, true) : null)),
   "In an emergency, call 112 or 999.");
+}
+
+/** How long each kind can go without checking in before it's worth a look (as the server's QUIET). */
+const QUIET_FOR = { android: 12 * 3600_000, ios: 3 * 86400_000, computer: 4 * 86400_000 };
+/**
+ * What's wrong with a phone or computer now: protections it says are off (a phone only reports the ones its
+ * parent turned on), or no word from it for longer than it should be.
+ */
+function deviceTrouble(dev) {
+  const out = Object.entries(dev.status?.protections || {}).filter(([, on]) => on === false).map(([k]) => PROTECTION_OFF[k] || `${k} off`);
+  if (dev.lastSeen && Date.now() - dev.lastSeen > (QUIET_FOR[dev.platform] ?? QUIET_FOR.android)) {
+    out.unshift(`${dev.platform === "computer" ? "Last checked" : "Last seen"} ${ago(dev.lastSeen)}`);
+  }
+  return out;
+}
+/**
+ * Needs Attention: each phone with something switched off or gone quiet, kept at the top until it's put right
+ * (an alert says once when it happens; this stays). On the Family page a row opens the child's page.
+ */
+function attentionSection(kids, link = true) {
+  const rows = [];
+  for (const c of kids) for (const dev of c.devices || []) {
+    const trouble = deviceTrouble(dev);
+    if (!trouble.length) continue;
+    const words = [h("div", { class: "icon-box attention" }, glyph("triangle-alert", 18, 2.2)),
+      h("div", { class: "grow" }, h("div", { class: "attention-title" }, dev.name), h("div", { class: "sub" }, trouble.join(" · ")))];
+    rows.push(link ? linkRow(() => open(() => childPage(c.id)), ...words) : row(...words));
+  }
+  return rows.length ? section("Needs Attention", rows, "Fix these on the phone itself, or ask your child to.") : null;
 }
 
 
@@ -2289,6 +2320,7 @@ async function childPage(id, fresh = null) {
     show(nav("", close, h("button", { class: "action", type: "button", onclick: edit }, "Edit")),
       h("div", { class: "hero wide-page" }, h("button", { class: "face-button", type: "button", title: `Edit ${c.name}'s Profile`, onclick: edit }, avatar(c, 84)),
         h("div", {}, h("h2", {}, c.name), ageOf(c) != null ? h("p", {}, `Age ${ageOf(c)}`) : null)),
+      attentionSection([c], false) ? h("div", { class: "wide-page" }, attentionSection([c], false)) : null,
       // Two columns on a computer: screen time and limits on the left, everything else on the right.
       h("div", { class: "cols wide-page" }, h("div", { class: "col" },
       screenTime,

@@ -247,6 +247,9 @@ html.keys .bars .bar:focus-visible { outline: 2px solid var(--label); outline-of
 @keyframes progress-look { from { transform: translateX(-10%); } to { transform: translateX(240%); } }
 @media (prefers-reduced-motion: reduce) { .progress.unknown > div { animation: none; } }
 .sos-title { color: var(--red); font-weight: 600; }
+/* Needs Attention: a phone with a protection switched off, or gone quiet. */
+.icon-box.attention { background: var(--red-soft); color: var(--red); }
+.attention-title { font-weight: 600; }
 .key { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 22px; font-weight: 600; text-align: center; padding: 18px; user-select: all; }
 
 /* The tab bar: a floating card at the bottom, a soft pill behind the chosen tab's icon. */

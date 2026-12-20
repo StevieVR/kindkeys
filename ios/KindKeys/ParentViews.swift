@@ -93,6 +93,7 @@ struct FamilyTab: View {
                         Text("In an emergency, call 112 or 999.")
                     }
                 }
+                NeedsAttentionSection(children: model.family?.children ?? [])
                 if !model.requests.isEmpty {
                     Section("Requests") {
                         ForEach(model.requests) { RequestRow(request: $0) }
@@ -574,6 +575,82 @@ struct SOSRow: View {
     }
 }
 
+// MARK: - Needs Attention
+
+/// What a phone says is off, in a few words (a phone only reports the protections its parent turned on).
+private let protectionOff: [String: String] = [
+    "keyboard": "ReThink Keyboard off", "keyboardInUse": "ReThink Keyboard not used for a day", "fullAccess": "Full Access off",
+    "guard": "Message Check off", "usageAccess": "Screen Time Access off", "deviceAdmin": "Uninstall Protection off",
+    "location": "Location off", "notifications": "Notifications off", "webFilter": "Website Filter off",
+    "incoming": "Incoming Message Check off", "photos": "Photo Checks off", "autoTime": "Automatic Date & Time off",
+    "noDebugging": "Developer Options on",
+]
+
+/// What's wrong with a phone or computer now: protections it says are off, or no word from it for longer than it
+/// should be (as the server's QUIET: half a day for Android, 3 days for an iPhone, 4 for a computer).
+func deviceTrouble(_ d: Device) -> [String] {
+    var out: [String] = []
+    let quiet: Double = d.isIPhone ? 3 * 86_400_000 : d.isComputer ? 4 * 86_400_000 : 12 * 3_600_000
+    if d.lastSeen > 0, Date().timeIntervalSince1970 * 1000 - d.lastSeen > quiet {
+        out.append("\(d.isComputer ? "Last checked" : "Last seen") \(agoText(ms: d.lastSeen).lowercased())")
+    }
+    for (k, on) in (d.status?.protections ?? [:]).sorted(by: { $0.key < $1.key }) where !on {
+        out.append(protectionOff[k] ?? "\(k) off")
+    }
+    return out
+}
+
+/// One phone that needs a look, and whose it is.
+private struct AttentionItem: Identifiable {
+    let child: Child
+    let device: Device
+    let trouble: [String]
+    var id: String { device.id }
+}
+
+/// Needs Attention: each phone with something switched off or gone quiet, kept near the top until it's put right
+/// (an alert says once when it happens; this stays). On Family a row opens the child's page.
+struct NeedsAttentionSection: View {
+    let children: [Child]
+    var link = true
+
+    var body: some View {
+        let items = children.flatMap { c in (c.devices ?? []).map { AttentionItem(child: c, device: $0, trouble: deviceTrouble($0)) } }
+            .filter { !$0.trouble.isEmpty }
+        if !items.isEmpty {
+            Section {
+                ForEach(items) { item in
+                    if link {
+                        NavigationLink(value: item.child.id) { AttentionRow(item: item) }
+                    } else {
+                        AttentionRow(item: item)
+                    }
+                }
+            } header: {
+                Text("Needs Attention")
+            } footer: {
+                Text("Fix these on the phone itself, or ask your child to.")
+            }
+            .accessibilityIdentifier("needsAttention")
+        }
+    }
+}
+
+private struct AttentionRow: View {
+    let item: AttentionItem
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.title3).foregroundStyle(.orange).frame(width: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.device.name).font(.headline)
+                Text(item.trouble.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct RequestRow: View {
     let request: RequestItem
     @EnvironmentObject private var model: AppModel
@@ -837,6 +914,7 @@ struct ChildDetailView: View {
         List {
             if let detail, let policy = Binding($policy) {
                 header(detail.child)
+                NeedsAttentionSection(children: [detail.child], link: false)
                 screenTime(detail)
                 phones(detail)
                 if !detail.requests.isEmpty {
