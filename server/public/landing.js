@@ -39,4 +39,5 @@
   if (arch === "x86" && key === "mac-apple-silicon") key = "mac-intel";
   button.href = `/download/${key}`;
   button.textContent = label;
+  document.querySelector(`.platforms [data-os="${key.split("-")[0]}"]`)?.classList.add("mine");
 })();
