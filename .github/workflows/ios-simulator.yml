@@ -35,6 +35,11 @@ on:
         description: Photograph the parent's screens with a made-up family, for the website
         type: boolean
         default: false
+      showcase_look:
+        description: With Showcase, the walk-through's child iPhone in light or dark (its keyboard warning is pictured on the website)
+        type: choice
+        options: [dark, light]
+        default: dark
       ipa:
         description: Also build the app file for the phone (KindKeys.ipa)
         type: boolean
@@ -71,6 +76,7 @@ jobs:
           REFERENCE: ${{ inputs.reference }}
           HEIGHTS: ${{ inputs.heights }}
           SHOWCASE: ${{ inputs.showcase }}
+          SHOWCASE_LOOK: ${{ inputs.showcase_look }}
           IPA: ${{ inputs.ipa }}
           IOS_MAJOR: ${{ inputs.ios }}
         run: bash ios/ci/simulator.sh

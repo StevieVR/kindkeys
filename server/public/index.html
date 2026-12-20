@@ -39,8 +39,9 @@
   <main>
     <section class="hero">
       <div class="wrap hero-in">
-        <!-- The app's Liquid Glass icon, as iOS draws it. -->
+        <!-- The app's Liquid Glass icon, as iOS draws it in the visitor's light or dark mode. -->
         <picture class="app-icon">
+          <source srcset="/img/icon-dark.svg" media="(prefers-color-scheme: dark)">
           <img src="/img/icon.svg" width="96" height="96" alt="">
         </picture>
         <h1>Think before you send</h1>

@@ -8,6 +8,7 @@
 #   REFERENCE=true     photograph Apple's own keyboard again (light and dark)
 #   HEIGHTS=true       try each way of asking iOS for the keyboard's height
 #   SHOWCASE=true      photograph the parent's screens with a made-up family, for the website (showcase-*.png)
+#   SHOWCASE_LOOK=dark with Showcase, the walk-through's child iPhone in this look (light or dark), at 9:41
 #   IPA=true           also build the app file for the phone (out-ipa/KindKeys.ipa)
 #   ZIP=true           put everything in rethink-run.zip as well (for services that keep single files)
 #   TRY=true           afterwards, leave the simulator on screen with ReThink installed and the parent's
@@ -24,6 +25,7 @@ PICTURES=${PICTURES:-none}
 REFERENCE=${REFERENCE:-false}
 HEIGHTS=${HEIGHTS:-false}
 SHOWCASE=${SHOWCASE:-false}
+SHOWCASE_LOOK=${SHOWCASE_LOOK:-dark}
 IPA=${IPA:-false}
 ZIP=${ZIP:-false}
 TRY=${TRY:-false}
@@ -336,8 +338,8 @@ if [ "$FLOW" = true ]; then
   xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone.mp4" > /dev/null 2>&1 &
   rec=$!
   sleep 2
-  # With Showcase, the child's iPhone in dark mode: the website has the warning's light picture already.
-  [ "$SHOWCASE" = true ] && xcrun simctl ui "$UDID" appearance dark
+  # With Showcase, the child's iPhone in the look asked for: the website pictures the warning in light and dark.
+  [ "$SHOWCASE" = true ] && xcrun simctl ui "$UDID" appearance "$([ "$SHOWCASE_LOOK" = light ] && echo light || echo dark)"
   if ! run_tests flow 15 KindKeysUITests/ReThinkFlowTests; then
     sed -n '/==== UI tree/,/==== end of UI tree/p' "$OUT/flow.log" | head -400 > "$OUT/flow-ui-tree.txt"
   fi
