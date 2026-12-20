@@ -12,8 +12,6 @@
   --panel: radial-gradient(70% 80% at 30% 20%, #fff, transparent 70%), radial-gradient(60% 70% at 85% 85%, #dcdde3, transparent 70%), #eeeff2;
   --window: #121214; --window-edge: rgba(255, 255, 255, .13); --bar: #161618; --dot: #3a3b40; --address: rgba(255, 255, 255, .06);
   --shadow: rgba(0, 0, 0, .6);
-  /* The icon's hairline glass edge: catching the light on black. */
-  --glass-rim: linear-gradient(135deg, rgba(255, 255, 255, .7), rgba(255, 255, 255, .18) 35%, rgba(255, 255, 255, .08) 60%, rgba(255, 255, 255, .45));
   /* The iPhone's aluminium: black in dark mode, silver in light. */
   --rim: linear-gradient(140deg, #55565b 0%, #222327 22%, #3a3b3f 55%, #1d1e21 80%, #47484c 100%);
   --rim-edge: rgba(255, 255, 255, .1); --key: linear-gradient(90deg, #26272a, #5b5c61 55%, #2a2b2e);
@@ -24,7 +22,6 @@
     color-scheme: light;
     --page: #fafafb; --raised: #fff; --text: #0b0b0f; --muted: #5c5f67; --dim: #9a9ca3;
     --line: rgba(0, 0, 0, .08); --line2: rgba(0, 0, 0, .14);
-    --glass-rim: linear-gradient(135deg, rgba(0, 0, 0, .08), rgba(0, 0, 0, .16) 40%, rgba(0, 0, 0, .22) 70%, rgba(0, 0, 0, .12));
     --nav: rgba(250, 250, 251, .78); --cta: #0b0b0f; --cta-text: #fff; --cta-hover: #26262c;
     --ghost: rgba(0, 0, 0, .04); --ghost-hover: rgba(0, 0, 0, .08);
     --panel: radial-gradient(70% 80% at 30% 20%, #2e2f35, transparent 70%), radial-gradient(60% 70% at 85% 85%, #1a1b1f, transparent 70%), #0b0b0d;
@@ -63,14 +60,7 @@ html.is-signed-in body .signed-out { display: none !important; }
 }
 .nav-in { display: flex; align-items: center; gap: 28px; height: 64px; }
 .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 17px; letter-spacing: -.01em; }
-/* The app icon, small, with iOS's corner rounding and its hairline glass edge (no shadow). */
-.brand-icon { position: relative; display: block; border-radius: 23%; }
-.brand-icon img { display: block; width: 26px; height: 26px; border-radius: inherit; }
-.brand-icon::after {
-  content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; pointer-events: none; background: var(--glass-rim);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-}
+.brand svg { width: 17px; height: 18px; fill: currentColor; }
 .links { display: flex; gap: 26px; margin-left: auto; }
 .links a, .quiet { font-size: 14px; opacity: .72; transition: opacity .15s; }
 .links a:hover, .quiet:hover { opacity: 1; }
