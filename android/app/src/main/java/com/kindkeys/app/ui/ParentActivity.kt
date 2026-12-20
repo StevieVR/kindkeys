@@ -1834,7 +1834,7 @@ class ParentActivity : IosActivity() {
             }
         }
         p.section("Parent Website") {
-            action("Open Parent Website") { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(prefs.serverUrl))) } }
+            action("Open Parent Website") { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(com.kindkeys.app.data.Api.normalizeUrl(prefs.serverUrl) + "/dashboard"))) } }
         }
         p.section {
             action("Sign Out") {

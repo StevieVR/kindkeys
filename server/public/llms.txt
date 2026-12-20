@@ -32,6 +32,7 @@ ReThink is built for parents who want to keep their children safer online withou
 
 ## Links
 
-- [ReThink for parents](https://rethink-family.pages.dev/): create a family account or sign in
+- [ReThink](https://rethink-family.pages.dev/): what ReThink is
+- [Parent dashboard](https://rethink-family.pages.dev/dashboard): create a family account or sign in
 - [Privacy Policy](https://rethink-family.pages.dev/privacy): what ReThink keeps, why, and for how long
 - [Terms of Service](https://rethink-family.pages.dev/terms)

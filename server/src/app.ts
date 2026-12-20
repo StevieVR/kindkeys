@@ -682,7 +682,7 @@ async function googleStart(c: Ctx): Promise<Result> {
 /** Back to the app that started the sign-in, with its one-time code or what went wrong. */
 function googleBack(c: Ctx, row: Row, answer: Record<string, string>): Response {
   const q = new URLSearchParams({ ...answer, state: row.client_state }).toString();
-  if (row.app === "web") return Response.redirect(`${c.origin}/#google&${q}`, 302);
+  if (row.app === "web") return Response.redirect(`${c.origin}/dashboard#google&${q}`, 302);
   if (row.app === "desktop") return Response.redirect(`http://127.0.0.1:${row.port}/google?${q}`, 302);
   // The phone's app is opened by its own address, straight from Google's redirect, so the browser lets it open the app.
   const to = `rethink://auth?${q}`;
@@ -1809,6 +1809,8 @@ export const ALERT_NAMES: Record<string, string> = {
 /** The most alert emails a parent gets in a day (an SOS always goes). */
 export const MAIL_PER_DAY = 20;
 const SITE = "https://rethink-family.pages.dev";
+/** Where an email's "Open ReThink" goes: the dashboard (the site's main address is the landing page). */
+const DASHBOARD = `${SITE}/dashboard`;
 const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
 /** An email in ReThink's plain black and white: a heading, some lines, and a button to open ReThink. */
@@ -1908,8 +1910,8 @@ async function mailParents(c: Ctx, dev: Row, a: { category: string; kind: string
     const foot = "You get these because Email Me Each Alert is on in ReThink's Settings. The message itself is only in ReThink.";
     const off = await unsubscribeLink(c.db, p.id, "alerts");
     c.later(mail.send(p.email, subject,
-      `${what}\n${when}\n\n${sos ? "If you think they're in danger, call 112 or 999 now.\n\n" : ""}Open ReThink to see it and what you can do: ${SITE}\n\n${foot}\nUnsubscribe: ${off}`,
-      mailHtml(subject, [what, when, ...(sos ? ["If you think they're in danger, call 112 or 999 now."] : [])], { label: "Open ReThink", href: SITE }, foot, "", off),
+      `${what}\n${when}\n\n${sos ? "If you think they're in danger, call 112 or 999 now.\n\n" : ""}Open ReThink to see it and what you can do: ${DASHBOARD}\n\n${foot}\nUnsubscribe: ${off}`,
+      mailHtml(subject, [what, when, ...(sos ? ["If you think they're in danger, call 112 or 999 now."] : [])], { label: "Open ReThink", href: DASHBOARD }, foot, "", off),
       unsubscribeHeaders(off)));
   }
 }
@@ -1958,8 +1960,8 @@ export async function weeklyEmails(db: Db, mail: Mailer | undefined, now = Date.
     const foot = "You get this because Weekly Email is on in ReThink's Settings.";
     const off = await unsubscribeLink(db, p.id, "weekly");
     const ok = await mail.send(p.email, "Your family's week in ReThink",
-      `Hi ${first},\n\nHere's how the week went.\n\n${lines.join("\n")}\nSee more in ReThink: ${SITE}\n\n${foot}\nUnsubscribe: ${off}`,
-      mailHtml(`Hi ${first}, here's your family's week`, [], { label: "Open ReThink", href: SITE }, foot, blocks.join("\n"), off),
+      `Hi ${first},\n\nHere's how the week went.\n\n${lines.join("\n")}\nSee more in ReThink: ${DASHBOARD}\n\n${foot}\nUnsubscribe: ${off}`,
+      mailHtml(`Hi ${first}, here's your family's week`, [], { label: "Open ReThink", href: DASHBOARD }, foot, blocks.join("\n"), off),
       unsubscribeHeaders(off));
     if (ok) { await db.run("UPDATE parents SET weekly_sent_at = ? WHERE id = ?", now, p.id); sent++; }
   }

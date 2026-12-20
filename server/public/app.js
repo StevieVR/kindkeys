@@ -1362,7 +1362,12 @@ function arrived(before) {
 // ---- pages ---------------------------------------------------------------------------------------
 
 function render() {
-  if (!state.token) return authPage();
+  if (!state.token) {
+    // The landing page's Create Account opens that form straight away.
+    const create = location.hash === "#create";
+    if (create) history.replaceState(null, "", location.pathname + location.search);
+    return authPage(create ? "signup" : "signin");
+  }
   if (state.view) return state.view();
   state.childId = null;
   const page = state.tab === "alerts" ? alertsPage(null) : state.tab === "settings" ? settingsPage() : state.tab === "map" ? mapPage() : familyPage();

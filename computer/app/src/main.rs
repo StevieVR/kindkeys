@@ -292,7 +292,8 @@ fn show_iphone_checks(app: &AppHandle) {
  */
 fn dashboard(app: &AppHandle) -> tauri::Result<()> {
     let site: tauri::Url = rethink_core::api::server().parse().expect("ReThink's address");
-    let home = site.clone();
+    // The dashboard's page (the site's main address is its landing page).
+    let home = site.join("/dashboard").expect("the dashboard's address");
     let handle = app.clone();
     // On Windows and Linux the window has ReThink's own title bar, drawn by the dashboard, instead of the system's (a
     // Mac keeps its own). If the dashboard can't draw it (no connection, say), the system's comes back.
@@ -401,7 +402,7 @@ fn google_sign_in(app: AppHandle, site: tauri::Url, query: Vec<(String, String)>
                 if signed_in { "Signed in with Google" } else { "Didn't sign in with Google" });
             let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes());
             let mut back = site.clone();
-            back.set_path("/");
+            back.set_path("/dashboard");
             back.set_query(None);
             back.set_fragment(Some(&format!("google&{}", answer.query().unwrap_or(""))));
             if let Some(w) = app.get_webview_window("main") { let _ = w.navigate(back); }

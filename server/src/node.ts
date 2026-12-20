@@ -118,6 +118,8 @@ const server = createServer(async (req, res) => {
     let path: string;
     try { path = decodeURIComponent(new URL(request.url).pathname); } catch { res.writeHead(400).end(); return; }
     let file = resolve(publicDir, "." + (path.endsWith("/") ? path + "index.html" : path));
+    // A page's address without .html (/dashboard for dashboard.html), as Cloudflare serves them.
+    if (!extname(file) && existsSync(file + ".html")) file += ".html";
     if (!file.startsWith(publicDir + sep) || !existsSync(file) || !statSync(file).isFile()) file = join(publicDir, "index.html");
     // The font never changes, so browsers may keep it (as public/_headers says for Cloudflare).
     const cache = path.startsWith("/fonts/") ? { "Cache-Control": "public, max-age=31536000, immutable" }

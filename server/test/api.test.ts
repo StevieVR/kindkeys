@@ -1411,7 +1411,7 @@ test("Sign in with Google: a new account with the terms agreed, the same account
   // A new Google account, but the terms weren't agreed to (Sign In rather than Create Account): no account is made.
   const noTerms = await viaGoogle("g-new");
   assert.equal(noTerms.error, "terms");
-  assert.ok(noTerms.loc.startsWith("https://rethink.test/#google&"));
+  assert.ok(noTerms.loc.startsWith("https://rethink.test/dashboard#google&"));
   // Cancelled at Google, or an email Google hasn't checked: no sign-in.
   assert.equal((await viaGoogle(null, { terms: true })).error, "cancelled");
   assert.equal((await viaGoogle("g-unverified", { terms: true })).error, "google");
