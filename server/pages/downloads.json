@@ -2,152 +2,152 @@
   "files": {
     "windows-x64": {
       "name": "ReThink_1.0.0_x64-setup.exe",
-      "size": 36681728,
-      "sha256": "9679dc799bfd2cc0171c37be41f4a44689c9419d0984db482304ce4a320fdc3a",
+      "size": 36685312,
+      "sha256": "3d41b9e3216edbb5f7d4d57d4cf8ebe51f807ee261d10164a945ac992350194d",
       "pieces": [
         {
-          "path": "9679dc799bfd2cc0/0.bin",
+          "path": "3d41b9e3216edbb5/0.bin",
           "size": 20971520
         },
         {
-          "path": "9679dc799bfd2cc0/1.bin",
-          "size": 15710208
+          "path": "3d41b9e3216edbb5/1.bin",
+          "size": 15713792
         }
       ]
     },
     "windows-arm64": {
       "name": "ReThink_1.0.0_arm64-setup.exe",
       "size": 33775616,
-      "sha256": "2dea36664e66e5b6decef58d7423fde80cc54c707c046db7e306d30aec5fd3e7",
+      "sha256": "464e7253cad3b1b40bc29d7477ff36c43b6b357031eb4dfb53403aa903eb52ea",
       "pieces": [
         {
-          "path": "2dea36664e66e5b6/0.bin",
+          "path": "464e7253cad3b1b4/0.bin",
           "size": 20971520
         },
         {
-          "path": "2dea36664e66e5b6/1.bin",
+          "path": "464e7253cad3b1b4/1.bin",
           "size": 12804096
         }
       ]
     },
     "mac-apple-silicon": {
       "name": "ReThink_1.0.0_aarch64.dmg",
-      "size": 29903276,
-      "sha256": "72ec621a5ac591879dd32167478bb2b5845b4c999ada70cfef8c92123fdf96a5",
+      "size": 29903282,
+      "sha256": "4b4b05fcf6871258fa36da6f43da17ba966af812fe6c52e7c5d9358d310c516b",
       "pieces": [
         {
-          "path": "72ec621a5ac59187/0.bin",
+          "path": "4b4b05fcf6871258/0.bin",
           "size": 20971520
         },
         {
-          "path": "72ec621a5ac59187/1.bin",
-          "size": 8931756
+          "path": "4b4b05fcf6871258/1.bin",
+          "size": 8931762
         }
       ]
     },
     "mac-intel": {
       "name": "ReThink_1.0.0_x64.dmg",
-      "size": 31936474,
-      "sha256": "d60fb64611664028fa75c6896f0550f93461dfe17d302482c15efaa28e129a2b",
+      "size": 31936496,
+      "sha256": "9c4e1daa7e4064f42bf307df6bac73c6b2549549d1536eac419c0e6da1b2ffac",
       "pieces": [
         {
-          "path": "d60fb64611664028/0.bin",
+          "path": "9c4e1daa7e4064f4/0.bin",
           "size": 20971520
         },
         {
-          "path": "d60fb64611664028/1.bin",
-          "size": 10964954
+          "path": "9c4e1daa7e4064f4/1.bin",
+          "size": 10964976
         }
       ]
     },
     "linux-x64-deb": {
       "name": "ReThink_1.0.0_amd64.deb",
-      "size": 33503950,
-      "sha256": "df806da53eff2fe10dc6e138087c30d6d9520df8f36794d61adc4e1da18facf0",
+      "size": 33503938,
+      "sha256": "6830990f984f418d4a909f320ede397420eac68a0cf69b7d8d922280355b44df",
       "pieces": [
         {
-          "path": "df806da53eff2fe1/0.bin",
+          "path": "6830990f984f418d/0.bin",
           "size": 20971520
         },
         {
-          "path": "df806da53eff2fe1/1.bin",
-          "size": 12532430
+          "path": "6830990f984f418d/1.bin",
+          "size": 12532418
         }
       ]
     },
     "linux-x64-appimage": {
       "name": "ReThink_1.0.0_amd64.AppImage",
       "size": 110414328,
-      "sha256": "bf650f5ae3f1e727faa7a1929dbda5d829cf26af796d9a62ff0b295cc253eddb",
+      "sha256": "d4acd5455143e844bd59245bd794dbe2df2c1678a24e264b548595d97c19a6c6",
       "pieces": [
         {
-          "path": "bf650f5ae3f1e727/0.bin",
+          "path": "d4acd5455143e844/0.bin",
           "size": 20971520
         },
         {
-          "path": "bf650f5ae3f1e727/1.bin",
+          "path": "d4acd5455143e844/1.bin",
           "size": 20971520
         },
         {
-          "path": "bf650f5ae3f1e727/2.bin",
+          "path": "d4acd5455143e844/2.bin",
           "size": 20971520
         },
         {
-          "path": "bf650f5ae3f1e727/3.bin",
+          "path": "d4acd5455143e844/3.bin",
           "size": 20971520
         },
         {
-          "path": "bf650f5ae3f1e727/4.bin",
+          "path": "d4acd5455143e844/4.bin",
           "size": 20971520
         },
         {
-          "path": "bf650f5ae3f1e727/5.bin",
+          "path": "d4acd5455143e844/5.bin",
           "size": 5556728
         }
       ]
     },
     "linux-arm64-deb": {
       "name": "ReThink_1.0.0_arm64.deb",
-      "size": 32146034,
-      "sha256": "f5b0a3c1e787dba5886236b5ddc976ea8825a2d3842f2e54dd0e8a69323e7102",
+      "size": 32146026,
+      "sha256": "bb0ba7bb5bbc2261559024c72dc57a08557df4f5d1d8a4596581ced7a1913e49",
       "pieces": [
         {
-          "path": "f5b0a3c1e787dba5/0.bin",
+          "path": "bb0ba7bb5bbc2261/0.bin",
           "size": 20971520
         },
         {
-          "path": "f5b0a3c1e787dba5/1.bin",
-          "size": 11174514
+          "path": "bb0ba7bb5bbc2261/1.bin",
+          "size": 11174506
         }
       ]
     },
     "linux-arm64-appimage": {
       "name": "ReThink_1.0.0_aarch64.AppImage",
       "size": 107166216,
-      "sha256": "fd6c6b781e86ad3a9430d15d09babbcfa66e1b9c6044475f627459968330a6d2",
+      "sha256": "8b6979a798c4575d33e33cc6f03c31ce780d53fa5e7dabf2a2102e74592a1a45",
       "pieces": [
         {
-          "path": "fd6c6b781e86ad3a/0.bin",
+          "path": "8b6979a798c4575d/0.bin",
           "size": 20971520
         },
         {
-          "path": "fd6c6b781e86ad3a/1.bin",
+          "path": "8b6979a798c4575d/1.bin",
           "size": 20971520
         },
         {
-          "path": "fd6c6b781e86ad3a/2.bin",
+          "path": "8b6979a798c4575d/2.bin",
           "size": 20971520
         },
         {
-          "path": "fd6c6b781e86ad3a/3.bin",
+          "path": "8b6979a798c4575d/3.bin",
           "size": 20971520
         },
         {
-          "path": "fd6c6b781e86ad3a/4.bin",
+          "path": "8b6979a798c4575d/4.bin",
           "size": 20971520
         },
         {
-          "path": "fd6c6b781e86ad3a/5.bin",
+          "path": "8b6979a798c4575d/5.bin",
           "size": 2308616
         }
       ]

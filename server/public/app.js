@@ -626,30 +626,7 @@ function picker(options, value, onPick, { placeholder, name, start } = {}) {
   btn.addEventListener("keydown", (e) => { if (!shut && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); open(); } });
 
   function open() {
-    let active = Math.max(0, options.findIndex(([x]) => x === (current ?? start)));
-    const items = options.map(([v, text], k) => h("div", { role: "option", id: newId(), "aria-selected": String(v === current),
-      onclick: () => pick(v), onpointermove: () => activate(k) }, glyph("check", 16, 2.6), h("span", {}, text)));
-    const menu = h("div", { class: "menu", role: "listbox", tabindex: -1, ...(name ? { "aria-label": name } : { "aria-labelledby": btn.getAttribute("aria-labelledby") || btn.firstChild.id }),
-      onkeydown: (e) => {
-        const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
-        if (step) activate(active + step);
-        else if (e.key === "Home") activate(0);
-        else if (e.key === "End") activate(items.length - 1);
-        else if (e.key === "Enter" || e.key === " ") return e.preventDefault(), pick(options[active][0]);
-        else return;
-        e.preventDefault();
-        items[active].scrollIntoView({ block: "nearest" });
-      } }, items);
-    function activate(i) {
-      active = Math.max(0, Math.min(items.length - 1, i));
-      items.forEach((el, k) => el.classList.toggle("active", k === active));
-      menu.setAttribute("aria-activedescendant", items[active].id);
-    }
-    menu.style.minWidth = `${Math.max(btn.offsetWidth, 168)}px`;
-    shut = popover(btn, menu, () => { shut = null; });
-    activate(active);
-    items[active].scrollIntoView({ block: "center" });
-    menu.focus({ preventScroll: true });
+    shut = listMenu(btn, { options, current, start, name, label: btn.getAttribute("aria-labelledby") || btn.firstChild.id, pick, done: () => { shut = null; } });
   }
   function pick(v) {
     shut("pick");
@@ -660,6 +637,62 @@ function picker(options, value, onPick, { placeholder, name, start } = {}) {
     label();
     onPick(v);
   }
+  return btn;
+}
+
+/**
+ * The menu a picker opens out of its button: the choices ([value, words] pairs) with a tick by the chosen one, and
+ * after(value), if given, at each one's far end (a child's picture). Arrows, Page Up and Down, Home, End and Enter
+ * work. pick(value) runs when one is chosen (it closes the menu); done() as it closes. Returns what closes it.
+ */
+function listMenu(btn, { options, current, start, name, label, after, pick, done }) {
+  let active = Math.max(0, options.findIndex(([x]) => x === (current ?? start)));
+  const items = options.map(([v, text], k) => h("div", { role: "option", id: newId(), "aria-selected": String(v === current),
+    onclick: () => pick(v), onpointermove: () => activate(k) }, glyph("check", 16, 2.6), h("span", {}, text), after ? after(v) : null));
+  const menu = h("div", { class: "menu" + (after ? " with-after" : ""), role: "listbox", tabindex: -1, ...(name ? { "aria-label": name } : { "aria-labelledby": label }),
+    onkeydown: (e) => {
+      const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+      if (step) activate(active + step);
+      else if (e.key === "Home") activate(0);
+      else if (e.key === "End") activate(items.length - 1);
+      else if (e.key === "Enter" || e.key === " ") return e.preventDefault(), pick(options[active][0]);
+      else return;
+      e.preventDefault();
+      items[active].scrollIntoView({ block: "nearest" });
+    } }, items);
+  function activate(i) {
+    active = Math.max(0, Math.min(items.length - 1, i));
+    items.forEach((el, k) => el.classList.toggle("active", k === active));
+    menu.setAttribute("aria-activedescendant", items[active].id);
+  }
+  menu.style.minWidth = `${Math.max(btn.offsetWidth, 168)}px`;
+  const shut = popover(btn, menu, done);
+  activate(active);
+  items[active].scrollIntoView({ block: "center" });
+  menu.focus({ preventScroll: true });
+  return shut;
+}
+
+/**
+ * Whose alerts are shown: one round picture (the child chosen, or a sign for all of them) that opens a menu out of
+ * itself with everyone in it, each name with their picture beside it and a tick by the one shown. onPick(id or null).
+ */
+function whoPicker(kids, current, onPick) {
+  let shut = null;
+  const chosen = kids.find((k) => k.id === current) ?? null;
+  const face = (k, size) => (k ? avatar(k, size)
+    : h("div", { class: "avatar everyone", style: `width:${size}px;height:${size}px` }, glyph("users", Math.round(size * 0.5), 2.2)));
+  const btn = h("button", { type: "button", class: "who-pick" + (chosen ? " on" : ""), "aria-haspopup": "listbox", "aria-expanded": "false",
+    "aria-label": `Alerts for ${chosen ? chosen.name : "all children"}`, title: chosen ? chosen.name : "All Children" }, face(chosen, 36));
+  const byId = new Map(kids.map((k) => [k.id, k]));
+  const pick = (id) => {
+    shut?.("pick");
+    if (id !== (chosen?.id ?? "")) onPick(id || null);
+  };
+  btn.addEventListener("click", () => (shut ? shut("away")
+    : (shut = listMenu(btn, { options: [["", "All Children"], ...kids.map((k) => [k.id, k.name])], current: chosen?.id ?? "", name: "Alerts for",
+      after: (id) => face(byId.get(id) ?? null, 28), pick, done: () => { shut = null; } }))));
+  btn.addEventListener("keydown", (e) => { if (!shut && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); btn.click(); } });
   return btn;
 }
 
@@ -2657,7 +2690,6 @@ function alertsPage(childId) {
   }
   const chip = (key, label, on, onclick, mark) => h("button", { type: "button", class: "chip" + (on ? " on" : ""), "aria-pressed": String(!!on), "data-shade": key, onclick }, mark ? glyph(mark, 16, 2.2) : null, label);
   const chips = mine.length ? h("div", { class: "chips", role: "toolbar", "aria-label": "Show" },
-    kids.length > 1 ? kids.map((k) => chip("child-" + k.id, k.name, v.child === k.id, () => { v.child = v.child === k.id ? null : k.id; redraw(); }, "user")) : null,
     chip("all", "All", v.show === "all" && !v.type, () => { v.show = "all"; v.type = null; redraw(); }),
     chip("unread", unread ? `Unread ${unread}` : "Unread", v.show === "unread", () => { v.show = v.show === "unread" ? "all" : "unread"; v.justRead = null; redraw(); }),
     chip("saved", "Saved", v.show === "saved", () => { v.show = v.show === "saved" ? "all" : "saved"; redraw(); }, "bookmark"),
@@ -2667,7 +2699,15 @@ function alertsPage(childId) {
     : v.show === "unread" ? "No new alerts." : v.show === "saved" ? "Alerts you save show up here." : "No alerts like this.";
   const loading = !state.family && !state.loadError;
   const page = h("div", { class: childId ? "alerts-page" : "top alerts-page" }, childId ? nav("", () => open(() => childPage(childId))) : null,
-    h("div", { class: "title-row" }, h("h1", { class: "large" }, "Alerts")),
+    h("div", { class: "title-row" }, h("h1", { class: "large" }, "Alerts"),
+      // Whose alerts, when more than one child has some: their picture, which opens a menu of everyone.
+      !loading && kids.length > 1 ? whoPicker(kids, v.child, (id) => {
+        v.child = id;
+        redraw();
+        const now = $app.querySelector(".alerts-page .who-pick .avatar");
+        if (now && !still()) now.animate([{ opacity: 0, transform: "scale(.6)", filter: "blur(3px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }],
+          { duration: 380, easing: "cubic-bezier(.34, 1.56, .64, 1)" });
+      }) : null),
     loading ? h("div", { class: "skeleton", role: "status", "aria-label": "Loading" },
       h("div", { class: "chips" }, [56, 78, 70, 92].map((w, k) => h("i", { class: "bone chip-bone", style: `--i:${k};width:${w}px` }))),
       boneSection(4, 4, "alert")) : null,

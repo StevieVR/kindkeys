@@ -126,10 +126,13 @@ html.keys .row:has(> input:is([type=text], [type=email], [type=password], [type=
 .menu { padding: 5px; overflow-y: auto; overscroll-behavior: contain; outline: none; scrollbar-width: thin; }
 .menu [role=option] { display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 8px; border-radius: 9px; font-size: 15px;
   white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; }
-.menu [role=option] .glyph { visibility: hidden; color: var(--label); }
+.menu [role=option] > .glyph { visibility: hidden; color: var(--label); }
 .menu [role=option][aria-selected=true] { font-weight: 600; }
-.menu [role=option][aria-selected=true] .glyph { visibility: visible; }
+.menu [role=option][aria-selected=true] > .glyph { visibility: visible; }
 .menu [role=option].active { background: var(--fill); }
+/* Whose alerts (app.js whoPicker): each name, then their picture at the far end. */
+.menu.with-after [role=option] { padding-right: 8px; }
+.menu.with-after [role=option] > span { flex: 1; margin-right: 18px; }
 /* A ruler for times (app.js ruler()), after the timer in iOS's Control Centre: drag it along under the pointer;
    the ticks up to the pointer are lit, the ends fade away, and the time chosen sits large by the button. */
 .ruler { width: min(360px, calc(100vw - 16px)); padding: 16px 0 16px; overflow: hidden; }
@@ -184,6 +187,14 @@ html.keys .row:has(> input:is([type=text], [type=email], [type=password], [type=
 .avatar { border-radius: 50%; overflow: hidden; flex: none; background: var(--face); }
 .avatar svg, .avatar img { display: block; width: 100%; height: 100%; }
 .avatar img { object-fit: cover; }
+/* All children: the family sign, white on the same grey as a picture not chosen yet. */
+.avatar.everyone { display: grid; place-items: center; color: #fff; }
+.avatar.everyone svg.glyph { width: 50%; height: 50%; }
+/* Whose alerts, by the Alerts title: a round picture that opens a menu; a ring round it while it shows one child. */
+.who-pick { flex: none; border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; transition: transform .15s, box-shadow .25s; }
+.who-pick:hover .avatar { filter: brightness(.93); }
+.who-pick:active { transform: scale(.94); }
+.who-pick.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--tint); }
 /* A profile being changed: the picture, big, with its buttons under it. */
 .edit-face { display: grid; justify-items: center; gap: 12px; margin: 4px 0 18px; }
 .edit-face .buttons { gap: 8px; }
