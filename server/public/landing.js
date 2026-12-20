@@ -75,8 +75,7 @@ async function whichDownload() {
   const key = await whichDownload();
   if (!key) {
     card.dataset.os = "none";
-    document.getElementById("get-name").textContent = "ReThink for Computers";
-    document.getElementById("get-detail").textContent = "For Windows, Mac and Linux. Open this page on your computer, or choose a version.";
+    document.getElementById("get-detail").textContent = "For Windows, Mac and Linux. Open this page on your computer to download it, or choose a version.";
     card.querySelector(".others").open = true;
     return;
   }
@@ -84,7 +83,7 @@ async function whichDownload() {
   const button = document.getElementById("get-app");
   card.dataset.os = os;
   button.href = `/download/${key}`;
-  document.getElementById("get-name").textContent = `ReThink for ${name}`;
+  document.getElementById("get-label").textContent = `Download for ${name}`;
   document.getElementById("get-detail").textContent = detail;
   // Its size, from the download's own answer.
   const res = await fetch(button.href, { method: "HEAD" }).catch(() => null);

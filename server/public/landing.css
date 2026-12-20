@@ -182,25 +182,18 @@ h3 { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -.015e
 
 /* Download: the visitor's own computer first, then every kind. */
 .note { margin-top: 16px; max-width: 34em; color: var(--dim); font-size: 13.5px; line-height: 1.55; }
-.get { padding: 40px 36px 28px; border: 1px solid var(--line); border-radius: 22px; background: var(--raised); text-align: center; }
-.get-logo { display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 18px; background: var(--page); border: 1px solid var(--line); }
-.get-logo svg { display: none; width: 30px; height: 30px; fill: var(--text); }
-.get[data-os="windows"] .get-logo [data-os="windows"], .get[data-os="mac"] .get-logo [data-os="mac"],
-.get[data-os="linux"] .get-logo [data-os="linux"] { display: block; }
-.get[data-os="none"] .get-logo, .get[data-os="none"] .get-button { display: none; }
-.get h3 { margin-top: 20px; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
-.get p { margin-top: 6px; color: var(--muted); font-size: 14.5px; }
-.get-button { gap: 9px; width: 100%; max-width: 300px; margin-top: 24px; }
+.get-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 32px; }
+.get-button { gap: 9px; }
 .get-button .dl { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.others { margin-top: 18px; color: var(--muted); font-size: 13.5px; }
+.get-detail { color: var(--muted); font-size: 14.5px; }
+.get[data-os="none"] .get-button { display: none; }
+.others { margin-top: 16px; color: var(--muted); font-size: 14px; }
 .others summary { display: inline-block; cursor: pointer; list-style: none; border-bottom: 1px solid var(--line2); padding-bottom: 1px; }
 .others summary::-webkit-details-marker { display: none; }
 .others summary:hover { color: var(--text); }
-.others ul { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; margin: 18px 0 0; padding: 16px 0 0; list-style: none; text-align: left;
-  border-top: 1px solid var(--line); }
+.others ul { display: grid; grid-template-columns: repeat(2, max-content); gap: 8px 36px; margin: 14px 0 0; padding: 0; list-style: none; }
 .others a:hover { color: var(--text); }
 @media (max-width: 600px) {
-  .get { padding: 32px 22px 24px; }
   .others ul { grid-template-columns: 1fr; }
 }
 
