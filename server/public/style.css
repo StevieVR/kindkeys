@@ -65,7 +65,7 @@ html.keys :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; 
 .nav .back { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; padding: 0; cursor: pointer; color: var(--label);
   background: var(--cell); border: 1px solid var(--edge); box-shadow: var(--shadow); transition: background .15s, transform .15s; }
 .nav .spacer { flex: 1; }
-.nav .action { background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; padding: 9px 14px; color: var(--label); font-weight: 600; cursor: pointer; }
+.nav .action, .head-tools .action { background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; padding: 9px 14px; color: var(--label); font-weight: 600; cursor: pointer; }
 .top { padding-top: max(36px, env(safe-area-inset-top)); }
 h1.large { font-size: 30px; font-weight: 700; letter-spacing: -.025em; line-height: 1.15; margin: 6px 4px 18px; }
 .subtitle { color: var(--label2); margin: -8px 4px 20px; }
@@ -168,7 +168,7 @@ html.keys .row:has(> input:is([type=text], [type=email], [type=password], [type=
 .btn { display: block; width: 100%; border: 0; border-radius: 12px; padding: 13px 18px; font-weight: 600; cursor: pointer;
   background: var(--tint); color: var(--on-tint); box-shadow: 0 1px 2px rgba(16, 24, 40, .08);
   transition: transform .15s var(--ease), filter .15s, opacity .2s; }
-.btn:active:not(:disabled), .nav .back:active, .nav .action:active { transform: scale(.97); }
+.btn:active:not(:disabled), .nav .back:active, .nav .action:active, .head-tools .action:active { transform: scale(.97); }
 .btn.secondary { background: var(--tint-soft); color: var(--tint); box-shadow: none; }
 .btn.small { display: inline-block; width: auto; padding: 8px 14px; font-size: 14px; border-radius: 10px; box-shadow: none; }
 .btn.danger { background: var(--red-fill); color: #fff; }
@@ -604,9 +604,9 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 .chip:active { transform: scale(.96); }
 .chip.on { background: var(--tint); color: var(--on-tint); border-color: transparent; }
 .nav-tools { display: flex; gap: 8px; }
-.nav .icon-action { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; box-shadow: var(--shadow); }
-.nav .icon-action svg { transition: fill .18s ease-out; }
-.nav .icon-action.on svg { fill: currentColor; }
+.nav .icon-action, .head-tools .icon-action { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; box-shadow: var(--shadow); }
+.nav .icon-action svg, .head-tools .icon-action svg { transition: fill .18s ease-out; }
+.nav .icon-action.on svg, .head-tools .icon-action.on svg { fill: currentColor; }
 .alert-head { display: flex; align-items: center; gap: 18px; margin: 6px 4px 22px; }
 .alert-head h1.large { margin: 0; }
 .alert-head .sub { color: var(--label2); margin-top: 4px; }
@@ -700,23 +700,46 @@ html.map-embed, html.map-embed body { height: 100%; margin: 0; padding: 0; overf
 @media (prefers-reduced-motion: reduce) { .row.agree input, .row.agree input::after { transition: none !important; } }
 .row.agree a { color: var(--label); }
 
-/* ---- ReThink for Computers (app.js windowFrame): its own title bar in place of the system's. The page starts
-   under it; beside the sidebar it's the sidebar's colour, so the sidebar runs to the top of the window. ---- */
+/* ---- ReThink for Computers (app.js windowFrame): no system title bar. Without the sidebar, a slim bar with ReThink
+   on the left and the window's buttons on the right, the page under it. Beside the sidebar there's no bar: the
+   sidebar runs to the top and the buttons float at the top right, level with ReThink and a page's Back button. ---- */
 html.framed { --frame: 36px; }
 html.framed body { padding-top: var(--frame); }
 html.framed .nav { top: var(--frame); }
-.frame { position: fixed; top: 0; left: 0; right: 0; height: var(--frame); z-index: 70; display: flex; justify-content: flex-end;
-  background: var(--bg); user-select: none; -webkit-user-select: none; }
-.frame-buttons { display: flex; height: 100%; }
-.frame-button { width: 46px; height: 100%; border: 0; padding: 0; background: none; color: var(--label2); display: grid; place-items: center;
-  cursor: default; transition: background .12s, color .12s; }
+.frame { position: fixed; top: 0; left: 0; right: 0; height: var(--frame); z-index: 70; display: flex; align-items: center;
+  justify-content: space-between; padding: 0 2px 0 14px; background: var(--bg); user-select: none; -webkit-user-select: none; }
+.frame-brand { display: none; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; letter-spacing: -.01em; color: var(--label); }
+.frame-brand .logo { width: 14px; height: 15px; margin: 0; animation: none; }
+body.signed-in .frame-brand { display: flex; }
+.frame-buttons { display: flex; gap: 2px; margin-left: auto; }
+.frame-button { width: 42px; height: 32px; border: 0; border-radius: 8px; padding: 0; background: none; color: var(--label2);
+  display: grid; place-items: center; cursor: default; transition: background .12s, color .12s; }
 .frame-button:hover { background: var(--fill); color: var(--label); }
 .frame-button:active { background: var(--fill2); }
 .frame-button.close:hover { background: var(--red-fill); color: #fff; }
+/* Beside the sidebar: no bar. Its row is the sidebar's ReThink (centred 30 px down, as is a page's Back button). */
 @media (min-width: 1000px) {
-  html.framed body.signed-in .sidebar { top: var(--frame); }
-  html.framed body.signed-in .frame { background: linear-gradient(90deg, var(--side) 263px, var(--edge) 263px 264px, var(--bg) 264px); }
+  html.framed body.signed-in { --frame: 0px; }
+  html.framed body.signed-in .sidebar { padding-top: 18px; }
+  .frame.floating { left: auto; right: 10px; top: 14px; height: 32px; padding: 0; background: none; }
+  .frame.floating .frame-brand { display: none; }
+  /* What a page has on the right of its top row goes beside its heading instead (a child's Edit beside their name,
+     an alert's Save, Share and Delete beside its title, a routine's Done beside its name). */
+  html.framed body.signed-in .nav-edit, html.framed body.signed-in .nav .nav-tools { display: none; }
+  html.framed body.signed-in .hero-edit { display: block; margin-left: auto; align-self: center; }
+  html.framed body.signed-in .head-tools { display: flex; }
 }
+.head-tools { display: none; margin-left: auto; flex: none; }
+/* A title with a button beside it: the row keeps the title's own spacing. */
+.title-row { display: flex; align-items: center; gap: 12px; margin: 6px 4px 18px; }
+.title-row h1.large { flex: 1; min-width: 0; margin: 0 !important; }
+@media (min-width: 1000px) {
+  body.signed-in .title-row { margin-bottom: 6px; }
+  body.signed-in .title-row + * { margin-top: 22px; }
+}
+.hero-edit { display: none; background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; padding: 9px 16px;
+  color: var(--label); font: inherit; font-weight: 600; cursor: pointer; }
+.hero-edit:hover { background: var(--fill); }
 /* In ReThink for Computers (Windows, Mac and Linux) nothing shows a scrollbar, like an app: pages still scroll with
    the wheel, the trackpad and the keys. */
 html.desktop-app, html.desktop-app * { scrollbar-width: none; }

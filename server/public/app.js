@@ -2317,9 +2317,11 @@ async function childPage(id, fresh = null) {
     showDay(picked, false);
     // Their picture or the Edit button: their name and picture.
     const edit = () => childProfilePage(c);
-    show(nav("", close, h("button", { class: "action", type: "button", onclick: edit }, "Edit")),
+    // (In ReThink for Computers, beside the sidebar, the window's own buttons are where Edit is: it moves beside the name.)
+    show(nav("", close, h("button", { class: "action nav-edit", type: "button", onclick: edit }, "Edit")),
       h("div", { class: "hero wide-page" }, h("button", { class: "face-button", type: "button", title: `Edit ${c.name}'s Profile`, onclick: edit }, avatar(c, 84)),
-        h("div", {}, h("h2", {}, c.name), ageOf(c) != null ? h("p", {}, `Age ${ageOf(c)}`) : null)),
+        h("div", {}, h("h2", {}, c.name), ageOf(c) != null ? h("p", {}, `Age ${ageOf(c)}`) : null),
+        h("button", { class: "action hero-edit", type: "button", onclick: edit }, "Edit")),
       attentionSection([c], false) ? h("div", { class: "wide-page" }, attentionSection([c], false)) : null,
       // Two columns on a computer: screen time and limits on the left, everything else on the right.
       h("div", { class: "cols wide-page" }, h("div", { class: "col" },
@@ -2720,12 +2722,16 @@ function alertPage(id, ids, back) {
   };
   // The bookmark fills (or empties) with a little press-and-spring, then it's saved.
   const toggleSaved = (e) => {
-    const b = e.currentTarget, on = !a.saved;
+    const on = !a.saved;
     a.saved = on;
-    b.classList.toggle("on", on);
-    b.title = on ? "Saved" : "Save";
-    b.setAttribute("aria-label", b.title);
-    b.setAttribute("aria-pressed", String(on));
+    // Both of its Save buttons (the top row's, and the heading's in ReThink for Computers), whichever was used.
+    for (const b of e.currentTarget.closest(".alert-page")?.querySelectorAll('[data-shade="tool-bookmark"]') ?? [e.currentTarget]) {
+      b.classList.toggle("on", on);
+      b.title = on ? "Saved" : "Save";
+      b.setAttribute("aria-label", b.title);
+      b.setAttribute("aria-pressed", String(on));
+    }
+    const b = e.currentTarget;
     if (!still()) b.querySelector("svg")?.animate([{ transform: "scale(1)" }, { transform: "scale(.78)", offset: .28 },
       { transform: "scale(1.2)", offset: .62 }, { transform: "scale(1)" }], { duration: 440, easing: "ease-out" });
     // Saved ones go after 30 days like the rest (KEEP.alerts on the server), so it says so where it matters.
@@ -2746,14 +2752,18 @@ function alertPage(id, ids, back) {
   const messageHead = a.kind === "photo" ? "Picture" : way === "search" ? "What They Searched For" : way === "received" ? "Message They Got" : a.kind === "place" ? "What Happened" : "Message They Sent";
   const messageFoot = a.level === "alert" && way === "sent" && a.kind !== "photo" ? "They were warned it may be hurtful, and sent it anyway."
     : a.level === "wellbeing" ? "This can be a sign they're struggling." : null;
+  // Save, Share and Delete: at the top, or (in ReThink for Computers, beside the sidebar, where the window's own
+  // buttons are at the top) beside the heading.
+  const tools = () => h("div", { class: "nav-tools" },
+    tool("bookmark", a.saved ? "Saved" : "Save", toggleSaved, a.saved),
+    tool("share", "Share", () => shareAlert(a)),
+    tool("trash", "Delete", () => deleteAlert(a, back)));
   show(h("div", { class: "alert-page" },
-    nav("", back, h("div", { class: "nav-tools" },
-      tool("bookmark", a.saved ? "Saved" : "Save", toggleSaved, a.saved),
-      tool("share", "Share", () => shareAlert(a)),
-      tool("trash", "Delete", () => deleteAlert(a, back)))),
+    nav("", back, tools()),
     h("div", { class: "alert-head" }, alertMark(a, 64),
       h("div", { class: "grow" }, h("h1", { class: "large" + (a.level === "sos" ? " sos-title" : "") }, t.title),
-        h("div", { class: "sub" }, [a.childName, alertWhere(a)].filter(Boolean).join(" · ")))),
+        h("div", { class: "sub" }, [a.childName, alertWhere(a)].filter(Boolean).join(" · "))),
+      h("div", { class: "head-tools" }, tools())),
     a.message ? section(messageHead, [h("div", { class: "row message-row" },
       h("div", { class: "bubble " + (way === "received" ? "them" : way === "search" ? "search" : "me") },
         way === "search" ? glyph("search", 16, 2.2) : null,
@@ -2936,9 +2946,10 @@ function routinePage(c, p, save, i, isNew = false) {
   const name = h("input", { type: "text", value: r.name, maxlength: 40, "aria-label": "Name", placeholder: "Name, like Homework",
     oninput: () => { r.name = name.value; }, onchange: () => { if (name.value.trim()) save(); } });
   const time = (key) => ruler(times(r[key]), r[key], (t) => { r[key] = t; save(); }, { say: clock, mark: hour, gap: 12 });
-  const draw = () => show(nav("", () => { if (!r.name.trim()) r.name = "Routine"; save(); back(); },
-    h("button", { class: "action", type: "button", onclick: () => { save(); back(); } }, "Done")),
-    h("h1", { class: "large" }, isNew ? "New Routine" : r.name || "Routine"),
+  const done = () => h("button", { class: "action", type: "button", onclick: () => { save(); back(); } }, "Done");
+  // (Done is beside the title instead in ReThink for Computers, beside the sidebar: the window's buttons are at the top.)
+  const draw = () => show(nav("", () => { if (!r.name.trim()) r.name = "Routine"; save(); back(); }, h("div", { class: "nav-tools" }, done())),
+    h("div", { class: "title-row" }, h("h1", { class: "large" }, isNew ? "New Routine" : r.name || "Routine"), h("div", { class: "head-tools" }, done())),
     section(null, [row(name),
       row(h("div", { class: "chips icons" }, ROUTINE_ICONS.map(([k, g]) => h("button", { type: "button", class: "chip" + (r.icon === k ? " on" : ""), "aria-label": k, "aria-pressed": String(r.icon === k),
         onclick: (e) => pickIcon(e.currentTarget, () => { r.icon = k; save(); }) }, glyph(g, 22, 2.1)))))]),
@@ -3131,9 +3142,11 @@ function deleteDialog() {
 }
 
 // ---- ReThink for Computers' window ----------------------------------------------------------------------
-// On Windows and Linux the app's window has no system title bar: this strip is its own, in ReThink's look, with
-// the window's buttons on the right. On a Mac, the Mac's own three buttons sit over its left end. Dragging the
-// strip moves the window, and double-clicking it fills the screen with it, or not.
+// On Windows and Linux the app's window has no system title bar. Its buttons sit at the top right, level with
+// ReThink at the top of the sidebar, and the window moves by dragging the top of the page (the ReThink row, or any
+// empty space along the top); double-clicking there fills the screen with it, or not. Without the sidebar (a
+// narrow window, or signed out) a slim bar has ReThink on the left and the buttons on the right. (A Mac keeps its
+// own title bar.)
 if (window.RETHINK_DESKTOP) document.documentElement.classList.add("desktop-app");
 // Rings showing what has focus only while the keyboard's being used to move around (Tab, the arrows), not after a tap.
 addEventListener("keydown", (e) => { if (e.key === "Tab" || (e.key.startsWith("Arrow") && !e.target.matches?.("input, textarea"))) document.documentElement.classList.add("keys"); }, true);
@@ -3149,12 +3162,23 @@ async function windowFrame() {
   const button = (name, label, onclick, cls) => h("button", { type: "button", class: "frame-button" + (cls ? " " + cls : ""),
     "aria-label": label, title: label, tabindex: -1, onclick }, glyph(name, 15, 1.6));
   const max = button("square", "Maximise", () => win("toggle_maximize"));
-  const bar = h("div", { class: "frame" },
+  const bar = h("div", { class: "frame" }, h("div", { class: "frame-brand" }, logo(), "ReThink"),
     h("div", { class: "frame-buttons" }, button("minus", "Minimise", () => win("minimize")), max, button("x", "Close", () => win("close"), "close")));
-  bar.addEventListener("mousedown", (e) => {
-    if (e.button !== 0 || e.target !== bar) return;
+  // The window moves from the top of the page: the bar, or anything there that isn't a button, a link or a box.
+  addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || !(e.target instanceof Element)) return;
+    const top = bar.classList.contains("floating") ? 60 : bar.offsetHeight;
+    if (e.clientY > top || !e.target.closest(".frame, .sidebar, main")) return;
+    if (e.target.closest("button, a, input, select, textarea, label, [role=button], [role=switch], [contenteditable]")) return;
+    e.preventDefault();
     win(e.detail === 2 ? "toggle_maximize" : "start_dragging").catch(() => {});
   });
+  // Beside the sidebar the buttons float level with ReThink; otherwise they're in the bar.
+  const wide = matchMedia("(min-width: 1000px)");
+  const place = () => bar.classList.toggle("floating", wide.matches && document.body.classList.contains("signed-in"));
+  wide.addEventListener("change", place);
+  new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  place();
   document.body.append(bar);
   const sync = () => win("is_maximized").then((on) => {
     max.replaceChildren(glyph(on ? "restore" : "square", 15, 1.6));
