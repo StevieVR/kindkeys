@@ -114,7 +114,7 @@ jobs:
         working-directory: computer/setup
         shell: bash
         run: |
-          cp -r ../app/ui/fonts ui/fonts
+          mkdir -p ui/fonts && cp ../../server/public/fonts/Inter.ttf ../../server/public/licenses/Inter-OFL.txt ui/fonts/
           node ../../server/scripts/release.ts ui ui-release && rm -rf ui && mv ui-release ui
           made=$(ls ../target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe)
           export RETHINK_INSTALLER="$(cygpath -w "$made")"
