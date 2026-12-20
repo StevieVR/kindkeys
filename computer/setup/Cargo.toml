@@ -1,0 +1,17 @@
+[package]
+name = "rethink-setup"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "ReThink Setup: installs ReThink for Computers on Windows"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+# Tauri is MIT/Apache 2.0, winreg MIT. Tauri has the app's features, so the two builds share it.
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"

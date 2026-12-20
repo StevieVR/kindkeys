@@ -29,3 +29,6 @@ dist/
 
 # ReThink for Computers installers in pieces, for the website (scripts/downloads.ts; listed in pages/downloads.json)
 server/downloads/
+
+# ReThink Setup's font: copied from the app's window when it's built (computer.yml)
+computer/setup/ui/fonts/
