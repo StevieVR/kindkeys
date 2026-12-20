@@ -1,10 +1,18 @@
-/* ReThink Setup: plain colours only (no gradients, shadows or blur), dark, with ReThink's font. */
+/* ReThink Setup: plain colours only (no gradients, shadows or blur), with ReThink's font; dark or light as the
+   computer is set, and it changes over at once if that's changed while it's open. */
 @font-face { font-family: "Inter"; src: url("fonts/Inter.ttf") format("truetype"); font-weight: 100 900; }
 
 :root {
   color-scheme: dark;
   --bg: #121212; --text: #f2f2f2; --muted: #8b8b8b; --off: #2c2c2c; --button2: #1f1f1f; --button2-hover: #292929;
-  --red: #ff6b6b;
+  --main-hover: #fff; --red: #ff6b6b;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #fff; --text: #111; --muted: #6e6e6e; --off: #e6e6e6; --button2: #f0f0f0; --button2-hover: #e5e5e5;
+    --main-hover: #000; --red: #d93036;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -48,7 +56,7 @@ main { flex: 1; display: flex; flex-direction: column; align-items: center; just
 .actions { display: flex; gap: 8px; margin-top: 20px; min-height: 38px; }
 .button { height: 38px; min-width: 120px; padding: 0 20px; border: 0; border-radius: 6px; font-weight: 600; cursor: pointer; }
 .button.main { min-width: 160px; background: var(--text); color: var(--bg); }
-.button.main:hover { background: #fff; }
+.button.main:hover { background: var(--main-hover); }
 .button.other { background: var(--button2); color: var(--text); }
 .button.other:hover { background: var(--button2-hover); }
 .button:focus-visible, .bar-button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
