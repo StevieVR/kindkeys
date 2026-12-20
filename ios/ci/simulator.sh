@@ -283,7 +283,7 @@ if [ "$SHOWCASE" = true ]; then
       --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 2>/dev/null || true
     export TEST_RUNNER_RETHINK_SERVER=http://localhost:8787 # localhost: the app allows plain http only to local names
     run_tests showcase 10 KindKeysUITests/ReThinkShowcaseTests || true
-    xcrun simctl status_bar "$UDID" clear 2>/dev/null || true
+    # (9:41 stays for the walk-through too, if it runs: its keyboard warning is the website's other picture.)
   else
     note "!! showcase: the made-up family couldn't be set up"; tail -5 "$OUT/demo.log" >> "$SUMMARY"; failed=1
   fi
@@ -336,6 +336,8 @@ if [ "$FLOW" = true ]; then
   xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone.mp4" > /dev/null 2>&1 &
   rec=$!
   sleep 2
+  # With Showcase, the child's iPhone in dark mode: the website has the warning's light picture already.
+  [ "$SHOWCASE" = true ] && xcrun simctl ui "$UDID" appearance dark
   if ! run_tests flow 15 KindKeysUITests/ReThinkFlowTests; then
     sed -n '/==== UI tree/,/==== end of UI tree/p' "$OUT/flow.log" | head -400 > "$OUT/flow-ui-tree.txt"
   fi

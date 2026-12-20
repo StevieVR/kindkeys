@@ -3,7 +3,8 @@ import UIKit
 import XCTest
 
 /// Pictures of ReThink for the website (and later the App Store): a parent signed in to the made-up family that
-/// server/scripts/demo.ts --pictures fills in, on Family, a child's page, the map and alerts, light and dark.
+/// server/scripts/demo.ts --pictures fills in (no names: "Your Family", "Your Child"), on Family, the child's page, the map
+/// and alerts, light and dark.
 /// Needs TEST_RUNNER_RETHINK_SERVER (a test server with that family on it); pictures go to TEST_RUNNER_RETHINK_SHOTS.
 final class ReThinkShowcaseTests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
@@ -41,51 +42,43 @@ final class ReThinkShowcaseTests: XCTestCase {
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
         if allow.waitForExistence(timeout: 8) { allow.tap() }
         declineSavePassword(wait: 4)
-        XCTAssertTrue(app.buttons["family.child.Alex"].waitForExistence(timeout: 20), "the sample family's Alex")
-        sleep(3)
-        shot("family")
-
-        press(app.buttons["family.child.Alex"])
-        sleep(3)
-        shot("child")
-        app.swipeUp()
-        sleep(1)
-        shot("child-limits")
-        app.navigationBars.buttons.firstMatch.tap()
-        sleep(1)
-
+        XCTAssertTrue(child.waitForExistence(timeout: 20), "the sample family's child")
+        sleep(2)
         app.tabBars.buttons["Map"].tap()
         let allowLocation = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow While Using App"]
         if allowLocation.waitForExistence(timeout: 8) { allowLocation.tap() }
-        sleep(8)
-        shot("map")
-
-        app.tabBars.buttons["Alerts"].tap()
         sleep(2)
-        shot("alerts")
 
+        screens("light")
         // The same in dark mode, chosen in Settings › Appearance.
         app.tabBars.buttons["Settings"].tap()
         sleep(1)
-        let appearance = app.buttons["settings.appearance"].firstMatch
-        if appearance.waitForExistence(timeout: 5) {
-            press(appearance)
-            let dark = app.buttons["Dark"].firstMatch
-            if dark.waitForExistence(timeout: 3) {
-                dark.tap()
-                sleep(1)
-                app.tabBars.buttons["Family"].tap()
-                sleep(2)
-                shot("family-dark")
-                press(app.buttons["family.child.Alex"])
-                sleep(3)
-                shot("child-dark")
-                app.navigationBars.buttons.firstMatch.tap()
-                app.tabBars.buttons["Map"].tap()
-                sleep(5)
-                shot("map-dark")
-            }
-        }
+        press(app.buttons["settings.appearance"].firstMatch)
+        let dark = app.buttons["Dark"].firstMatch
+        XCTAssertTrue(dark.waitForExistence(timeout: 5), "the Dark choice")
+        dark.tap()
+        sleep(1)
+        screens("dark")
+    }
+
+    private var child: XCUIElement { app.buttons["family.child.Your Child"] }
+
+    /// Family, the child's page, the map and alerts, each left a moment to settle (no scroll bars showing).
+    private func screens(_ look: String) {
+        app.tabBars.buttons["Family"].tap()
+        sleep(3)
+        shot("family-\(look)")
+        press(child)
+        sleep(3)
+        shot("child-\(look)")
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(1)
+        app.tabBars.buttons["Map"].tap()
+        sleep(7)
+        shot("map-\(look)")
+        app.tabBars.buttons["Alerts"].tap()
+        sleep(3)
+        shot("alerts-\(look)")
     }
 
     // MARK: - Helpers (as in ReThinkParentTests)
