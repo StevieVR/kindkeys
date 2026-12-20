@@ -27,7 +27,6 @@ async function show(...children) {
     step.classList.remove("leaving");
   }
   step.replaceChildren(...children);
-  step.querySelector(".button.solid")?.focus({ preventScroll: true });
 }
 
 function welcome() {
@@ -125,8 +124,10 @@ async function start() {
     e.preventDefault();
     invoke("drag");
   });
+  // Escape closes; Enter presses the step's main button (unless another button has the keyboard's focus).
   addEventListener("keydown", (e) => {
     if (e.key === "Escape") quit();
+    if (e.key === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) document.querySelector("#step .button.solid")?.click();
   });
   addEventListener("contextmenu", (e) => e.preventDefault());
   info = await invoke("info");
