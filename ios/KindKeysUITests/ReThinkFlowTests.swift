@@ -82,20 +82,9 @@ final class ReThinkFlowTests: XCTestCase {
             tapRow("Keyboards", in: settings)
             turnOn(find(settings.switches["ReThink"], in: settings, "the ReThink keyboard switch"))
         } else {
-            // Settings opened on its main page: General › Keyboard › Keyboards › Add New Keyboard.
-            find(settings.buttons["com.apple.settings.general"], in: settings, "General in Settings").tap()
-            tapRow("Keyboard", in: settings)
-            tapRow("Keyboards", in: settings)
-            shot("keyboards-list", settings)
-            tapRow("Add New Keyboard", in: settings, prefix: true)
-            tapRow("ReThink", in: settings, prefix: true)
-            sleep(1)
-            tapRow("ReThink", in: settings, prefix: true)
+            addKeyboard()
         }
-        turnOn(find(settings.switches["Allow Full Access"], in: settings, "the Allow Full Access switch"))
-        let allow = settings.alerts.buttons["Allow"]
-        if allow.waitForExistence(timeout: 6) { allow.tap() }
-        sleep(1)
+        allowFullAccess()
         shot("keyboard-settings", settings)
 
         // 3. Back in ReThink (it has no box to try the keyboard in: that's done in Messages).
@@ -342,6 +331,39 @@ final class ReThinkFlowTests: XCTestCase {
         let match = NSPredicate(format: "elementType IN %@ AND (identifier == %@ OR label == %@ OR placeholderValue == %@)",
                                 types, label, label, label)
         return host.descendants(matching: .any).matching(match).firstMatch
+    }
+
+    /// Only turns the ReThink keyboard on, in Settings, for tests of the keyboard by itself (no server, no link).
+    func testTurnOnKeyboard() throws {
+        // Settings lists the keyboard once its app has been opened.
+        app.launchArguments = ["-keyboardGallery"]
+        app.launch()
+        XCTAssertTrue(app.buttons["gallery.hide"].waitForExistence(timeout: 30), "ReThink didn't open")
+        sleep(3)
+        settings.terminate()
+        settings.launch()
+        addKeyboard()
+        allowFullAccess()
+        shot("keyboard-settings", settings)
+    }
+
+    /// From Settings' main page: General › Keyboard › Keyboards › Add New Keyboard.
+    private func addKeyboard() {
+        find(settings.buttons["com.apple.settings.general"], in: settings, "General in Settings").tap()
+        tapRow("Keyboard", in: settings)
+        tapRow("Keyboards", in: settings)
+        shot("keyboards-list", settings)
+        tapRow("Add New Keyboard", in: settings, prefix: true)
+        tapRow("ReThink", in: settings, prefix: true)
+        sleep(1)
+        tapRow("ReThink", in: settings, prefix: true)
+    }
+
+    private func allowFullAccess() {
+        turnOn(find(settings.switches["Allow Full Access"], in: settings, "the Allow Full Access switch"))
+        let allow = settings.alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 6) { allow.tap() }
+        sleep(1)
     }
 
     private func key(_ id: String, in host: XCUIApplication) -> XCUIElement {

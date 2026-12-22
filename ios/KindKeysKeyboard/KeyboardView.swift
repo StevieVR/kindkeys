@@ -37,8 +37,6 @@ final class KeyboardView: UIView {
     /// How likely each letter is next (a to z, then the end of the word), or nil if none is likelier than another. The
     /// likely ones get a bigger touch area and the ones around them a smaller one; the keys look the same.
     var odds: WordModel.Odds?
-    /// Whether swiping over the letters types a word (not in addresses, passwords and so on).
-    var canSwipe = false
 
     /// The globe key must be a control so the system can show its keyboard list on long press.
     let globeButton = UIButton(type: .custom)
@@ -258,7 +256,7 @@ final class KeyboardView: UIView {
             let s = TouchState(p)
             states[touch] = s
             s.keyView = intendedKey(at: p)
-            s.canGlide = canSwipe && config?.mode == .letters && Self.letter(s.keyView) != nil
+            s.canGlide = config?.mode == .letters && Self.letter(s.keyView) != nil
                 && !states.values.contains { $0 !== s && !$0.done }
             began(s)
         }
@@ -326,6 +324,8 @@ final class KeyboardView: UIView {
                     continue
                 }
                 if startGlide(s, at: p) { continue }
+                // On its way somewhere: not holding the key for its accents.
+                if hypot(p.x - s.start.x, p.y - s.start.y) > 10 { s.timer?.invalidate() }
             }
             let slides = action.isCharacter || s.slideReturnMode != nil
             // A fingertip rolls a little as it presses: that isn't sliding to the next key.
@@ -347,7 +347,7 @@ final class KeyboardView: UIView {
         for touch in touches {
             guard let s = states.removeValue(forKey: touch) else { continue }
             s.timer?.invalidate()
-            defer { unpress(s) }
+            defer { unpress(s, lifted: true) }
             if s.done { continue }
             if s.trackpad {
                 keyViews.forEach { $0.setContentHidden(false) }
@@ -507,13 +507,14 @@ final class KeyboardView: UIView {
     }
     #endif
 
-    private func unpress(_ s: TouchState) {
+    private func unpress(_ s: TouchState, lifted: Bool = false) {
         if let kv = s.keyView, !states.values.contains(where: { $0 !== s && $0.keyView === kv && !$0.done }) {
             kv.isPressed = false
         }
         if let callout = s.callout {
             // A quick tap still shows its pop-up for a moment: taken away at once, it could go before it was ever drawn.
-            let left = CalloutView.leastShown - (CACurrentMediaTime() - callout.shownAt)
+            // Apple's stay until the letter has been in the text for about 0.05s, too.
+            let left = max(CalloutView.leastShown - (CACurrentMediaTime() - callout.shownAt), lifted ? CalloutView.lingers : 0)
             if left > 0 && !s.accent {
                 DispatchQueue.main.asyncAfter(deadline: .now() + left) { [weak callout] in callout?.removeFromSuperview() }
             } else {
@@ -573,14 +574,14 @@ final class KeyboardView: UIView {
 
     private func startDeleteRepeat(_ s: TouchState) {
         guard !s.done else { return }
-        s.timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self, weak s] timer in
-            guard let self, let s, !s.done else { timer.invalidate(); return }
+        // As on Apple's keyboard (filmed on iOS 27): 22 letters one after another, then two words every 0.35s.
+        let words = s.repeats >= 21
+        s.timer = Timer.scheduledTimer(withTimeInterval: words && s.repeats > 21 ? 0.35 : 0.1, repeats: false) { [weak self, weak s] _ in
+            guard let self, let s, !s.done else { return }
             s.repeats += 1
-            // After a couple of seconds the system keyboard starts deleting whole words, more slowly.
-            let words = s.repeats > 20
-            if words && s.repeats % 2 == 1 { return }
             self.onClick?(.delete)
             self.onDelete?(words)
+            self.startDeleteRepeat(s)
         }
     }
 

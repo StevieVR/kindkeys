@@ -210,3 +210,22 @@ func photographSoon(_ name: String) {
     try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     try? Data().write(to: url.appendingPathComponent(name + ".go"))
 }
+
+/// Measuring the keyboard in a picture of the screen: iOS doesn't always tell the app its real height.
+enum KeyboardPicture {
+    /// How tall the keyboard is, from the bottom of the screen to where its grey ends above this key.
+    static func height(above key: CGRect, in image: UIImage) -> CGFloat {
+        guard let picture = image.cgImage else { return 0 }
+        let scale = CGFloat(picture.width) / XCUIApplication().windows.firstMatch.frame.width
+        let height = picture.height
+        // Beside the first suggested word, where there's nothing but grey.
+        guard let line = picture.cropping(to: CGRect(x: (112 * scale).rounded(), y: 0, width: 1, height: CGFloat(height))) else { return 0 }
+        var grey = [UInt8](repeating: 0, count: height)
+        guard let context = CGContext(data: &grey, width: 1, height: height, bitsPerComponent: 8, bytesPerRow: 1,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return 0 }
+        context.draw(line, in: CGRect(x: 0, y: 0, width: 1, height: CGFloat(height)))
+        var y = Int(key.minY * scale) - 9
+        while y > 0, grey[y] < 246 { y -= 1 }
+        return ((CGFloat(height - y - 1) / scale) * 10).rounded() / 10
+    }
+}
