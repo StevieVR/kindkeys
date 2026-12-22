@@ -1,0 +1,22 @@
+name: Lettering test
+on: { push: { branches: [lettering-test] } }
+permissions: { contents: read }
+jobs:
+  measure:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure
+        run: |
+          newest=$(ls -d /Applications/Xcode_[0-9]*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
+          [ -n "$newest" ] && sudo xcode-select -s "$newest"
+          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys,re; d=json.load(sys.stdin)["devices"]; f=[(tuple(map(int,re.search(r"iOS-(\d+)-(\d+)",r).groups())),x["udid"]) for r,i in d.items() if "iOS" in r for x in i if x["name"].startswith("iPhone")]; print(max(f)[1])')
+          xcrun simctl boot "$UDID" &
+          xcrun -sdk iphonesimulator swiftc -target arm64-apple-ios17.0-simulator probe/main.swift -o "$RUNNER_TEMP/lettering"
+          wait
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          xcrun simctl spawn "$UDID" "$RUNNER_TEMP/lettering" > lettering.txt 2> errors.txt || { cat errors.txt; exit 1; }
+          grep -v ^JSON lettering.txt; grep -c ^JSON lettering.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: lettering, path: lettering.txt }
