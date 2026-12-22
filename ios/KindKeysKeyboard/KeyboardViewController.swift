@@ -113,7 +113,7 @@ final class KeyboardViewController: UIInputViewController {
         // iOS makes a new keyboard each time it comes back: what the last one saw is in the shared store.
         leftBox = store.takeLeftBox().map { ($0.document.flatMap(UUID.init(uuidString:)), $0.text) }
         onScreen = true
-        mode = initialMode
+        openPage()
         showingEmoji = false
         lastText = currentText
         lastDocument = documentID
@@ -342,6 +342,8 @@ final class KeyboardViewController: UIInputViewController {
             messageSent(lastText)
         }
         lastDocument = document
+        // iOS only says what kind of box it is after the keyboard has come up, or when another box is tapped.
+        if kindOfBox != proxy.keyboardType ?? .default { openPage() }
         if text != lastText {
             lastText = text
             confirmingSend = false
@@ -816,10 +818,15 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: - Text field traits
 
-    private var initialMode: KeyboardMode {
-        switch proxy.keyboardType ?? .default {
-        case .numberPad, .decimalPad, .phonePad, .numbersAndPunctuation, .asciiCapableNumberPad: return .numbers
-        default: return .letters
+    /// The kind of box the page was last picked for.
+    private var kindOfBox = UIKeyboardType.default
+
+    /// The page a box opens on: numbers if it asks for them.
+    private func openPage() {
+        kindOfBox = proxy.keyboardType ?? .default
+        switch kindOfBox {
+        case .numberPad, .decimalPad, .phonePad, .numbersAndPunctuation, .asciiCapableNumberPad: mode = .numbers
+        default: mode = .letters
         }
     }
 

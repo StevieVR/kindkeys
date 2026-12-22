@@ -5,11 +5,11 @@ enum GalleryBoxes {
     static let names = ["default", "send", "search", "go", "done", "next",
                         "join", "route", "continue", "emergency", "twitter", "numbers"]
     /// The boxes of "-keyboardBars", and whether Apple's keyboard has its suggestion bar there. nil: iOS always puts its
-    /// own keyboard up (passwords, the boxes beside a password that a name to sign in with goes in, and number pads).
+    /// own keyboard up (passwords, the boxes beside a password that a name to sign in with goes in, plain letters and number pads).
     static let bars: [(name: String, bar: Bool?)] = [
         ("plain", true), ("correct-off", true), ("spell-off", true), ("both-off", false), ("web-off", false), ("email-off", false),
         ("search-off", false), ("inline-off", true), ("username", nil), ("email-name", true), ("person", nil), ("password", nil),
-        ("password-shown", nil), ("code", true), ("ascii", true), ("number-pad", nil), ("decimal", nil),
+        ("password-shown", nil), ("code", true), ("ascii", nil), ("number-pad", nil), ("decimal", nil),
     ]
     /// Typed into these boxes for the "something typed" shots (typing and searching).
     static let typed = ["default": "Hello there", "search": "Pizza near me"]
@@ -64,6 +64,9 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
                           "ReThink keyboard not showing on \(name)")
             sleep(1)
             capture("rethink-\(tag)-gallery-\(name)", app)
+            if name == "numbers" {
+                XCTAssertTrue(app.rethink("rethink.key.letters").exists, "The numbers box didn't open on the numbers")
+            }
             // Typing and searching, with something typed.
             if let text = GalleryBoxes.typed[name] {
                 typeKeys(text, app)

@@ -140,8 +140,17 @@ final class KeyView: UIView {
         let scale = max(traitCollection.displayScale, 1)
         let snap = { (at: CGFloat, start: CGFloat) in ((start + at) * scale).rounded() / scale - start }
         label.frame = CGRect(x: snap(3, frame.minX), y: snap(labelOffset, frame.minY), width: bounds.width - 6, height: bounds.height)
-        icon.frame = bounds
+        let nudge = Self.nudges[symbolName ?? ""] ?? .zero
+        icon.frame = theme.modern ? bounds.offsetBy(dx: nudge.x, dy: nudge.y) : bounds
     }
+
+    /// Where Apple's symbols are from the middle of their keys, as photographed on iOS 27.2.
+    private static let nudges: [String: CGPoint] = [
+        "return.left": CGPoint(x: 0, y: -0.67), "arrow.up": CGPoint(x: 0, y: -1.67),
+        "arrow.right": CGPoint(x: 0.33, y: -1.67), "checkmark": CGPoint(x: 0.33, y: -1.67),
+        "chevron.right": CGPoint(x: 1, y: 0), "delete.left": CGPoint(x: 0.5, y: 0.33),
+        "shift": CGPoint(x: 0, y: 0.33), "shift.fill": CGPoint(x: 0, y: 0.33),
+    ]
 
     /// Apple's arrow for Next and Continue is narrower and thinner than the symbol: 6.7 x 16pt, and it sits a point left
     /// of the key's middle and a point and a half above it (hence the empty space on the other sides).

@@ -128,7 +128,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
           NSExtensionAttributes:
-            IsASCIICapable: true # or iOS puts its own keyboard up in boxes that ask for plain letters, and nothing typed there is checked
+            IsASCIICapable: false # true brings ReThink up in boxes for plain letters, but in number pads too, which are iOS's own
             PrefersRightToLeft: false
             PrimaryLanguage: en-US
             RequestsOpenAccess: true

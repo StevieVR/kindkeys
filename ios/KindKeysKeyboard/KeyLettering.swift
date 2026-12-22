@@ -15,9 +15,9 @@ enum KeyLettering {
         if lower { return (font(25, thickness: 422), 6.57) }
         switch character {
         case "." where bySpace: return (font(23), 5.57)
-        case ".", "_": return (font(27), 9.57)
-        case ",": return (font(26.5), 9.57)
-        case ":": return (font(27), 7.57)
+        case ".", "_": return (font(27, thickness: 422), 9.57)
+        case ",": return (font(26.5, thickness: 422), 9.57)
+        case ":": return (font(27, thickness: 422), 7.57)
         case "#" where !bySpace: return (font(26.5), 7.57)
         case ".com": return (font(19), 3.57)
         default: return (font(23, raised: true), 6.57)
@@ -27,7 +27,7 @@ enum KeyLettering {
     /// 123 and ABC on the bottom row, and the smaller 123 and #+= where shift usually is; and the line they stand on.
     static func label(_ mode: KeyboardMode, narrow: Bool) -> (font: UIFont, line: CGFloat) {
         guard narrow else { return (font(19), 5.56) }
-        return mode == .symbols ? (font(15, raised: true), 4.57) : (font(16), 5.56)
+        return mode == .symbols ? (font(15, thickness: 505, raised: true), 4.24) : (font(16), 5.23)
     }
 
     private static var made: [String: UIFont] = [:]
