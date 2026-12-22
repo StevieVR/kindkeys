@@ -2,6 +2,9 @@
 //   swiftc -O ios/KindKeysKeyboard/WordModel.swift ios/Tests/words/main.swift -o words && ./words ios/KindKeysKeyboard/words.txt
 // Likely next letters for some beginnings, then swipes drawn the way fingers draw them: near each key rather than on it,
 // with round corners. Every run draws the same ones.
+#if canImport(CoreGraphics)
+import CoreGraphics // on a Mac, some of CGPoint is only here
+#endif
 import Foundation
 
 var failures = 0
