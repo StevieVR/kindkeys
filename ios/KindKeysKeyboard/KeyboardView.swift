@@ -123,8 +123,7 @@ final class KeyboardView: UIView {
 
     private func style(_ kv: KeyView) {
         guard let c = config else { return }
-        // iOS 26+ sizes, measured on Apple's keyboard: lowercase 25pt, capitals, digits and punctuation
-        // 22pt (sitting a little above the middle), 123 / ABC 19pt.
+        // iOS 26+: Apple's lettering (see KeyLettering), small letters 25pt and the rest 23pt, all on one line.
         let modern = metrics.modern
         let systemFont = UIFont.systemFont(ofSize: modern ? 19 : 16)
         switch kv.key.action {
@@ -133,13 +132,13 @@ final class KeyboardView: UIView {
             let upper = isLetter && c.shift != .off
             let lower = isLetter && !upper
             let font: UIFont = s.count > 1 ? (modern ? .systemFont(ofSize: 17) : systemFont)
-                : lower ? .systemFont(ofSize: 25, weight: modern ? .regular : .light)
-                : .systemFont(ofSize: modern ? 22 : 23)
+                : modern ? KeyLettering.font(for: s, lower: lower)
+                : lower ? .systemFont(ofSize: 25, weight: .light) : .systemFont(ofSize: 23)
             kv.keepsColorWhenPressed = showsCallout(for: kv)
             // iOS 26+ shows the quote keys as curly marks (they still type straight quotes).
             let shown = modern ? (s == "\"" ? "”" : (s == "'" ? "’" : s)) : s
             kv.configure(title: upper ? s.uppercased() : shown, font: font, style: .character, theme: theme,
-                         labelOffset: lower ? (modern ? -2 : -1.5) : (modern && s.count == 1 ? -1.3 : 0))
+                         labelOffset: modern ? (s.count == 1 ? KeyLettering.offset(font, line: KeyLettering.line(for: s)) : 0) : (lower ? -1.5 : 0))
         case .shift:
             let symbol = c.shift == .locked ? "capslock.fill" : (c.shift == .on ? "shift.fill" : "shift")
             kv.configure(symbol: symbol, font: systemFont, style: c.shift == .off ? .system : .systemActive, theme: theme)
@@ -147,11 +146,13 @@ final class KeyboardView: UIView {
             kv.configure(symbol: "delete.left", pressedSymbol: "delete.left.fill", font: systemFont, style: .system, theme: theme)
         case .mode(let m):
             let title = m == .letters ? "ABC" : (m == .numbers ? "123" : "#+=")
-            // iOS 26+: the narrow 123 / #+= key where shift usually is has a smaller label (measured ~15.5
-            // and ~13pt against 19pt on the bottom row).
-            let narrow = modern && kv.key.frame.width < 2 * metrics.pitch
-            let font = narrow ? UIFont.systemFont(ofSize: m == .symbols ? 13 : 15.5) : systemFont
-            kv.configure(title: title, font: font, style: .system, theme: theme, labelOffset: modern ? -0.8 : 0)
+            guard modern else {
+                kv.configure(title: title, font: systemFont, style: .system, theme: theme)
+                break
+            }
+            let look = KeyLettering.label(m, narrow: kv.key.frame.width < 2 * metrics.pitch)
+            kv.configure(title: title, font: look.font, style: .system, theme: theme,
+                         labelOffset: KeyLettering.offset(look.font, line: look.line))
         case .space:
             kv.configure(title: nil, font: systemFont, style: .character, theme: theme) // blank, as on iOS 26
         case .returnKey:
@@ -469,7 +470,7 @@ final class KeyboardView: UIView {
         let lower = title == title.lowercased() && (title.first?.isLetter ?? false)
         if metrics.modern {
             // iOS 26+: a bubble above the key (letters about 1.5× their size on the key).
-            callout.showBubble(title, font: .systemFont(ofSize: lower ? 38 : 33), key: kv.key.frame,
+            callout.showBubble(title, font: KeyLettering.font(lower ? 38 : 34.5, raised: !lower), key: kv.key.frame,
                                container: bounds, topLimit: -frame.minY, theme: theme,
                                labelOffset: lower ? -3 : -2)
             addSubview(callout)
@@ -538,10 +539,10 @@ final class KeyboardView: UIView {
                 let cellWidth: CGFloat = wide ? 56 : 37.3
                 guard let menu = KeyboardLayout.accentRows(for: c, keyMidX: kv.key.frame.midX,
                                                            width: self.bounds.width, cellWidth: cellWidth) else { return }
-                // Apple's menu letters are a little smaller than the keys' (lowercase 22pt, capitals 21pt).
+                // Apple's menu letters are a little smaller than the keys'.
                 callout.showPanel(menu.rows.map { $0.map(cased) }, base: menu.base, key: kv.key.frame,
                                   container: self.bounds, topLimit: -self.frame.minY, cellWidth: cellWidth,
-                                  font: wide ? .systemFont(ofSize: 17) : .systemFont(ofSize: upper ? 21 : 22),
+                                  font: wide ? .systemFont(ofSize: 17) : KeyLettering.font(22),
                                   theme: self.theme)
                 self.addSubview(callout)
                 s.callout = callout

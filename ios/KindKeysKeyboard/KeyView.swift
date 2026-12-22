@@ -136,7 +136,10 @@ final class KeyView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
-        label.frame = bounds.insetBy(dx: 3, dy: 0).offsetBy(dx: 0, dy: labelOffset)
+        // On whole pixels of the screen, or the letter would come out a little soft.
+        let scale = max(traitCollection.displayScale, 1)
+        let snap = { (at: CGFloat, start: CGFloat) in ((start + at) * scale).rounded() / scale - start }
+        label.frame = CGRect(x: snap(3, frame.minX), y: snap(labelOffset, frame.minY), width: bounds.width - 6, height: bounds.height)
         icon.frame = bounds
     }
 

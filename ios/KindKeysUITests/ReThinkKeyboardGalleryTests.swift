@@ -4,11 +4,12 @@ import XCTest
 enum GalleryBoxes {
     static let names = ["default", "send", "search", "go", "done", "next",
                         "join", "route", "continue", "emergency", "twitter", "numbers"]
-    /// The boxes of "-keyboardBars", and whether Apple's keyboard has its suggestion bar there.
-    static let bars: [(name: String, bar: Bool)] = [
+    /// The boxes of "-keyboardBars", and whether Apple's keyboard has its suggestion bar there. nil: iOS always puts its
+    /// own keyboard up (passwords, the boxes beside a password that a name to sign in with goes in, and number pads).
+    static let bars: [(name: String, bar: Bool?)] = [
         ("plain", true), ("correct-off", false), ("spell-off", true), ("both-off", false), ("web-off", false), ("email-off", false),
-        ("search-off", false), ("inline-off", true), ("username", true), ("email-name", true), ("person", true), ("password", false),
-        ("password-shown", false), ("code", false), ("ascii", true), ("number-pad", false), ("decimal", false),
+        ("search-off", false), ("inline-off", true), ("username", nil), ("email-name", true), ("person", nil), ("password", nil),
+        ("password-shown", nil), ("code", false), ("ascii", true), ("number-pad", nil), ("decimal", nil),
     ]
     /// Typed into these boxes for the "something typed" shots (typing and searching).
     static let typed = ["default": "Hello there", "search": "Pizza near me"]
@@ -276,8 +277,7 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
             let keyboard = app.rethink("rethink.keyboard")
             let bar = app.rethink("rethink.suggestion.0").exists
             let height = keyboard.exists ? keyboard.frame.height : 0
-            // Passwords and number pads get Apple's keyboard whatever the phone's keyboard is.
-            let right = keyboard.exists ? bar == wanted && abs(height - (wanted ? 254 : 226)) < 1.5 : !wanted
+            let right = keyboard.exists ? bar == wanted && abs(height - (bar ? 254 : 226)) < 1.5 : wanted == nil
             report += "\(right ? "ok  " : "!!  ") \(name): " + (keyboard.exists ? "\(bar ? "bar" : "no bar"), \(Int(height))pt" : "Apple's keyboard") + "\n"
             if #available(iOS 26, *) { XCTAssertTrue(right, "\(name): bar \(bar), \(height)pt") }
             save(XCUIScreen.main.screenshot().pngRepresentation, "\(name).png", folder: "bars")

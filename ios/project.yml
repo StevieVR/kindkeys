@@ -128,7 +128,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
           NSExtensionAttributes:
-            IsASCIICapable: false
+            IsASCIICapable: true # or iOS puts its own keyboard up in boxes that ask for plain letters, and nothing typed there is checked
             PrefersRightToLeft: false
             PrimaryLanguage: en-US
             RequestsOpenAccess: true
