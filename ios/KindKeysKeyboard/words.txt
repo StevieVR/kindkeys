@@ -674,7 +674,6 @@ sentence	1729
 episode	1728
 beast	1727
 waste	1727
-moron	1727
 explain	1727
 names	1727
 men	1726
@@ -1268,7 +1267,6 @@ Republican	1625
 who's	1625
 north	1625
 supporters	1624
-dumbass	1624
 shoes	1624
 starts	1624
 missing	1624
@@ -1696,7 +1694,6 @@ African	1573
 Indian	1573
 Asian	1572
 beginning	1572
-pervert	1572
 everyday	1572
 somehow	1572
 logic	1572
@@ -2656,7 +2653,6 @@ baseball	1490
 window	1490
 uh	1490
 length	1490
-dope	1490
 tries	1490
 contrary	1490
 detailed	1490
@@ -3731,7 +3727,6 @@ censored	1419
 preferred	1418
 route	1418
 stole	1418
-morons	1418
 bright	1418
 internal	1418
 teen	1418
@@ -4146,7 +4141,6 @@ bars	1395
 gallery	1395
 denied	1395
 amongst	1395
-panties	1395
 degrees	1395
 spring	1395
 consequences	1395
@@ -4718,7 +4712,6 @@ temporary	1369
 precise	1368
 elect	1368
 contrast	1368
-pimp	1368
 Vietnam	1368
 prejudice	1368
 performed	1368
@@ -5174,7 +5167,6 @@ satisfied	1347
 steel	1347
 hunting	1347
 addicted	1347
-badass	1347
 shorter	1347
 creates	1347
 temporarily	1347
@@ -5945,7 +5937,6 @@ existent	1316
 bombs	1316
 stranger	1315
 costume	1315
-pisses	1315
 Britannica	1315
 marine	1315
 tendency	1315
@@ -6294,7 +6285,6 @@ Hungary	1302
 increasingly	1302
 wholly	1302
 hobby	1302
-jackass	1302
 roads	1302
 Berlin	1302
 flesh	1302
@@ -6951,7 +6941,6 @@ worker	1280
 delicious	1280
 lbs	1280
 blessing	1280
-stripper	1280
 austerity	1279
 derogatory	1279
 grammatical	1279
@@ -7027,7 +7016,6 @@ enforced	1277
 permit	1277
 Kyle	1277
 bonus	1277
-scumbag	1277
 Marcus	1277
 spots	1277
 tragic	1277
@@ -7204,7 +7192,6 @@ armor	1271
 unemployment	1271
 Tucker	1271
 theses	1271
-strippers	1271
 geographic	1271
 editions	1271
 genetics	1271
@@ -7425,7 +7412,6 @@ whack	1264
 smelly	1264
 trey	1264
 feeds	1264
-stoned	1264
 taxpayer	1264
 constituents	1264
 visitors	1263
@@ -7612,7 +7598,6 @@ Hitler's	1257
 intel	1257
 injuries	1257
 polar	1257
-perverted	1257
 cannon	1257
 shark	1257
 unqualified	1257
@@ -7869,7 +7854,6 @@ concealed	1250
 prospects	1249
 spear	1249
 Ariana	1249
-lingerie	1249
 Goodell	1249
 watchin	1249
 globalist	1249
@@ -7980,7 +7964,6 @@ wan	1247
 loaf	1247
 Rangel	1246
 honkies	1246
-niglet	1246
 fleek	1246
 mook	1246
 retweeting	1246
@@ -8088,7 +8071,6 @@ coconut	1244
 stripping	1244
 epitome	1243
 ketchup	1243
-pimps	1243
 cord	1243
 brennan	1243
 benz	1243
@@ -8604,7 +8586,6 @@ chi	1229
 pushes	1229
 Ukip	1229
 satire	1229
-condom	1229
 licking	1229
 hairs	1229
 forgiveness	1228
@@ -8613,7 +8594,6 @@ confront	1228
 booth	1228
 Sonia	1228
 warped	1228
-condoms	1228
 deficit	1228
 Bravo	1228
 tumblr	1228
@@ -8995,7 +8975,6 @@ wages	1218
 wacko	1218
 reg	1218
 Rivera	1218
-escort	1218
 desperation	1218
 rust	1218
 cubs	1218
@@ -9167,7 +9146,6 @@ debatable	1213
 believers	1213
 installed	1213
 king's	1213
-moronic	1213
 advisory	1213
 appalling	1213
 lens	1213
@@ -9679,7 +9657,6 @@ cries	1201
 Bengali	1201
 Goku	1201
 riders	1201
-scumbags	1201
 jeopardy	1201
 stare	1201
 unborn	1201
@@ -9777,7 +9754,6 @@ undermining	1198
 protections	1198
 Gilbert	1198
 Stafford	1198
-dicked	1198
 betting	1198
 madden	1198
 helmets	1198
@@ -11089,7 +11065,6 @@ bingo	1167
 Kris	1167
 coverup	1167
 cart	1167
-dumbasses	1167
 severed	1167
 Olivia	1167
 poly	1167
@@ -11165,7 +11140,6 @@ Greens	1165
 float	1165
 knot	1165
 aloud	1165
-assed	1165
 oss	1165
 Whitney	1165
 unicorn	1165
@@ -11392,7 +11366,6 @@ appealed	1160
 tissue	1160
 Beth	1160
 Whitman	1160
-puta	1160
 feared	1160
 responsibilities	1160
 incase	1160
@@ -11439,7 +11412,6 @@ Valerie	1160
 humiliated	1160
 waits	1160
 tomorrow's	1160
-viagra	1160
 mikey	1160
 unfunny	1160
 turtles	1160
@@ -11968,7 +11940,6 @@ drained	1149
 Victoria's	1149
 twitch	1149
 hidey	1149
-thong	1149
 emerging	1147
 indiscriminate	1147
 rhetorical	1147
@@ -13147,7 +13118,6 @@ altar	1123
 parole	1123
 crunch	1123
 sickens	1123
-cocked	1123
 subvert	1123
 beams	1123
 Gump	1123
@@ -13246,7 +13216,6 @@ shrug	1120
 mysteriously	1120
 insinuating	1120
 nuances	1120
-lust	1120
 tuition	1120
 Jill	1120
 inferred	1120
@@ -13416,7 +13385,6 @@ haw	1118
 ras	1118
 uglier	1118
 stains	1118
-pimping	1118
 coupe	1118
 adidas	1118
 brunette	1118
@@ -13925,7 +13893,6 @@ bailed	1108
 domes	1108
 crispy	1108
 Donnie	1108
-asshats	1108
 blankets	1108
 freaked	1108
 erg	1108
@@ -14048,7 +14015,6 @@ deepest	1105
 Jacobs	1105
 dyslexia	1105
 reflections	1105
-asshat	1105
 professionalism	1105
 abound	1105
 compton	1105
@@ -14583,7 +14549,6 @@ convos	1097
 pappy	1097
 Denzel	1097
 prov	1097
-feminazis	1097
 rentals	1097
 dogging	1097
 bola	1097
@@ -14990,7 +14955,6 @@ how'd	1088
 jacks	1088
 henceforth	1088
 purchases	1088
-poof	1088
 asa	1088
 beetle	1088
 Havana	1088
@@ -15093,7 +15057,6 @@ Leigh	1085
 sorrow	1085
 nod	1085
 fanatical	1085
-dickface	1085
 socket	1085
 psychopath	1085
 flour	1085
@@ -15683,7 +15646,6 @@ Lester	1076
 poser	1076
 Jaime	1076
 marr	1076
-sexiest	1076
 Aust	1076
 crafty	1076
 cocoa	1076
@@ -15854,7 +15816,6 @@ oft	1072
 presuming	1072
 elevated	1072
 programmed	1072
-arsed	1072
 Stockholm	1072
 egotistical	1072
 beautifully	1072
@@ -16107,7 +16068,6 @@ wedlock	1069
 varsity	1069
 instigating	1069
 Gobind	1066
-pooper	1066
 topology	1066
 athletics	1066
 worldview	1066
@@ -16503,7 +16463,6 @@ palpable	1062
 Islam's	1062
 motel	1062
 madre	1062
-gayer	1062
 cheaters	1062
 tonne	1062
 kooky	1062
@@ -17038,7 +16997,6 @@ foresight	1054
 resists	1054
 sidelined	1054
 wranglers	1054
-escorts	1054
 coworkers	1054
 handcuffs	1054
 Polk	1054
@@ -17747,7 +17705,6 @@ pubs	1043
 distressed	1043
 goblin	1043
 Busters	1043
-perverts	1043
 lyrical	1043
 Clare	1043
 glimpse	1043
@@ -17756,7 +17713,6 @@ flare	1043
 intoxicated	1043
 Bootcamp	1043
 Churchill's	1043
-transvestite	1043
 Eiffel	1043
 proactive	1043
 cozy	1043
@@ -18232,7 +18188,6 @@ indifference	1034
 shamelessly	1034
 irrationality	1034
 lisp	1034
-jackasses	1034
 footer	1034
 condescension	1034
 dentists	1034
@@ -19309,7 +19264,6 @@ Zhou	1016
 brace	1016
 ported	1016
 beagle	1016
-gayest	1016
 cred	1016
 sever	1016
 edgy	1016
@@ -19624,7 +19578,6 @@ vomiting	1010
 boggles	1010
 soundly	1010
 Blackwood	1010
-buggers	1010
 Dobson	1010
 bamma	1010
 gunfire	1010
@@ -21739,7 +21692,6 @@ commemoration	982
 allure	982
 ripoff	982
 Capone	982
-dicking	982
 tulip	982
 telephones	982
 darts	982
@@ -22283,7 +22235,6 @@ deflected	976
 screenname	976
 harshest	976
 blooming	976
-thongs	976
 crates	976
 idee	976
 honcho	976
@@ -22615,7 +22566,6 @@ fatwa	969
 holistic	969
 thankless	969
 ganged	969
-fagot	969
 innocuous	969
 waterboarding	969
 locality	969
@@ -23043,7 +22993,6 @@ gullibility	969
 perfidy	969
 ascend	969
 Turner's	969
-dickweed	969
 ascended	969
 beater	969
 coach's	969
@@ -23419,7 +23368,6 @@ thematic	955
 ceases	955
 refreshed	955
 Ezekiel	955
-smartass	955
 insecurity	955
 treading	955
 Abhishek	955
@@ -23997,6 +23945,58 @@ applicant	947
 furnished	947
 companions	947
 Cass	947
+misrepresentations	947
+unreliability	947
+deadliest	947
+catastrophic	947
+revere	947
+condoned	947
+minimized	947
+echoing	947
+coaster	947
+Schwartz	947
+footprint	947
+Schneider	947
+popup	947
+onscreen	947
+radios	947
+Stuarts	947
+sectarianism	947
+blogosphere	947
+Specter	947
+customized	947
+Nichols	947
+Andorra	947
+blurbs	947
+Hodson	947
+sap	947
+moa	947
+bodily	947
+superficially	947
+cfc	947
+compounding	947
+oneness	947
+stationed	947
+Rowan	947
+rapcore	947
+lemma	947
+Sherwood	947
+Shiite	947
+Cromwell	947
+guerrilla	947
+progressively	947
+mammal	947
+pinnacle	947
+patriarch	947
+Avraham	947
+receptors	947
+Lyons	947
+proficiency	947
+Gilgamesh	947
+Lars	947
+Verne	947
+diffuse	947
+hornet	947
 
 the	article=2488 same=2388 game=2294 first=2292 only=2288 new=2279 other=2278 best=2277 most=2262 world=2261 way=2256 fact=2231 party=2213 image=2212 movie=2206 last=2201 subject=2192 dog=2191 word=2186
 to	be=2616 do=2459 get=2430 make=2399 see=2362 say=2330 go=2283 add=2279 take=2278 beat=2269 use=2264 find=2255 play=2251 keep=2239 help=2238
@@ -24263,7 +24263,7 @@ mean	that=2621 by=2491 he=2444 like=2415 we=2408 she=2376 nothing=2316 anything=
 care	about=2730 if=2714 of=2610 what=2495 less=2468 how=2430 who=2415 bout=2330 enough=2254 anymore=2235 whether=2209
 old	man=2444 cougar=2374 girl=2328 fashioned=2322 school=2309 white=2297 days=2285 boy=2278 version=2275 lady=2263 friend=2218
 black	people=2589 lives=2450 man=2434 men=2410 girls=2408 panthers=2370 woman=2354 conservatives=2330 americans=2326 women=2318 guy=2289 white=2278 president=2234 hole=2229 person=2229 girl=2209 kite=2197 ops=2194 friday=2169 metal=2165 female=2161
-hi	moron=2590 there=2542 i'm=2410 thanks=2349 again=2320 raul=2269 i've=2246 charlie=2209 hi=2153 sorry=2134 david=2113
+hi	there=2542 i'm=2410 thanks=2349 again=2320 raul=2269 i've=2246 charlie=2209 hi=2153 sorry=2134 david=2113
 long	as=2740 time=2656 term=2505 ago=2481 before=2426 enough=2411 history=2340 live=2340 way=2335 list=2311 after=2307 standing=2285 shot=2270 hair=2258 distance=2258 run=2249 story=2232 beach=2232 since=2224
 beat	the=2800 her=2687 your=2686 you=2685 them=2675 up=2457 yo=2309 him=2249 us=2219 generation=2149 around=2113
 making	it=2579 sure=2448 fun=2411 up=2404 them=2389 any=2353 these=2346 quality=2333 personal=2327 more=2325 her=2322 such=2318 excuses=2294 edits=2278 false=2275
@@ -24458,7 +24458,7 @@ bit	of=2764 more=2604 about=2466 too=2406 confused=2358 much=2294 better=2254 di
 remember	that=2694 when=2673 how=2432 all=2423 what=2402 him=2369 she=2337 who=2331 correctly=2262 reading=2255
 amazing	how=2523 person=2368 work=2186 woman=2158 voice=2158
 original	research=2795 article=2454 text=2394 source=2391 author=2380 replaceable=2366 version=2365 content=2355 publication=2339 name=2337 website=2323 thought=2295 point=2263 edit=2243 title=2239 argument=2225 comment=2220 post=2215 language=2215 sources=2204 work=2193
-da	colored=2543 white=2416 same=2392 club=2370 way=2366 only=2366 lil=2334 day=2295 puta=2277 hood=2247 world=2243 real=2243 black=2243 se=2230 vinci=2204 man=2180 best=2180 toilet=2174 realist=2159 head=2159 funk=2159 box=2159 da=2104
+da	colored=2543 white=2416 same=2392 club=2370 way=2366 only=2366 lil=2334 day=2295 hood=2247 world=2243 real=2243 black=2243 se=2230 vinci=2204 man=2180 best=2180 toilet=2174 realist=2159 head=2159 funk=2159 box=2159 da=2104
 style	guide=2270 three=2243 guidelines=2210 guides=2134 getting=2104
 references	to=2734 for=2513 are=2502 section=2395 from=2389 which=2343 were=2248
 clearly	not=2554 states=2475 stated=2416 shows=2371 says=2367 see=2358 has=2335 check=2334 show=2305 state=2263
@@ -24498,7 +24498,7 @@ they're	not=2622 all=2548 just=2476 doing=2430 trash=2425 trying=2424 used=2406 
 main	page=2695 article=2681 reason=2458 point=2436 stream=2336 problem=2318 event=2312 body=2310 characters=2307 text=2304 focus=2291 points=2288 character=2285 space=2270 articles=2254 source=2245 issue=2241 account=2241 issues=2236 concern=2226 reasons=2216 ones=2209
 site	or=2416 has=2374 which=2346 where=2278 says=2254
 title	of=2736 should=2363 may=2216
-likes	you=2934 her=2354 pooper=2259 having=2171
+likes	you=2934 her=2354 having=2171
 truth	is=2603 about=2579 will=2369 hurts=2348 which=2263
 bring	a=2791 it=2631 up=2555 me=2478 back=2461 out=2461 food=2446 another=2428 them=2423 some=2365 down=2348 yo=2346 more=2337 da=2308
 line	of=2608 with=2574 up=2478 between=2282 citations=2247 height=2211
@@ -24668,7 +24668,6 @@ cares	about=2867 what=2836 if=2446 who=2323
 sentence	in=2556 or=2420 about=2408 without=2374 should=2358 which=2352 structure=2277 says=2272
 episode	was=2821 list=2335 guide=2217 articles=2209 where=2192 summaries=2183 guides=2162 title=2150 lists=2138 titles=2124 summary=2109 pages=2109
 waste	of=2946 my=2534 time=2450 their=2293 man=2139
-moron	hi=2735
 explain	why=2769 how=2583 your=2557 what=2557 it=2526 yourself=2366 his=2352 things=2263 where=2252 their=2252 myself=2218 what's=2218
 names	of=2703 and=2609 are=2573 for=2517 like=2454 from=2376 were=2339 such=2322 which=2263
 men	and=2609 are=2574 in=2555 like=2488 who=2480 into=2310 need=2306 women=2302 were=2302
@@ -24715,7 +24714,7 @@ human	rights=2721 being=2657 beings=2650 nature=2419 life=2392 decency=2376 garb
 category	people=2337 which=2257 user=2257 american=2257 tag=2251 pages=2251 category=2222 lists=2205
 knows	what=2628 that=2618 it=2572 how=2567 he=2553 about=2457 nothing=2452 who=2444 where=2427 when=2423 he's=2413 everything=2402 more=2329 her=2329 too=2313 anything=2309 why=2300 something=2300
 interested	in=2942 parties=2333 editors=2314 please=2305 party=2185 reader=2163 readers=2122 enough=2122
-half	of=2728 breed=2521 way=2473 men=2413 these=2404 years=2372 assed=2369 black=2329 hour=2322 dozen=2318 life=2291 decent=2280 wit=2257 truths=2250 hearted=2244
+half	of=2728 breed=2521 way=2473 men=2413 these=2404 years=2372 black=2329 hour=2322 dozen=2318 life=2291 decent=2280 wit=2257 truths=2250 hearted=2244 century=2229
 obama	is=2614 administration=2539 was=2511 who=2374 will=2372 did=2325 said=2317 won=2229 campaign=2175
 hand	out=2439 if=2422 side=2330 there=2322 over=2286 which=2280 made=2244
 mouth	and=2617 piece=2230 shut=2214
@@ -24921,7 +24920,7 @@ below	the=2817 are=2600 this=2502 ask=2483 which=2376 average=2289 zero=2261 eac
 wearing	a=2661 his=2445 maga=2436 her=2436
 living	in=2764 persons=2653 person=2605 people=2586 with=2472 under=2437 there=2398 room=2354 off=2289 creature=2276 proof=2269 things=2246 person's=2154
 noticed	that=2846 you=2687 your=2594 how=2379 some=2369 you've=2312 though=2262
-de	facto=2587 la=2567 france=2346 lennart=2313 way=2312 las=2312 los=2289 jure=2283 paris=2154 que=2137 orphan=2118 puta=2096 link=2096 leon=2096 este=2096
+de	facto=2587 la=2567 france=2346 lennart=2313 way=2312 las=2312 los=2289 jure=2283 paris=2154 que=2137 orphan=2118 link=2096 leon=2096 este=2096
 police	officer=2537 brutality=2521 department=2515 are=2479 officers=2471 state=2469 station=2379 force=2373 reports=2358 were=2346 forces=2283 agencies=2283 here=2269 violence=2262 academy=2262 report=2246 car=2218
 tryna	get=2690 be=2608 make=2519 find=2439 smoke=2437 say=2437 act=2437
 smart	enough=2544 people=2466 mouth=2399 guy=2155
@@ -25363,7 +25362,7 @@ random	trump=2511 people=2487 person=2432 questions=2424 acts=2397 variable=2370
 possibly	unfree=2653 be=2626 have=2476 even=2351 because=2282 could=2258 add=2258 being=2244 also=2229 others=2212
 rationale	for=2793 on=2676 as=2672 guideline=2621 explaining=2479 behind=2370 provided=2292 examples=2270 given=2170 applies=2170 outlining=2112
 individual	who=2505 articles=2461 or=2444 eleven=2412 editors=2351 rights=2351 freedom=2336 pages=2303 editor=2258 members=2212 episode=2212 cases=2212
-ignorant	as=2464 people=2416 or=2416 about=2392 fool=2382 moron=2344 person=2258 comments=2244 twit=2144 american=2144 sorry=2112 racist=2112 fools=2112
+ignorant	as=2464 people=2416 or=2416 about=2392 fool=2382 person=2258 comments=2244 twit=2144 american=2144 sorry=2112 racist=2112 fools=2112
 plan	to=2803 on=2689 for=2569 worked=2112
 align	top=2846 middle=2738 center=2631 left=2503 with=2454 bottom=2312
 cases	of=2641 where=2581 link=2548 like=2425 before=2412 such=2344 because=2344 which=2282
@@ -25469,3 +25468,4 @@ fully	support=2570 satisfy=2557 aware=2540 understand=2521 agree=2513 protected=
 mall	marion=2156
 april	fools=2466 fool's=2444 fool=2204
 highly	doubt=2619 unlikely=2523 offensive=2476 relevant=2448 respected=2414 biased=2409 recommend=2388 controversial=2382 reliable=2363 questionable=2363 qualified=2355 regarded=2348 likely=2348 encouraged=2348 suggest=2323 notable=2314 inappropriate=2304 appreciated=2304 visible=2269 suspect=2269 subjective=2269 misleading=2256 important=2256 technical=2240
+suffer	from=2579 fools=2456

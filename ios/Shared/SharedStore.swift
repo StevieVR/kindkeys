@@ -184,6 +184,22 @@ final class SharedStore {
         return (document?.isEmpty == false ? document : nil, text)
     }
 
+    /// Whether the last ReThink keyboard went because the child switched to another with the globe, not because it was
+    /// put away: if so, the next one is being switched to.
+    func leftBySwitching(_ switched: Bool) { defaults.set(switched, forKey: "left_by_switching") }
+
+    /// How the last ReThink keyboard went, once. Nil if none was ever up: it must have just been switched to. (If the
+    /// next one goes without a word, stopped by iOS say, it counts as put away.)
+    func takeSwitchedAway() -> Bool? {
+        guard defaults.object(forKey: "left_by_switching") != nil else {
+            defaults.set(false, forKey: "left_by_switching")
+            return nil
+        }
+        let switched = defaults.bool(forKey: "left_by_switching")
+        defaults.set(false, forKey: "left_by_switching")
+        return switched
+    }
+
     /// When the child was last reminded to switch back to ReThink Keyboard.
     var keyboardReminderAt: Date? {
         get { date("keyboard_reminder_at") }

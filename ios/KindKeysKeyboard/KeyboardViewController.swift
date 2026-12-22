@@ -11,6 +11,8 @@ final class KeyboardViewController: UIInputViewController {
     private let store = SharedStore.shared
     private var classifier: ToxicityClassifier?
     private let assist = TextAssist()
+    /// Which letters are likely next, and which word a swipe means. Read from the keyboard's files as it first opens.
+    private var words: WordModel?
 
     private let root = KeyboardRootView()
     private let feedback = KeyFeedback()
@@ -35,6 +37,8 @@ final class KeyboardViewController: UIInputViewController {
     /// before telling it, and as the globe key moves on to another keyboard it shows a new ReThink keyboard for a
     /// moment that it never tells.
     private var leftBox: (document: UUID?, text: String)?
+    /// The app the keyboard is in is going to the background.
+    private var hostLeaving = false
     /// Between viewWillAppear and viewWillDisappear.
     private var onScreen = false
     private var laidOutWithSuggestions: Bool?
@@ -65,6 +69,11 @@ final class KeyboardViewController: UIInputViewController {
         case .requiredOnLoad: installHeight(.required)
         case .highOnLoad: installHeight(.defaultHigh)
         case .reassert: installHeight(UILayoutPriority(999))
+        case .pinnedInside: installSizer(totalHeight)
+        case .ownInputView: installSizer(totalHeight)
+        case .tall:
+            view.translatesAutoresizingMaskIntoConstraints = false
+            installSizer(420)
         default: break
         }
 
@@ -78,10 +87,20 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.onMode = { [weak self] m in self?.switchMode(m) }
         keyboardView.onCursorMove = { [weak self] n in self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: n) }
         keyboardView.onClick = { [weak self] kind in self?.click(kind) }
+        keyboardView.onSwipe = { [weak self] path, keys, pitch in self?.insertSwiped(path, keys: keys, pitch: pitch) ?? false }
 
         topBar.onSuggestion = { [weak self] i in self?.pickSuggestion(i) }
         topBar.onHide = { [weak self] in self?.hideBanner() }
         topBar.onDeleteMessage = { [weak self] in self?.deleteWholeMessage() }
+
+        // The app the keyboard is in going away (or the phone being locked) takes the keyboard with it: not a switch.
+        for (name, leaving) in [(Notification.Name.NSExtensionHostWillResignActive, true), (.NSExtensionHostDidEnterBackground, true),
+                                (.NSExtensionHostWillEnterForeground, false), (.NSExtensionHostDidBecomeActive, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.hostLeaving = leaving
+                self?.debugLog("app \(leaving ? "leaving" : "back")")
+            }
+        }
 
         requestSupplementaryLexicon { [weak self] lexicon in self?.assist.setLexicon(lexicon) }
 
@@ -91,6 +110,11 @@ final class KeyboardViewController: UIInputViewController {
                 guard let self else { return }
                 self.classifier = loaded
                 self.classifyNow()
+            }
+            let words = WordModel.shared
+            DispatchQueue.main.async {
+                self?.words = words
+                self?.refreshKeys()
             }
         }
     }
@@ -130,12 +154,18 @@ final class KeyboardViewController: UIInputViewController {
         case .selfSizingOnce:
             inputView?.allowsSelfSizing = true
             if heightConstraint == nil { installHeight(UILayoutPriority(999)) }
+        case .ownConstraintsOnly:
+            view.translatesAutoresizingMaskIntoConstraints = false
+            if heightConstraint == nil { installHeight(UILayoutPriority(999)) }
         default:
             break
         }
         debugLog("appearing")
         keyboardOpened()
-        DispatchQueue.main.async { [weak self] in self?.keyboardView.flashLanguage(Self.languageName) }
+        // Apple's keyboard says its language as it's switched to, not each time it comes up.
+        let switchedTo = store.takeSwitchedAway() ?? true
+        debugLog("switched to: \(switchedTo)")
+        if switchedTo { DispatchQueue.main.async { [weak self] in self?.keyboardView.flashLanguage(Self.languageName) } }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -158,6 +188,9 @@ final class KeyboardViewController: UIInputViewController {
             break
         }
         debugLog("appeared")
+        #if DEBUG
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.logHeightRules() }
+        #endif
         // iOS holds back touches near the screen's edges while it checks for its own swipes (going home, switching
         // apps), so a quick tap on an edge key could come late, without its pop-up, or not at all. Keys get them now.
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
@@ -204,6 +237,14 @@ final class KeyboardViewController: UIInputViewController {
         case selfSizingEachAppear = 7
         /// Self-sizing, with one priority-999 constraint made when the keyboard first comes up.
         case selfSizingOnce = 8
+        /// The height on a view of ours pinned to all four edges, made when the view loads.
+        case pinnedInside = 9
+        /// As 1, with the view's own translatesAutoresizingMaskIntoConstraints off.
+        case ownConstraintsOnly = 10
+        /// As 9 and 10, in an input view of our own that sizes itself.
+        case ownInputView = 11
+        /// As 9 and 10, asking for far more than needed: whether iOS has a limit or just isn't listening.
+        case tall = 12
     }
 
     private var heightMethod = HeightMethod.onceOnAppear
@@ -220,6 +261,43 @@ final class KeyboardViewController: UIInputViewController {
         #endif
     }
 
+    /// Methods 9, 11 and 12: a view of ours, pinned to the edges, with the height on it.
+    private var sizer: UIView?
+
+    private func installSizer(_ height: CGFloat) {
+        guard sizer == nil else { return }
+        let v = UIView()
+        v.isUserInteractionEnabled = false
+        v.translatesAutoresizingMaskIntoConstraints = false
+        view.insertSubview(v, at: 0)
+        let h = v.heightAnchor.constraint(equalToConstant: height)
+        h.priority = UILayoutPriority(999)
+        NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: view.leadingAnchor), v.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                                     v.topAnchor.constraint(equalTo: view.topAnchor), v.bottomAnchor.constraint(equalTo: view.bottomAnchor), h])
+        sizer = v
+        heightConstraint = h
+    }
+
+    #if DEBUG
+    override func loadView() {
+        super.loadView()
+        readHeightMethod()
+        guard heightMethod == .ownInputView else { return }
+        let own = UIInputView(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 254), inputViewStyle: .keyboard)
+        own.allowsSelfSizing = true
+        own.translatesAutoresizingMaskIntoConstraints = false
+        inputView = own
+    }
+
+    /// What decides the view's height, for the test log.
+    private func logHeightRules() {
+        var up: UIView? = view, chain = [String]()
+        while let v = up { chain.append("\(type(of: v)) \(Int(v.frame.height))"); up = v.superview }
+        NSLog("ReThink keyboard: views %@; own constraints only %@", chain.joined(separator: " < "), view.translatesAutoresizingMaskIntoConstraints ? "no" : "yes")
+        for c in view.constraintsAffectingLayout(for: .vertical) { NSLog("ReThink keyboard: rule %@", String("\(c)".prefix(400))) }
+    }
+    #endif
+
     private func installHeight(_ priority: UILayoutPriority) {
         heightConstraint?.isActive = false
         let h = view.heightAnchor.constraint(equalToConstant: totalHeight)
@@ -232,7 +310,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Asks for the height the keyboard needs now (taller while a warning shows).
     private func updateHeight() {
-        guard let h = heightConstraint else { return }
+        guard let h = heightConstraint, heightMethod != .tall else { return }
         if h.constant != totalHeight {
             h.constant = totalHeight
             view.setNeedsLayout()
@@ -264,6 +342,11 @@ final class KeyboardViewController: UIInputViewController {
         } else {
             store.leaveBox(document: lastDocument?.uuidString, text: lastText)
         }
+        // Switched away from (the globe) or put away? Put away, or with another app or box coming up, the keyboard is
+        // already cut off from its box; as the globe moves on to the next keyboard, it still sees it.
+        let seesBox = proxy.hasText || !currentText.isEmpty || documentID != nil
+        store.leftBySwitching(seesBox && !hostLeaving)
+        debugLog("leaving: sees box \(seesBox) (id \(documentID != nil), text \(proxy.hasText)), app leaving \(hostLeaving)")
         keyboardView.cancelAllTouches()
         emojiPanel?.stopTimers()
         debugLog("disappearing")
@@ -601,13 +684,20 @@ final class KeyboardViewController: UIInputViewController {
 
     private func insertCharacter(_ c: String) {
         undoAutocorrect = nil
+        let wasSwiped = afterSwiped
+        // The next word after a swiped one: the space between them types itself. (Punctuation goes right after the word.)
+        if wasSwiped, c.count == 1, let f = c.first, f.isLetter || f.isNumber {
+            proxy.insertText(" ")
+            updateShift()
+        }
+        swiped = nil
         var text = c
         if mode == .letters && shift != .off && c.count == 1 && c != "ß" { text = c.uppercased() }
         let punctuation = [".", ",", "?", "!", ";", ":"].contains(c)
         if punctuation {
             if autoSpace, (proxy.documentContextBeforeInput ?? "").hasSuffix(" ") {
                 proxy.deleteBackward()
-            } else {
+            } else if !wasSwiped {
                 applyAutocorrection()
             }
         }
@@ -618,8 +708,46 @@ final class KeyboardViewController: UIInputViewController {
         afterEdit()
     }
 
+    /// The word just swiped, while nothing has been typed since: the next word gets a space before it, and delete takes
+    /// the whole word away.
+    private var swiped: String?
+    private var afterSwiped: Bool { swiped.map { (proxy.documentContextBeforeInput ?? "").hasSuffix($0) } ?? false }
+
+    /// Types the word a swipe over the letters means. False if it isn't like any word.
+    private func insertSwiped(_ path: [CGPoint], keys: [CGPoint], pitch: CGFloat) -> Bool {
+        guard let words else { return false }
+        let before = proxy.documentContextBeforeInput ?? ""
+        let joins = before.last.map { $0.isWhitespace || "([{\"\u{201C}\u{2018}/-_@#".contains($0) } ?? true
+        let previous = Self.lastWord(before)
+        guard let word = words.swiped(path, keys: keys, pitch: pitch, previous: previous).first else { return false }
+        undoAutocorrect = nil
+        if !joins {
+            // A word typed letter by letter is put right as the space after it would.
+            if !afterSwiped { applyAutocorrection() }
+            proxy.insertText(" ")
+            undoAutocorrect = nil
+            updateShift()
+        }
+        let text = shift == .locked ? word.uppercased() : shift == .on ? word.prefix(1).uppercased() + word.dropFirst() : word
+        proxy.insertText(text)
+        swiped = text
+        autoSpace = false
+        if shift == .on { shift = .off }
+        afterEdit()
+        return true
+    }
+
+    /// The last whole word before the cursor, if this sentence has one.
+    private static func lastWord(_ before: String) -> String? {
+        let trimmed = before.reversed().drop { $0 == " " }
+        let word = String(trimmed.prefix { $0.isLetter || $0 == "'" || $0 == "\u{2019}" }.reversed())
+        return word.isEmpty ? nil : word.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+    }
+
     private func insertSpace() {
         undoAutocorrect = nil
+        let wasSwiped = afterSwiped
+        swiped = nil
         let before = proxy.documentContextBeforeInput ?? ""
         let now = CACurrentMediaTime()
         let previous = before.dropLast().last
@@ -629,7 +757,7 @@ final class KeyboardViewController: UIInputViewController {
             proxy.deleteBackward()
             proxy.insertText(". ")
         } else {
-            applyAutocorrection()
+            if !wasSwiped { applyAutocorrection() }
             proxy.insertText(" ")
         }
         lastSpaceAt = now
@@ -640,6 +768,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func returnTapped() {
         undoAutocorrect = nil
+        swiped = nil
         let type = proxy.returnKeyType ?? .default
         if type == .send && verdict.showWarning && warns && !confirmingSend {
             confirmingSend = true
@@ -676,6 +805,15 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         undoAutocorrect = nil
+        if !wholeWord, afterSwiped, let word = swiped {
+            // Straight after a swipe: the whole word goes, to swipe it again.
+            swiped = nil
+            for _ in 0..<word.count { proxy.deleteBackward() }
+            autoSpace = false
+            afterEdit()
+            return
+        }
+        swiped = nil
         if wholeWord {
             var chars = Array(proxy.documentContextBeforeInput ?? "")
             var count = 0
@@ -813,8 +951,11 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    private var autocorrectEnabled: Bool {
-        if proxy.autocorrectionType == .no { return false }
+    private var autocorrectEnabled: Bool { proxy.autocorrectionType != .no && typesWords }
+
+    /// Whether the box is for words, not an address, a number, a name to sign in with or a password: autocorrect,
+    /// swiping and likely letters are only for those.
+    private var typesWords: Bool {
         switch proxy.keyboardType ?? .default {
         case .URL, .emailAddress, .numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad, .twitter, .webSearch:
             return false
@@ -984,6 +1125,15 @@ final class KeyboardViewController: UIInputViewController {
                                  bottom: BottomRow(proxy.keyboardType ?? .default), showGlobe: needsInputModeSwitchKey,
                                  dark: isDark, returnTitle: r.title, returnSymbol: r.symbol, returnPrimary: r.primary,
                                  returnEnabled: enabled))
+        // Which letters are likely next, for their touch areas. Not in addresses and the like, where words don't help.
+        keyboardView.canSwipe = typesWords && words != nil
+        if mode == .letters, typesWords, let words {
+            let before = proxy.documentContextBeforeInput ?? ""
+            let typed = TextAssist.currentWord(in: before)
+            keyboardView.odds = words.next(after: typed, previous: Self.lastWord(String(before.dropLast(typed.count))))
+        } else {
+            keyboardView.odds = nil
+        }
     }
 
     private func layoutViews() {
@@ -996,6 +1146,7 @@ final class KeyboardViewController: UIInputViewController {
         laidOutWithSuggestions = fit
         let top = topHeight
         root.frame = view.bounds
+        root.backgroundColor = theme.touchable
         // The keys always sit at the bottom, right above iOS's globe bar, whatever height iOS gives us.
         // The strip above them gets what's left; if iOS won't make room for a warning, the warning covers
         // the top of the keys instead of pushing keys off the bottom.

@@ -42,7 +42,11 @@ queer queers rape raped rapes raping rapist rapists rectum retard retarded retar
 skank skanks slut sluts slutty smut sodomy sperm spic spics strapon suck sucked sucker suckers sucking sucks testicle testicles threesome
 tit tits titties titty tosser towelhead tranny trannies turd twat twats vagina vaginal vibrator vulva wank wanker wankers wetback wetbacks
 whore whores wop wops xxx thot thots simp phallus phallic bong meth cocaine heroin crackhead coochie dykes cooch gash hos ho hoe spaz spastic
-suicide suicidal lynch lynched gtfo stfu wtf lmfao lmao omfg fml af smh tf jew-boy bloodclaat""".split())
+suicide suicidal lynch lynched gtfo stfu wtf lmfao lmao omfg fml af smh tf bloodclaat
+dumbass dumbasses badass badasses jackass jackasses smartass fatass asshat asshats niglet niglets dicked dicking dickface dickweed
+stripper strippers pimp pimps pimping condom condoms viagra panties panty thong thongs lingerie sexiest sexier feminazi feminazis scumbag
+scumbags pisses cocked puta puto assed arsed pervert perverts perverted escort escorts poof poofs poofter fagot buggers gayest gayer
+transvestite pooper stoned dope lust lusty bisexuals seduce seduced seduction undress undressed moron morons moronic""".split())
 BAD_PARTS = ("fuck", "fuk", "fck", "shit", "nigg", "cunt", "bitch", "faggot", "whore", "slut", "pussy", "wank", "cocksuck", "dickhead",
              "asshole", "arsehole", "motherf", "porn", "masturbat", "retard", "jizz", "dildo", "blowjob", "tranny", "niger-", "penis", "vagina", "bullsh")
 

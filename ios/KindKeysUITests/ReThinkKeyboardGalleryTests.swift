@@ -443,6 +443,117 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         save(Data(report.utf8), "switching.txt", folder: "switching")
     }
 
+    /// What fingers do besides tapping the middle of a key: taps between keys, swiped words, and what a space, a letter
+    /// and delete do after one. Also that the space bar says its language only when the keyboard is switched to.
+    /// Output: touch/*.png and touch.txt.
+    func testTouch() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-keyboardGallery"]
+        app.launch()
+        let space = app.rethink("rethink.key.space")
+        let box = app.textFields["gallery.default"]
+        XCTAssertTrue(box.waitForExistence(timeout: 10))
+        box.tap()
+        report += "switch: \(app.switchToReThinkKeyboard())\n"
+        XCTAssertTrue(space.waitForExistence(timeout: 6), "ReThink keyboard not showing")
+        func shot(_ step: String) { save(XCUIScreen.main.screenshot().pngRepresentation, "\(step).png", folder: "touch") }
+        shot("0-switched-to")
+        sleep(2) // the word model is read as the keyboard first opens
+        let keys = KeyTapper(app)
+        // iOS gives an empty box's placeholder as its value.
+        func text() -> String { let v = box.value as? String ?? ""; return v == box.placeholderValue ? "" : v }
+        func expect(_ what: String, _ wanted: String) {
+            usleep(400_000)
+            let got = text()
+            report += "\(got == wanted ? "ok  " : "!!  ") \(what): '\(got)'\(got == wanted ? "" : ", wanted '\(wanted)'")\n"
+            XCTAssertEqual(got, wanted, what)
+        }
+        func middle(_ a: String, _ b: String) -> CGPoint? {
+            guard let p = keys.place("rethink.key.\(a)"), let q = keys.place("rethink.key.\(b)") else { return nil }
+            return CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2)
+        }
+
+        // Exactly between two keys, beside each other and one above the other; beside the A, and just above the top row.
+        var count = 0
+        for (a, b) in [("t", "y"), ("g", "h"), ("v", "b"), ("e", "r"), ("k", "l"), ("e", "d"), ("j", "n"), ("w", "s")] {
+            guard let p = middle(a, b) else { continue }
+            keys.tap(at: p)
+            count += 1
+            usleep(250_000)
+            let got = text().count
+            report += "\(got == count ? "ok  " : "!!  ") between \(a) and \(b): \(got) of \(count) letters\n"
+            XCTAssertEqual(got, count, "A tap between \(a) and \(b) typed nothing")
+            count = got
+        }
+        if let a = keys.place("rethink.key.a"), let t = keys.place("rethink.key.t") {
+            for (what, p) in [("beside a", CGPoint(x: a.x - 24, y: a.y)), ("above t", CGPoint(x: t.x, y: t.y - 28))] {
+                keys.tap(at: p)
+                count += 1
+                usleep(250_000)
+                let got = text().count
+                report += "\(got == count ? "ok  " : "!!  ") \(what): \(got) of \(count) letters\n"
+                XCTAssertEqual(got, count, "A tap \(what) typed nothing")
+                count = got
+            }
+        }
+        report += "typed between keys: '\(text())'\n"
+        typed = count
+        clearText(app)
+
+        // Swiping.
+        if keys.swipe("hello") {
+            expect("swiped hello", "Hello")
+            keys.swipe("how")
+            expect("then how", "Hello how")
+            keys.swipe("are")
+            keys.swipe("you")
+            expect("then are, you", "Hello how are you")
+            shot("1-swiped")
+            keys.tap("rethink.key.delete")
+            expect("delete takes the word", "Hello how are ")
+            keys.swipe("they")
+            expect("swiped again", "Hello how are they")
+            for c in ["t", "o", "d", "a", "y"] { keys.tap("rethink.key.\(c)") }
+            expect("typed after a swipe", "Hello how are they today")
+            keys.tap("rethink.key.space")
+            keys.swipe("tomorrow")
+            keys.tap("rethink.key.space")
+            expect("space after a swipe", "Hello how are they today tomorrow ")
+            typed = 34
+            clearText(app)
+            // The line behind the finger, as it goes round and round the letters.
+            let loop = "poiuytrewqasdfghjklmnbvcxzasdfghjkl".compactMap { keys.place("rethink.key.\($0)") }
+            photographSoon("rethink-swipe")
+            _ = Finger.move(along: loop + loop, seconds: 5)
+            sleep(1)
+            typed = 20
+            clearText(app)
+        } else {
+            report += "!! couldn't swipe here\n"
+            XCTFail("No way to swipe in this Xcode")
+        }
+
+        // Put away and opened again: no language name. Away with the globe and back: there it is.
+        app.buttons["gallery.hide"].tap()
+        sleep(2)
+        box.tap()
+        _ = space.waitForExistence(timeout: 6)
+        shot("2-opened-again")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        sleep(1)
+        if !space.exists { box.tap() }
+        _ = space.waitForExistence(timeout: 6)
+        shot("3-app-again")
+        app.buttons["Next keyboard"].firstMatch.tap()
+        sleep(2)
+        for title in ["Continue", "Not Now"] where app.buttons[title].exists { app.buttons[title].tap() }
+        report += "back: \(app.switchToReThinkKeyboard())\n"
+        shot("4-switched-back")
+        save(Data(report.utf8), "touch.txt", folder: "touch")
+    }
+
     private func tap(_ id: String, _ app: XCUIApplication) {
         let e = app.rethink(id)
         if e.waitForExistence(timeout: 4) {

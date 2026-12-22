@@ -30,6 +30,15 @@ final class KeyboardView: UIView {
     var onMode: ((KeyboardMode) -> Void)?
     var onCursorMove: ((Int) -> Void)?
     var onClick: ((ClickKind) -> Void)?
+    /// A finger swiped over the letters: where it went, the middle of each letter's key (a to z), and the distance from
+    /// one key to the next. Says whether that was a word.
+    var onSwipe: ((_ path: [CGPoint], _ keys: [CGPoint], _ pitch: CGFloat) -> Bool)?
+
+    /// How likely each letter is next (a to z, then the end of the word), or nil if none is likelier than another. The
+    /// likely ones get a bigger touch area and the ones around them a smaller one; the keys look the same.
+    var odds: WordModel.Odds?
+    /// Whether swiping over the letters types a word (not in addresses, passwords and so on).
+    var canSwipe = false
 
     /// The globe key must be a control so the system can show its keyboard list on long press.
     let globeButton = UIButton(type: .custom)
@@ -54,10 +63,17 @@ final class KeyboardView: UIView {
         var trackX: CGFloat = 0
         var done = false
         var callout: CalloutView?
+        /// The finger has moved far enough to mean it: until then it's still on the key it went down on.
+        var slid = false
+        /// Started on a letter, alone: moving on over other letters swipes a word.
+        var canGlide = false
+        var gliding = false
+        var path: [CGPoint]
 
         init(_ p: CGPoint) {
             start = p
             last = p
+            path = [p]
         }
         var action: KeyAction? { keyView?.key.action }
     }
@@ -178,18 +194,68 @@ final class KeyboardView: UIView {
         return best
     }
 
+    /// The keyboard takes touches a little beyond its keys too: just above the top row, a tap still means the key below.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: -10, dy: -40).contains(point)
+    }
+
+    /// The key a finger going down here means. Near the edge between two keys, that's the one with the likelier letter:
+    /// after "th", the E's touch area reaches a little into W and R. The middle of a key always types that key.
+    private func intendedKey(at p: CGPoint) -> KeyView? {
+        guard let nearest = keyView(at: p), odds != nil, config?.mode == .letters, chance(nearest) != nil else { return keyView(at: p) }
+        let reachX = metrics.pitch * 0.18, reachY = metrics.rowHeight * 0.16
+        if slot(nearest.key.frame).insetBy(dx: reachX, dy: reachY).contains(p) { return nearest }
+        // How far off each key a finger usually lands, against how likely its letter is.
+        let sx = metrics.pitch * 0.25, sy = metrics.rowHeight * 0.2
+        func cost(_ kv: KeyView) -> CGFloat? {
+            guard let chance = chance(kv) else { return nil }
+            let f = kv.key.frame, area = slot(f).insetBy(dx: -reachX, dy: -reachY)
+            // A letter's area can take the gap above the space bar, but not the space bar itself.
+            guard area.contains(p), kv.key.action == .space || nearest.key.action != .space || p.y < nearest.key.frame.minY else { return nil }
+            let half = metrics.letterWidth / 2 // the space bar is wide: anywhere along it is as good
+            let dx = max(f.minX + half - p.x, 0, p.x - (f.maxX - half)), dy = p.y - f.midY
+            return dx * dx / (2 * sx * sx) + dy * dy / (2 * sy * sy) - log(chance)
+        }
+        var best = nearest, least = cost(nearest) ?? 0
+        for kv in keyViews where kv !== nearest {
+            if let c = cost(kv), c < least { best = kv; least = c }
+        }
+        return best
+    }
+
+    /// How likely a key is next. Nil for keys that aren't letters or space: those keep the area they have.
+    private func chance(_ kv: KeyView) -> CGFloat? {
+        guard let odds, odds.count == 27 else { return nil }
+        let i: Int
+        switch kv.key.action {
+        case .character(let c):
+            guard let b = c.utf8.first, c.utf8.count == 1, b >= 97, b <= 122 else { return nil }
+            i = Int(b) - 97
+        case .space: i = 26
+        default: return nil
+        }
+        return 0.92 * CGFloat(odds[i]) + 0.08 / 27 // never none: people type names and made-up words too
+    }
+
     // MARK: - Touches
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
-            // A second finger types the letter the first one is still holding (fast two-thumb typing).
+            // A second finger types the letter the first one is still holding (fast two-thumb typing), or ends its swipe.
             for s in states.values where !s.done && !s.accent && !s.trackpad && (s.action?.isCharacter ?? false) {
-                commit(s)
+                if s.gliding {
+                    s.done = true
+                    endGlide(s)
+                } else {
+                    commit(s)
+                }
             }
             let p = touch.location(in: self)
             let s = TouchState(p)
             states[touch] = s
-            s.keyView = keyView(at: p)
+            s.keyView = intendedKey(at: p)
+            s.canGlide = canSwipe && config?.mode == .letters && Self.letter(s.keyView) != nil
+                && !states.values.contains { $0 !== s && !$0.done }
             began(s)
         }
     }
@@ -249,7 +315,18 @@ final class KeyboardView: UIView {
                 continue
             }
             guard let action = s.action else { continue }
+            if s.canGlide {
+                s.path += (event?.coalescedTouches(for: touch) ?? [touch]).map { $0.location(in: self) }
+                if s.gliding {
+                    trail?.add(p)
+                    continue
+                }
+                if startGlide(s, at: p) { continue }
+            }
             let slides = action.isCharacter || s.slideReturnMode != nil
+            // A fingertip rolls a little as it presses: that isn't sliding to the next key.
+            if !s.slid && s.slideReturnMode == nil && hypot(p.x - s.start.x, p.y - s.start.y) < 9 { continue }
+            s.slid = true
             guard slides, let kv = keyView(at: p), kv !== s.keyView else { continue }
             // The finger slid onto another key: that one is typed on release instead.
             unpress(s)
@@ -276,6 +353,11 @@ final class KeyboardView: UIView {
                 if let text = s.callout?.selectedText { onCharacter?(text) }
                 continue
             }
+            if s.gliding {
+                s.path.append(touch.location(in: self))
+                endGlide(s)
+                continue
+            }
             guard let kv = s.keyView else { continue }
             let inside = slot(kv.key.frame).insetBy(dx: -12, dy: -12).contains(touch.location(in: self))
             switch kv.key.action {
@@ -300,6 +382,11 @@ final class KeyboardView: UIView {
             guard let s = states.removeValue(forKey: touch) else { continue }
             s.timer?.invalidate()
             if s.trackpad { keyViews.forEach { $0.setContentHidden(false) } }
+            if s.gliding {
+                // The same goes for a swipe that ran near the edge: it had its letters by then.
+                if !s.done { endGlide(s) }
+                continue
+            }
             // iOS can take a touch away for one of its own swipes as a quick tap ends (most of all near the screen's
             // edges): a short tap that hardly moved is still a letter typed, not a tap lost.
             if !s.done, !s.trackpad, !s.accent, case .character(let c)? = s.action,
@@ -317,6 +404,8 @@ final class KeyboardView: UIView {
             unpress(s)
         }
         states.removeAll()
+        trail?.stop()
+        trail = nil
         keyViews.forEach { $0.setContentHidden(false) }
     }
 
@@ -325,6 +414,49 @@ final class KeyboardView: UIView {
         if case .character(let c)? = s.action { onCharacter?(c) }
         s.done = true
         unpress(s)
+    }
+
+    // MARK: - Swipe typing
+
+    private var trail: SwipeTrail?
+
+    /// The letter on a key, as a small one, if that's what the key types.
+    private static func letter(_ kv: KeyView?) -> UInt8? {
+        guard case .character(let c)? = kv?.key.action, c.utf8.count == 1, let b = c.utf8.first, b >= 97, b <= 122 else { return nil }
+        return b
+    }
+
+    /// Once a finger has gone most of a key's width and onto another letter, it's swiping a word: no pop-ups and no
+    /// accents, only the line behind it.
+    private func startGlide(_ s: TouchState, at p: CGPoint) -> Bool {
+        guard hypot(p.x - s.start.x, p.y - s.start.y) > metrics.pitch * 0.8,
+              let kv = keyView(at: p), Self.letter(kv) != nil, kv !== keyView(at: s.start) else { return false }
+        s.gliding = true
+        s.timer?.invalidate()
+        unpress(s)
+        trail?.stop()
+        let line = SwipeTrail(frame: bounds, color: theme.trailColor)
+        addSubview(line)
+        s.path.forEach(line.add)
+        trail = line
+        return true
+    }
+
+    private func endGlide(_ s: TouchState) {
+        trail?.lift()
+        trail = nil
+        var middles = [CGPoint](repeating: .zero, count: 26), found = 0
+        for kv in keyViews {
+            guard let b = Self.letter(kv) else { continue }
+            middles[Int(b) - 97] = CGPoint(x: kv.key.frame.midX, y: kv.key.frame.midY)
+            found += 1
+        }
+        if found == 26, onSwipe?(s.path, middles, metrics.pitch) == true { return }
+        // Not a word, and not far: the finger slid over to the key it's on.
+        let end = s.path[s.path.count - 1]
+        if hypot(end.x - s.start.x, end.y - s.start.y) < metrics.pitch * 2, let kv = keyView(at: end), case .character(let c) = kv.key.action {
+            onCharacter?(c)
+        }
     }
 
     // MARK: - Press feedback

@@ -87,6 +87,24 @@ final class KeyTapper {
         return true
     }
 
+    /// Where a key's middle is on screen.
+    func place(_ id: String) -> CGPoint? {
+        if places[id] == nil && !missing.contains(id) { look() }
+        return places[id]
+    }
+
+    /// Taps anywhere on screen.
+    func tap(at p: CGPoint) {
+        host.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y)).tap()
+    }
+
+    /// Swipes over a word's letters. False if a finger can't be moved that way here.
+    @discardableResult
+    func swipe(_ word: String, seconds: Double? = nil) -> Bool {
+        let points = word.lowercased().filter(\.isLetter).compactMap { place("rethink.key.\($0)") }
+        return Finger.move(along: points, seconds: seconds ?? 0.18 * Double(points.count))
+    }
+
     /// Forgets the places (after switching between letters, 123 and #+=, or to another keyboard).
     func forget() {
         places = [:]
@@ -133,4 +151,62 @@ func holdForScreenshot(_ element: XCUIElement, name: String) {
     }
     element.press(forDuration: 4.5)
     sleep(1)
+}
+
+/// Moves one finger along a path of places on screen, as a swipe over the keys does. XCUITest itself only drags in a
+/// straight line, so this uses the recorder XCUITest drags with (its classes aren't in the headers).
+enum Finger {
+    /// False if this Xcode has no such recorder.
+    static func move(along points: [CGPoint], seconds: Double, rest: Double = 0) -> Bool {
+        guard points.count >= 2, let pathClass = NSClassFromString("XCPointerEventPath"), let recordClass = NSClassFromString("XCSynthesizedEventRecord") else {
+            print("Finger: no recorder classes")
+            return false
+        }
+        func call<T>(_ cls: AnyClass, _ name: String, _ type: T.Type) -> (Selector, T)? {
+            let sel = NSSelectorFromString(name)
+            guard class_getInstanceMethod(cls, sel) != nil, let imp = class_getMethodImplementation(cls, sel) else {
+                print("Finger: no \(name)")
+                return nil
+            }
+            return (sel, unsafeBitCast(imp, to: type))
+        }
+        typealias Begin = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Unmanaged<AnyObject>
+        typealias Move = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Void
+        typealias Lift = @convention(c) (AnyObject, Selector, Double) -> Void
+        typealias Named = @convention(c) (AnyObject, Selector, NSString, Int) -> Unmanaged<AnyObject>
+        typealias Add = @convention(c) (AnyObject, Selector, AnyObject) -> Void
+        typealias Play = @convention(c) (AnyObject, Selector, UnsafeMutablePointer<NSError?>?) -> Bool
+        guard let begin = call(pathClass, "initForTouchAtPoint:offset:", Begin.self), let move = call(pathClass, "moveToPoint:atOffset:", Move.self),
+              let lift = call(pathClass, "liftUpAtOffset:", Lift.self), let named = call(recordClass, "initWithName:interfaceOrientation:", Named.self),
+              let add = call(recordClass, "addPointerEventPath:", Add.self), let play = call(recordClass, "synthesizeWithError:", Play.self) else { return false }
+        func fresh(_ cls: AnyClass) -> AnyObject { (cls as AnyObject).perform(NSSelectorFromString("alloc"))!.takeUnretainedValue() }
+        let path = begin.1(fresh(pathClass), begin.0, points[0], 0).takeUnretainedValue()
+        // Small steps at an even speed, 60 a second, as a real finger's come.
+        let lengths = zip(points, points.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
+        let total = max(lengths.reduce(0, +), 1)
+        var at = 0.05
+        for (i, length) in lengths.enumerated() {
+            let part = seconds * Double(length / total), steps = max(1, Int(part * 60))
+            for s in 1...steps {
+                let t = CGFloat(s) / CGFloat(steps)
+                at += part / Double(steps)
+                move.1(path, move.0, CGPoint(x: points[i].x + (points[i + 1].x - points[i].x) * t, y: points[i].y + (points[i + 1].y - points[i].y) * t), at)
+            }
+        }
+        lift.1(path, lift.0, at + 0.03 + rest)
+        let record = named.1(fresh(recordClass), named.0, "Swipe", 1).takeUnretainedValue()
+        add.1(record, add.0, path)
+        var error: NSError?
+        let ok = play.1(record, play.0, &error)
+        if !ok { print("Finger: \(error?.localizedDescription ?? "didn't move")") }
+        return ok
+    }
+}
+
+/// Asks for a photo of the screen from outside in 2 seconds (see holdForScreenshot), without waiting for it.
+func photographSoon(_ name: String) {
+    guard let dir = ProcessInfo.processInfo.environment["RETHINK_SHOTS"] else { return }
+    let url = URL(fileURLWithPath: dir, isDirectory: true).appendingPathComponent("hold", isDirectory: true)
+    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    try? Data().write(to: url.appendingPathComponent(name + ".go"))
 }

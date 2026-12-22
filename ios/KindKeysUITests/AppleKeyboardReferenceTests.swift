@@ -133,6 +133,38 @@ final class AppleKeyboardReferenceTests: XCTestCase {
         save(Data(report.utf8), "\(tag)-gallery-keys.txt")
     }
 
+    /// The line Apple's keyboard draws behind a swiping finger, and what it types: hold/<tag>-apple-swipe.png.
+    func testAppleSwipe() throws {
+        let tag = env["RETHINK_REFERENCE_TAG"] ?? "light"
+        let app = XCUIApplication()
+        app.launchArguments = ["-keyboardGallery"]
+        app.launch()
+        let box = app.textFields["gallery.default"]
+        guard box.waitForExistence(timeout: 10) else { return }
+        box.tap()
+        let keyboard = app.keyboards.firstMatch
+        _ = keyboard.waitForExistence(timeout: 8)
+        for title in ["Continue", "Not Now"] where app.buttons[title].exists { app.buttons[title].tap() }
+        sleep(1)
+        var places = [Character: CGPoint]()
+        for c in "abcdefghijklmnopqrstuvwxyz" {
+            let key = keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", String(c))).firstMatch
+            if key.exists { places[c] = CGPoint(x: key.frame.midX, y: key.frame.midY) }
+        }
+        func swipe(_ word: String) { _ = Finger.move(along: word.compactMap { places[$0] }, seconds: 0.18 * Double(word.count)); usleep(600_000) }
+        swipe("hello")
+        swipe("how")
+        report += "swiped: '\(box.value as? String ?? "")'\n"
+        keyboard.keys["delete"].firstMatch.tap()
+        sleep(1)
+        report += "after delete: '\(box.value as? String ?? "")'\n"
+        let loop = "poiuytrewqasdfghjklmnbvcxzasdfghjkl".compactMap { places[$0] }
+        photographSoon("\(tag)-apple-swipe")
+        _ = Finger.move(along: loop + loop, seconds: 5)
+        sleep(1)
+        save(Data(report.utf8), "\(tag)-swipe.txt")
+    }
+
     private func tap(_ labels: [String], in keyboard: XCUIElement) {
         for label in labels {
             let match = keyboard.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch

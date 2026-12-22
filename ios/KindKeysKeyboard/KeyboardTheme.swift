@@ -57,6 +57,11 @@ struct KeyboardTheme {
     }
     var textColor: UIColor { dark ? .white : .black }
     var secondaryText: UIColor { dark ? UIColor(white: 1, alpha: 0.55) : UIColor(white: 0, alpha: 0.45) }
+    /// The line behind a finger swiping over the letters.
+    var trailColor: UIColor { dark ? UIColor(white: 1, alpha: 0.38) : UIColor(white: 0.35, alpha: 0.38) }
+    /// iOS doesn't tell a keyboard about touches where it's completely see-through, as between the keys: they'd be lost.
+    /// This is there for iOS and can't be seen.
+    var touchable: UIColor { UIColor(white: dark ? 0 : 1, alpha: 0.012) }
     /// The words in the suggestion bar (grey on iOS 26+, as on Apple's keyboard).
     var suggestionText: UIColor {
         guard modern else { return textColor }

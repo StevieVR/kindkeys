@@ -181,6 +181,8 @@ if [ "$IPA" = true ]; then
     # The Swift classifier must give the same answers as the Python model.
     swiftc -O Shared/ToxicityClassifier.swift Tests/main.swift -o "$RESULTS/parity" &&
     "$RESULTS/parity" Shared/Resources/model.bin Shared/Resources/model.json Tests/parity_vectors.json &&
+    swiftc -O KindKeysKeyboard/WordModel.swift Tests/words/main.swift -o "$RESULTS/words" &&
+    "$RESULTS/words" KindKeysKeyboard/words.txt &&
     xcodebuild -project KindKeys.xcodeproj -scheme KindKeys -configuration Release \
       -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-device \
       CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}" \
@@ -362,8 +364,15 @@ if [ "$FLOW" = true ]; then
   cp build/Build/Products/Debug-iphonesimulator/KindKeys.app/AppIcon*.png "$OUT/icon/" 2>/dev/null || note "no flat icon pictures in the app"
 fi
 
+if [ "$FLOW" = true ]; then
+  # Taps between keys, likely letters, swiped words, and the language name only when switched to.
+  pkill -9 -x KindKeysKeyboard
+  run_tests touch 8 KindKeysUITests/ReThinkKeyboardGalleryTests/testTouch
+fi
+
 if [ "$HEIGHTS" = true ]; then
-  for method in 1 2 3 4 5 6 7 8; do
+  # 2 to 8 were tried on 2026-12-07 and came to the same as 1: HEIGHT_METHODS="1 2 3 ..." tries any again.
+  for method in ${HEIGHT_METHODS:-1 9 10 11 12}; do
     # A fresh keyboard process each time, so each method starts from scratch.
     pkill -9 -x KindKeysKeyboard
     echo "--- method $method" >> "$OUT/keyboard.log"
