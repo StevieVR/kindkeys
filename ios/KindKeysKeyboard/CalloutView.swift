@@ -10,6 +10,7 @@ final class CalloutView: UIView {
     let shownAt = CACurrentMediaTime()
 
     private let shape = CAShapeLayer()
+    private let glass = CAGradientLayer()
     private let highlight = CAShapeLayer()
     private var labels: [UILabel] = []
     private var cellsInContainer: [CGRect] = []
@@ -23,6 +24,8 @@ final class CalloutView: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         layer.addSublayer(shape)
+        glass.isHidden = true
+        layer.addSublayer(glass)
         layer.addSublayer(highlight)
         shape.shadowColor = UIColor.black.cgColor
         shape.shadowOpacity = 0.3
@@ -86,6 +89,7 @@ final class CalloutView: UIView {
         }
         frame = b.insetBy(dx: -pad, dy: -pad)
         let path = UIBezierPath(roundedRect: CGRect(x: pad, y: pad, width: w, height: h), cornerRadius: 13)
+        showGlass(CGRect(x: pad, y: pad, width: w, height: h), radius: 13)
         shape.frame = bounds
         highlight.frame = bounds
         shape.path = path.cgPath
@@ -111,7 +115,7 @@ final class CalloutView: UIView {
     /// the panel off the screen. A third-party keyboard can't draw above its own view, so when there isn't
     /// room the rows get shorter and, failing that, the panel comes down over the key.
     func showPanel(_ rows: [[String]], base: (row: Int, col: Int), key k: CGRect, container: CGRect,
-                   topLimit: CGFloat, cellWidth: CGFloat, font: UIFont, theme: KeyboardTheme) {
+                   topLimit: CGFloat, cellWidth: CGFloat, font: UIFont, theme: KeyboardTheme, labelOffset: CGFloat = 0) {
         self.theme = theme
         labels.forEach { $0.removeFromSuperview() }
         labels = []
@@ -131,11 +135,12 @@ final class CalloutView: UIView {
         frame = panel.insetBy(dx: -margin, dy: -margin)
         let local = CGRect(x: margin, y: margin, width: w, height: h)
         let path = UIBezierPath(roundedRect: local, cornerRadius: min(20, rowH / 2))
+        showGlass(local, radius: min(20, rowH / 2))
         shape.frame = bounds
         highlight.frame = bounds
         shape.path = path.cgPath
         shape.shadowPath = path.cgPath
-        shape.fillColor = (theme.dark ? KeyboardTheme.rgb(56, 56, 56) : UIColor.white).cgColor
+        shape.fillColor = theme.bubbleColor.cgColor
         shape.strokeColor = nil
         shape.lineWidth = 0
         shape.shadowOpacity = theme.dark ? 0.35 : 0.16
@@ -155,7 +160,7 @@ final class CalloutView: UIView {
                 options.append(text)
                 cellsInContainer.append(cell)
                 let label = makeLabel(text, font: font)
-                label.frame = cell.offsetBy(dx: -frame.minX, dy: -frame.minY)
+                label.frame = cell.offsetBy(dx: -frame.minX, dy: -frame.minY + labelOffset)
             }
         }
         panelStyle = true
@@ -218,9 +223,9 @@ final class CalloutView: UIView {
         selectedIndex = index
         if panelStyle {
             // iOS 26+: a grey rounded square behind the letter, which stays dark.
-            let cell = labels[index].frame
+            let cell = cellsInContainer[index].offsetBy(dx: -frame.minX, dy: -frame.minY)
             highlight.path = UIBezierPath(roundedRect: cell, cornerRadius: 10).cgPath
-            highlight.fillColor = (theme.dark ? KeyboardTheme.rgb(79, 79, 82) : KeyboardTheme.rgb(228, 228, 230)).cgColor
+            highlight.fillColor = (theme.dark ? UIColor(white: 1, alpha: 0.11) : KeyboardTheme.rgb(228, 228, 230)).cgColor
             return
         }
         for (i, label) in labels.enumerated() {
@@ -229,6 +234,15 @@ final class CalloutView: UIView {
         let cell = labels[index].frame.insetBy(dx: 1, dy: 1)
         highlight.path = UIBezierPath(roundedRect: cell, cornerRadius: min(theme.cornerRadius + 1, cell.height / 2)).cgPath
         highlight.fillColor = theme.blue.cgColor
+    }
+
+    /// Dark pop-ups shade from top to bottom, as Apple's do.
+    private func showGlass(_ box: CGRect, radius: CGFloat) {
+        glass.isHidden = theme.bubbleGlass == nil
+        glass.frame = box
+        glass.cornerRadius = radius
+        glass.masksToBounds = true
+        glass.colors = theme.bubbleGlass?.map(\.cgColor)
     }
 
     private func makeLabel(_ text: String, font: UIFont) -> UILabel {

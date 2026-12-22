@@ -36,7 +36,9 @@ struct KeyboardTheme {
         return dark ? Self.rgb(101, 101, 101) : Self.rgb(223, 224, 228)
     }
     /// The iOS 26+ pop-up bubble above a pressed letter.
-    var bubbleColor: UIColor { dark ? Self.rgb(81, 81, 81) : .white }
+    var bubbleColor: UIColor { dark ? Self.rgb(86, 86, 86) : .white }
+    /// Apple's dark pop-ups are glass: over the keys they go from this grey at the top to this one by the key.
+    var bubbleGlass: [UIColor]? { dark ? [Self.rgb(78, 78, 78), Self.rgb(94, 94, 94)] : nil }
     /// The blue return key while held down.
     var pressedBlue: UIColor { Self.rgb(0, 96, 214) }
     /// iOS 26+ return key when there is nothing to send or search yet (greyed out).
@@ -60,8 +62,8 @@ struct KeyboardTheme {
     }
     var textColor: UIColor { dark ? .white : .black }
     var secondaryText: UIColor { dark ? UIColor(white: 1, alpha: 0.55) : UIColor(white: 0, alpha: 0.45) }
-    /// The line behind a finger swiping over the letters.
-    var trailColor: UIColor { dark ? UIColor(white: 1, alpha: 0.38) : UIColor(white: 0.35, alpha: 0.38) }
+    /// The line behind a finger swiping over the letters (from a film of Apple's keyboard on iOS 27.2).
+    var trailColor: UIColor { dark ? Self.rgb(152, 156, 164).withAlphaComponent(0.53) : Self.rgb(165, 170, 175).withAlphaComponent(0.44) }
     /// iOS doesn't tell a keyboard about touches where it's completely see-through, as between the keys: they'd be lost.
     /// This is there for iOS and can't be seen.
     var touchable: UIColor { UIColor(white: dark ? 0 : 1, alpha: 0.012) }
@@ -75,9 +77,11 @@ struct KeyboardTheme {
         if modern { return dark ? Self.rgb(49, 49, 51) : Self.rgb(211, 212, 217) }
         return dark ? UIColor(white: 1, alpha: 0.18) : UIColor(white: 0, alpha: 0.16)
     }
-    /// The suggestion that return or space will pick: a pill on iOS 26+ (white on light, grey on dark).
+    /// The suggestion that return or space will pick: a pill on iOS 26+, a little lighter than what's behind it, and
+    /// its word.
+    var suggestionPicked: UIColor { dark ? .white : UIColor(white: 0, alpha: 0.81) }
     var suggestionHighlight: UIColor {
-        if modern { return dark ? Self.rgb(102, 102, 102) : .white }
+        if modern { return UIColor(white: 1, alpha: dark ? 0.372 : 0.33) }
         return dark ? UIColor(white: 1, alpha: 0.22) : .white
     }
     var cornerRadius: CGFloat { modern ? 8 : 5 }

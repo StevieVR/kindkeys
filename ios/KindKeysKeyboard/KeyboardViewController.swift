@@ -921,19 +921,17 @@ final class KeyboardViewController: UIInputViewController {
         return .init(kind: verdict.level == .wellbeing ? .wellbeing : .warn, parentWillKnow: tell)
     }
 
-    /// The suggestion bar is for the boxes where Apple's keyboard has one. It goes by the app, not by the kind of
-    /// box: web, email and number boxes have it too unless the app turned autocorrection off, as Safari does for its
-    /// address bar. Never for passwords and codes, or on number pads. Misspelt words are fixed on space either way,
-    /// and delete straight after puts back what was typed.
+    /// The suggestion bar is for the boxes where Apple's keyboard has one (each kind photographed on iOS 27.2). It goes
+    /// by the app: every kind of box has it until the app turns autocorrection off, as Safari does for its address bar.
+    /// An ordinary box has it even then, unless spell checking is off too. Misspelt words are fixed on space either
+    /// way, and delete straight after puts back what was typed. (iOS never uses ReThink for passwords and number pads.)
     private var showsSuggestionBar: Bool {
-        if proxy.autocorrectionType == .no || proxy.isSecureTextEntry == true { return false }
+        if proxy.isSecureTextEntry == true { return false }
+        guard proxy.autocorrectionType == .no else { return true }
         switch proxy.keyboardType ?? .default {
-        case .numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad: return false
-        default: break
+        case .URL, .emailAddress, .webSearch: return false
+        default: return proxy.spellCheckingType != .no
         }
-        let contentType: UITextContentType? = proxy.textContentType ?? nil
-        if let t = contentType, [.password, .newPassword, .oneTimeCode].contains(t) { return false }
-        return true
     }
 
     /// Height of the strip above the keys (or above the emoji grid).
@@ -990,8 +988,8 @@ final class KeyboardViewController: UIInputViewController {
         suggestions = showSuggestions
             ? assist.suggest(before: proxy.documentContextBeforeInput ?? "", autocorrect: autocorrectEnabled)
             : .empty
-        let addresses = proxy.keyboardType == .URL || proxy.keyboardType == .emailAddress
-        topBar.apply(slots: suggestions.slots, banner: banner, theme: theme, curly: theme.modern && !addresses)
+        let plain: [UIKeyboardType] = [.URL, .emailAddress, .asciiCapable]
+        topBar.apply(slots: suggestions.slots, banner: banner, theme: theme, curly: theme.modern && !plain.contains(proxy.keyboardType ?? .default))
         refreshKeys()
         emojiPanel?.apply(theme: theme)
         updateHeight()

@@ -121,9 +121,9 @@ final class TopBarView: UIView {
                 return slot.isOriginal ? "“\(word)”" : word
             }
             slotButtons[i].setTitle(title, for: .normal)
-            // iOS 26+: the word in the pill is full black or white; the others are grey.
+            // iOS 26+: the word in the pill is darker (white in dark mode); the others are grey.
             let picked = theme.modern && slot?.highlighted == true
-            slotButtons[i].setTitleColor(picked ? theme.textColor : theme.suggestionText, for: .normal)
+            slotButtons[i].setTitleColor(picked ? theme.suggestionPicked : theme.suggestionText, for: .normal)
             slotButtons[i].isEnabled = slot != nil
             slotBackgrounds[i].backgroundColor = slot?.highlighted == true ? theme.suggestionHighlight : .clear
         }
@@ -232,15 +232,15 @@ final class TopBarView: UIView {
         let slotWidth = w / 3
         // iOS 26+: the words sit at a fixed height above the keys, as on Apple's keyboard, wherever the
         // bar's top ends up; before, they're in the middle of the bar.
-        let centreY = isModernKeyboard ? max(bounds.height / 2, bounds.height - 15.6) : bounds.height / 2
+        let centreY = isModernKeyboard ? max(bounds.height / 2, bounds.height - 15.1) : bounds.height / 2
         let band = 2 * min(centreY, bounds.height - centreY)
         for i in 0..<3 {
             let f = CGRect(x: CGFloat(i) * slotWidth, y: centreY - band / 2, width: slotWidth, height: band)
             slotButtons[i].frame = f.insetBy(dx: 4, dy: 0)
             if isModernKeyboard {
-                // iOS 26+: a capsule filling the whole slot (measured 133pt of a 134pt slot), 24pt tall.
-                let pill = min(24, band)
-                slotBackgrounds[i].frame = CGRect(x: f.minX + 1, y: centreY - pill / 2, width: f.width - 2, height: pill)
+                // iOS 27.2: a capsule filling the whole slot, 37.5pt tall (its bottom is just above the keys).
+                let pill = min(37.5, 2 * centreY)
+                slotBackgrounds[i].frame = CGRect(x: f.minX, y: centreY - pill / 2, width: f.width, height: pill)
                 slotBackgrounds[i].layer.cornerRadius = pill / 2
             } else {
                 slotBackgrounds[i].frame = f.insetBy(dx: 4, dy: 6)
@@ -250,7 +250,7 @@ final class TopBarView: UIView {
             // iOS 26+: a 1pt line, 24pt tall, centred on the words.
             let h = isModernKeyboard ? min(24, band) : min(24, bounds.height - 16)
             let w: CGFloat = isModernKeyboard ? 1 : 0.5
-            divider.frame = CGRect(x: slotWidth * CGFloat(i + 1) - w / 2, y: centreY - h / 2, width: w, height: h)
+            divider.frame = CGRect(x: slotWidth * CGFloat(i + 1) - (isModernKeyboard ? w : w / 2), y: centreY - h / 2, width: w, height: h)
         }
 
         card.frame = CGRect(x: 8, y: 6, width: w - 16, height: bounds.height - 10)

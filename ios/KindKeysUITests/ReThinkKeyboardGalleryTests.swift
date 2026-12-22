@@ -7,9 +7,9 @@ enum GalleryBoxes {
     /// The boxes of "-keyboardBars", and whether Apple's keyboard has its suggestion bar there. nil: iOS always puts its
     /// own keyboard up (passwords, the boxes beside a password that a name to sign in with goes in, and number pads).
     static let bars: [(name: String, bar: Bool?)] = [
-        ("plain", true), ("correct-off", false), ("spell-off", true), ("both-off", false), ("web-off", false), ("email-off", false),
+        ("plain", true), ("correct-off", true), ("spell-off", true), ("both-off", false), ("web-off", false), ("email-off", false),
         ("search-off", false), ("inline-off", true), ("username", nil), ("email-name", true), ("person", nil), ("password", nil),
-        ("password-shown", nil), ("code", false), ("ascii", true), ("number-pad", nil), ("decimal", nil),
+        ("password-shown", nil), ("code", true), ("ascii", true), ("number-pad", nil), ("decimal", nil),
     ]
     /// Typed into these boxes for the "something typed" shots (typing and searching).
     static let typed = ["default": "Hello there", "search": "Pizza near me"]

@@ -469,10 +469,11 @@ final class KeyboardView: UIView {
         let callout = CalloutView()
         let lower = title == title.lowercased() && (title.first?.isLetter ?? false)
         if metrics.modern {
-            // iOS 26+: a bubble above the key (letters about 1.5× their size on the key).
-            callout.showBubble(title, font: KeyLettering.font(lower ? 38 : 34.5, raised: !lower), key: kv.key.frame,
+            // iOS 26+: a bubble above the key.
+            let font = KeyLettering.font(38, raised: !lower)
+            callout.showBubble(title, font: font, key: kv.key.frame,
                                container: bounds, topLimit: -frame.minY, theme: theme,
-                               labelOffset: lower ? -3 : -2)
+                               labelOffset: KeyLettering.offset(font, line: 13.2))
             addSubview(callout)
             s.callout = callout
             return
@@ -540,10 +541,10 @@ final class KeyboardView: UIView {
                 guard let menu = KeyboardLayout.accentRows(for: c, keyMidX: kv.key.frame.midX,
                                                            width: self.bounds.width, cellWidth: cellWidth) else { return }
                 // Apple's menu letters are a little smaller than the keys'.
+                let font = KeyLettering.font(wide ? 17 : 22)
                 callout.showPanel(menu.rows.map { $0.map(cased) }, base: menu.base, key: kv.key.frame,
                                   container: self.bounds, topLimit: -self.frame.minY, cellWidth: cellWidth,
-                                  font: wide ? .systemFont(ofSize: 17) : KeyLettering.font(22),
-                                  theme: self.theme)
+                                  font: font, theme: self.theme, labelOffset: KeyLettering.offset(font, line: wide ? 5.7 : 7.2))
                 self.addSubview(callout)
                 s.callout = callout
                 s.accent = true
