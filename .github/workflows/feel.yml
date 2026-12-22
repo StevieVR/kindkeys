@@ -1,0 +1,43 @@
+name: Keyboard feel (scratch)
+on:
+  push:
+    branches: [feel-test]
+permissions:
+  contents: read
+jobs:
+  feel:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: heights, feel: heights, os: xcode-27, ios: newest, ipa: "true"}
+          - {name: heights26, feel: heights, os: macos-26, ios: "26", ipa: "false"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - env:
+          FLOW: "false"
+          FEEL: ${{ matrix.feel }}
+          HEIGHTS: "true"
+          IOS_MAJOR: ${{ matrix.ios }}
+          IPA: ${{ matrix.ipa }}
+        run: GITHUB_RUN_NUMBER=105 bash ios/ci/simulator.sh
+      - if: always()
+        run: cat out/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: feel-${{ matrix.name }}
+          path: out/
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.ipa == 'true'
+        with:
+          name: KindKeys-ipa
+          path: out-ipa/KindKeys.ipa
+          if-no-files-found: ignore
+          retention-days: 2
