@@ -24,7 +24,7 @@ final class TopBarView: UIView {
                 return "Are you sure you want to send it?" + (parentWillKnow ? " If you send it, your parent will be notified." : "")
             case .wellbeing:
                 return "It sounds like things might be really hard right now. You're not alone. Talk to someone you trust, "
-                    + "or call or text 988 (US) any time."
+                    + Helpline.here
                     + (parentWillKnow ? " If you send this, your parent will be told so they can check in on you." : "")
             case .confirm:
                 return "It may be hurtful to the person who reads it. Tap send again to send it anyway."

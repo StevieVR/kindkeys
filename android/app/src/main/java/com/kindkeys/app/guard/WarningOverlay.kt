@@ -103,7 +103,7 @@ class WarningOverlay(private val service: AccessibilityService, private val list
                 "It may be hurtful to the person who reads it." + if (parentWillKnow) " If you send it, your parent will be notified." else ""
             wellbeing -> "Are you okay?" to
                 "It sounds like things might be really hard right now. You're not alone. Talk to someone you trust, " +
-                "or call or text 988 (US) any time." + if (parentWillKnow) " If you send this, your parent will be told so they can check in on you." else ""
+                Helpline.here(ctx) + if (parentWillKnow) " If you send this, your parent will be told so they can check in on you." else ""
             else -> "This message may be inappropriate or hurtful" to
                 "Are you sure you want to send it?" + if (parentWillKnow) " If you send it, your parent will be notified." else ""
         }
