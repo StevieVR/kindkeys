@@ -42,9 +42,19 @@ func compact(_ size: CGFloat, _ weight: CGFloat, capitalsForms: Bool) -> UIFont?
     if capitalsForms { d = d.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: kCaseSensitiveLayoutType, UIFontDescriptor.FeatureKey.selector: kCaseSensitiveLayoutOnSelector]]]) }
     return UIFont(descriptor: d, size: size)
 }
-for weight in [0, -0.05, -0.1, -0.15, -0.2, -0.3, -0.4] as [CGFloat] {
-    for size in [23, 24.5, 25, 25.5] as [CGFloat] { if let f = compact(size, weight, capitalsForms: false) { report("small \(weight)", f) } }
+print("iOS", UIDevice.current.systemVersion)
+if let f = compact(25, 0, capitalsForms: false) {
+    print("axes", CTFontCopyVariationAxes(f as CTFont) as Any)
+    print("values", CTFontCopyVariation(f as CTFont) as Any)
+    let axis = 0x77676874 // 'wght'
+    for value in stride(from: 300, through: 400, by: 10) {
+        let d = f.fontDescriptor.addingAttributes([UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [NSNumber(value: axis): NSNumber(value: value)]])
+        report("axis \(value)", UIFont(descriptor: d, size: 25))
+    }
+    for value in [-0.05, -0.1, -0.15, -0.2, -0.25, -0.3] {
+        let d = f.fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: value]])
+        report("trait \(value)", UIFont(descriptor: d, size: 25))
+    }
+    report("regular", f)
 }
-for forms in [false, true] {
-    for size in stride(from: 15 as CGFloat, through: 34, by: 0.5) { if let f = compact(size, 0, capitalsForms: forms) { report(forms ? "raised" : "plain", f) } }
-}
+if let f = compact(25, -0.4, capitalsForms: false) { report("light", f) }
