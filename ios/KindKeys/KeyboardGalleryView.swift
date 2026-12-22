@@ -7,6 +7,7 @@ import UIKit
 struct KeyboardGalleryView: View {
     /// "-stripes": bright colours behind everything, to show whether the keyboard lets them through.
     private let stripes = TestSwitches.has("-stripes")
+    @State private var board = "none"
     private static let stripeColors: [Color] = [.red, .orange, .yellow, .green, .blue, .purple]
 
     static let boxes: [(name: String, keyboard: UIKeyboardType, returnKey: UIReturnKeyType)] = [
@@ -44,6 +45,8 @@ struct KeyboardGalleryView: View {
             HStack {
                 Text("Keyboard gallery").font(.headline)
                 Spacer()
+                // Where the whole keyboard is, iOS's part of it too, as an app is told.
+                Text(board).font(.caption2).accessibilityIdentifier("gallery.kbframe")
                 Button("Hide keyboard") {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
@@ -77,6 +80,10 @@ struct KeyboardGalleryView: View {
                 .ignoresSafeArea()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { n in
+            guard let f = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            board = String(format: "y %.1f h %.1f", f.minY, f.height)
+        }
         .onAppear(perform: Self.passSwitches)
     }
 
@@ -94,6 +101,8 @@ struct KeyboardGalleryView: View {
         }
         // "-showEmoji": the keyboard opens on its emoji page (iOS 26+ has no key for it, see KeyboardLayout).
         defaults.set(args.contains("-showEmoji"), forKey: "debug.show_emoji")
+        // "-shortKeyboard": the keyboard never asks iOS to make room for its warning, as if iOS wouldn't.
+        defaults.set(args.contains("-shortKeyboard"), forKey: "debug.short")
         defaults.synchronize()
     }
 }
@@ -117,6 +126,11 @@ private struct GalleryField: UIViewRepresentable {
         field.borderStyle = .roundedRect
         field.font = .systemFont(ofSize: 14)
         set?(field)
+        // "-longText": a box with a lot in it already, and the cursor at the end, for holding delete.
+        if name == "send", TestSwitches.has("-longText") {
+            field.text = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { field.becomeFirstResponder() }
+        }
         return field
     }
 

@@ -222,33 +222,36 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         plain.tap()
         report += "switch: \(app.switchToReThinkKeyboard())\n"
 
-        func record(_ step: String, tall: ClosedRange<CGFloat>) {
+        func record(_ step: String, tall: ClosedRange<CGFloat>?) {
             sleep(2)
             var line = "\(step):"
             for id in ["rethink.keyboard", "rethink.key.q", "rethink.key.space", "rethink.banner.title"] {
                 let e = app.rethink(id)
                 line += " \(id.replacingOccurrences(of: "rethink.", with: "")) " + (e.exists ? "\(e.frame)" : "-")
             }
-            let height = app.rethink("rethink.keyboard").frame.height
-            report += (tall.contains(height) ? "ok   " : "!!   ") + line + "\n"
-            if #available(iOS 26, *) { XCTAssertTrue(tall.contains(height), "\(step): \(height)pt tall") }
-            save(XCUIScreen.main.screenshot().pngRepresentation, "\(step).png", folder: "heights")
+            // The whole of it in the picture, with any empty strip iOS has left above it (HostStrip): 329pt, as Apple's is.
+            let screen = XCUIScreen.main.screenshot()
+            let height = KeyboardPicture.height(above: app.rethink("rethink.key.q").frame, in: screen.image)
+            let right = tall?.contains(height) ?? true
+            report += (right ? "ok   " : "!!   ") + line + ", \(height)pt in the picture\n"
+            if #available(iOS 26, *) { XCTAssertTrue(right, "\(step): \(height)pt tall") }
+            save(screen.pngRepresentation, "\(step).png", folder: "heights")
         }
-        record("1-open", tall: 253...255)
+        record("1-open", tall: 327...330)
         app.textFields["gallery.warning"].tap()
-        record("2-warning", tall: 300...380)
+        record("2-warning", tall: nil)
         let title = app.rethink("rethink.banner.title"), q = app.rethink("rethink.key.q")
         XCTAssertTrue(title.exists && title.frame.maxY < q.frame.minY, "the warning covers the keys")
         plain.tap()
-        record("3-back", tall: 253...255)
+        record("3-back", tall: 327...330)
         app.buttons["gallery.hide"].tap()
         sleep(1)
         plain.tap()
-        record("4-reopen", tall: 253...255)
+        record("4-reopen", tall: 327...330)
         app.textFields["gallery.send"].tap()
-        record("5-other-box", tall: 253...255)
+        record("5-other-box", tall: 327...330)
         typeKeys("Hello ther", app)
-        record("6-suggestions", tall: 253...255)
+        record("6-suggestions", tall: 327...330)
         report += "suggestions: " + (0..<3).map { i -> String in
             let word = app.rethink("rethink.suggestion.\(i)")
             return word.exists ? "'\(word.label)' \(word.frame)" : "-"
@@ -260,13 +263,13 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         if plain.waitForExistence(timeout: 10) {
             plain.tap()
             _ = q.waitForExistence(timeout: 6)
-            record("7-pop-ups", tall: 253...255)
+            record("7-pop-ups", tall: 327...330)
         }
         save(Data(report.utf8), "heights.txt", folder: "heights")
     }
 
     /// The suggestion bar is where Apple's keyboard has one, and only there: with it the keyboard is 254pt tall, without
-    /// it 226, as Apple's is. Output: bars/*.png and bars.txt, to set against Apple's (AppleKeyboardReferenceTests).
+    /// it 226, as Apple's is (or 17 less, see HostStrip). Output: bars/*.png and bars.txt, to set against Apple's (AppleKeyboardReferenceTests).
     func testSuggestionBoxes() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-keyboardGallery", "-keyboardBars"]
@@ -283,7 +286,9 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
             let keyboard = app.rethink("rethink.keyboard")
             let bar = app.rethink("rethink.suggestion.0").exists
             let height = keyboard.exists ? keyboard.frame.height : 0
-            let right = keyboard.exists ? bar == wanted && abs(height - (bar ? 254 : 226)) < 1.5 : wanted == nil
+            // 17pt less when iOS has left Apple's empty strip above it (HostStrip): the boxes in between had Apple's up.
+            let tall: CGFloat = bar ? 254 : 226
+            let right = keyboard.exists ? bar == wanted && min(abs(height - tall), abs(height - tall + 17)) < 1.5 : wanted == nil
             report += "\(right ? "ok  " : "!!  ") \(name): " + (keyboard.exists ? "\(bar ? "bar" : "no bar"), \(Int(height))pt" : "Apple's keyboard") + "\n"
             if #available(iOS 26, *) { XCTAssertTrue(right, "\(name): bar \(bar), \(height)pt") }
             save(XCUIScreen.main.screenshot().pngRepresentation, "\(name).png", folder: "bars")

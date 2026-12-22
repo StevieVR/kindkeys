@@ -31,17 +31,29 @@ final class TopBarView: UIView {
                     + (parentWillKnow ? " If you send it, your parent will be notified." : "")
             }
         }
+
+        /// The same in a line or two, for the slim warning (see TopBarView.slim).
+        var short: (title: String, message: String) {
+            switch kind {
+            case .warn:
+                return ("This may be hurtful", parentWillKnow ? "If you send it, your parent will be told." : "Are you sure you want to send it?")
+            case .wellbeing:
+                return ("Are you okay?", "Talk to someone you trust, " + Helpline.here)
+            case .confirm:
+                return ("Send it anyway?", "Tap send again to send it." + (parentWillKnow ? " Your parent will be told." : ""))
+            }
+        }
     }
 
     var onSuggestion: ((Int) -> Void)?
     var onHide: (() -> Void)?
     var onDeleteMessage: (() -> Void)?
 
-    private var slots: [TextAssist.Slot] = []
     private var theme = KeyboardTheme(dark: false)
     private var banner: Banner?
 
     private let slotButtons: [UIButton] = (0..<3).map { _ in UIButton(type: .custom) }
+    private let words: [SuggestionWord] = (0..<3).map { _ in SuggestionWord(font: .systemFont(ofSize: isModernKeyboard ? 17 : 16.5)) }
     private let slotBackgrounds: [UIView] = (0..<3).map { _ in UIView() }
     private let dividers: [UIView] = (0..<2).map { _ in UIView() }
 
@@ -65,6 +77,17 @@ final class TopBarView: UIView {
     private let hideButton = UIButton(configuration: .plain())
     private let deleteButton = UIButton(configuration: .plain())
 
+    /// The warning in the suggestion bar's own place, for when iOS won't make the keyboard any taller: the keys are
+    /// never under it.
+    var slim = false {
+        didSet {
+            guard slim != oldValue else { return }
+            fillBanner()
+            setNeedsLayout()
+        }
+    }
+    static let slimHeight: CGFloat = 44
+
     private static let pad: CGFloat = 14
     private static let iconSize: CGFloat = 22
     private static let buttonHeight: CGFloat = 36
@@ -75,12 +98,11 @@ final class TopBarView: UIView {
             slotBackgrounds[i].isUserInteractionEnabled = false
             slotBackgrounds[i].layer.cornerRadius = 7
             addSubview(slotBackgrounds[i])
-            button.titleLabel?.font = .systemFont(ofSize: isModernKeyboard ? 17 : 16.5)
-            button.titleLabel?.lineBreakMode = .byTruncatingMiddle
             button.tag = i
             button.accessibilityIdentifier = "rethink.suggestion.\(i)"
             button.addTarget(self, action: #selector(slotTapped(_:)), for: .touchUpInside)
             addSubview(button)
+            addSubview(words[i])
         }
         dividers.forEach { addSubview($0) }
 
@@ -103,90 +125,71 @@ final class TopBarView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     /// curly: words are shown with curly apostrophes, as Apple's bar does except in web and email address boxes.
-    func apply(slots: [TextAssist.Slot], banner: Banner?, theme: KeyboardTheme, curly: Bool = false) {
-        self.slots = slots
+    /// moving: words change letter by letter, rather than at once.
+    func apply(slots: [TextAssist.Slot], banner: Banner?, theme: KeyboardTheme, curly: Bool = false, moving: Bool = false) {
         if banner != nil && banner != self.banner { bannerShownAt = CACurrentMediaTime() }
         self.banner = banner
         self.theme = theme
         let showBanner = banner != nil
         card.isHidden = !showBanner
         slotButtons.forEach { $0.isHidden = showBanner }
+        words.forEach { $0.isHidden = showBanner }
         slotBackgrounds.forEach { $0.isHidden = showBanner }
         dividers.forEach { $0.isHidden = showBanner }
 
+        let letterByLetter = moving && theme.modern && !showBanner && UIView.areAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled
+        if letterByLetter { layoutIfNeeded() }
         for i in 0..<3 {
             let slot = i < slots.count ? slots[i] : nil
             let title = slot.map { slot -> String in
                 let word = curly ? slot.text.replacingOccurrences(of: "'", with: "’") : slot.text
                 return slot.isOriginal ? "“\(word)”" : word
+            } ?? ""
+            // iOS 26+: the word in the pill is darker (white in dark mode); the others are grey. The pill and the
+            // colour change at once, the letters one after another.
+            let color = theme.modern && slot?.highlighted == true ? theme.suggestionPicked : theme.suggestionText
+            if words[i].text == title {
+                words[i].recolor(color)
+            } else if letterByLetter {
+                changesUntil = max(changesUntil, CACurrentMediaTime() + words[i].change(to: title, color: color))
+            } else {
+                words[i].show(title, color: color)
             }
-            slotButtons[i].setTitle(title, for: .normal)
-            // iOS 26+: the word in the pill is darker (white in dark mode); the others are grey.
-            let picked = theme.modern && slot?.highlighted == true
-            slotButtons[i].setTitleColor(picked ? theme.suggestionPicked : theme.suggestionText, for: .normal)
+            slotButtons[i].accessibilityLabel = title
             slotButtons[i].isEnabled = slot != nil
             slotBackgrounds[i].backgroundColor = slot?.highlighted == true ? theme.suggestionHighlight : .clear
-        }
-        // iOS 26+: a word that's new in its slot wipes in from the left.
-        let titles = slotButtons.map { $0.title(for: .normal) }
-        let changed = (0..<3).filter { titles[$0] != nil && titles[$0] != shownTitles[$0] }
-        shownTitles = titles
-        if theme.modern && !showBanner && !changed.isEmpty {
-            layoutIfNeeded()
-            changed.forEach { reveal(slotButtons[$0]) }
         }
         for (i, divider) in dividers.enumerated() {
             divider.backgroundColor = theme.divider
             let nextToHighlight = slots.indices.contains(i) && slots[i].highlighted
                 || slots.indices.contains(i + 1) && slots[i + 1].highlighted
-            divider.alpha = slots.isEmpty || nextToHighlight ? 0 : 1
+            // Apple's stay when there are no words to offer.
+            divider.alpha = nextToHighlight || (slots.isEmpty && !theme.modern) ? 0 : 1
         }
 
-        if let banner {
-            card.overrideUserInterfaceStyle = theme.dark ? .dark : .light
-            iconView.image = UIImage(systemName: banner.symbol)
-            iconView.tintColor = .systemRed
-            titleLabel.text = banner.title
-            titleLabel.textColor = theme.textColor
-            messageLabel.text = banner.message
-            messageLabel.textColor = theme.dark ? UIColor(white: 1, alpha: 0.72) : UIColor(white: 0, alpha: 0.62)
-            deleteButton.isHidden = banner.kind == .wellbeing
-            styleButtons(hideTitle: banner.kind == .confirm ? "Keep Editing" : "Hide")
-        }
+        fillBanner()
         setNeedsLayout()
     }
 
-    private var shownTitles: [String?] = [nil, nil, nil]
-
-    /// Apple's suggestion words appear with a soft edge sweeping left to right, about 0.17s per word
-    /// (measured at 60fps on an iPhone with iOS 27).
-    private func reveal(_ button: UIButton) {
-        guard UIView.areAnimationsEnabled, !UIAccessibility.isReduceMotionEnabled, let label = button.titleLabel else { return }
-        button.layoutIfNeeded()
-        let b = label.bounds
-        guard b.width > 0, b.height > 0 else { return }
-        let soft = max(b.width * 0.6, 12)
-        let total = b.width * 2 + soft
-        let mask = CAGradientLayer()
-        mask.startPoint = CGPoint(x: 0, y: 0.5)
-        mask.endPoint = CGPoint(x: 1, y: 0.5)
-        mask.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor, UIColor.clear.cgColor]
-        mask.locations = [0, NSNumber(value: Double(b.width / total)), NSNumber(value: Double((b.width + soft) / total)), 1]
-        mask.anchorPoint = .zero
-        mask.frame = CGRect(x: 0, y: 0, width: total, height: b.height)
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak label, weak mask] in
-            if let label, label.layer.mask === mask { label.layer.mask = nil }
-        }
-        let sweep = CABasicAnimation(keyPath: "position.x")
-        sweep.fromValue = -(b.width + soft)
-        sweep.toValue = 0
-        sweep.duration = 0.17
-        sweep.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        mask.add(sweep, forKey: "reveal")
-        label.layer.mask = mask
-        CATransaction.commit()
+    private func fillBanner() {
+        guard let banner else { return }
+        card.overrideUserInterfaceStyle = theme.dark ? .dark : .light
+        iconView.image = UIImage(systemName: banner.symbol)
+        iconView.tintColor = .systemRed
+        titleLabel.text = slim ? banner.short.title : banner.title
+        titleLabel.textColor = theme.textColor
+        titleLabel.font = .systemFont(ofSize: slim ? 14 : 15, weight: .semibold)
+        messageLabel.text = slim ? banner.short.message : banner.message
+        messageLabel.textColor = theme.dark ? UIColor(white: 1, alpha: 0.72) : UIColor(white: 0, alpha: 0.62)
+        messageLabel.font = .systemFont(ofSize: slim ? 11.5 : 13.5)
+        messageLabel.numberOfLines = slim ? 2 : 0
+        deleteButton.isHidden = banner.kind == .wellbeing
+        styleButtons(hideTitle: banner.kind == .confirm ? "Keep Editing" : "Hide")
     }
+
+    /// Until then the words are still changing. Apple's keyboard lets them finish before it changes them again.
+    private var changesUntil: CFTimeInterval = 0
+    var changing: CFTimeInterval { max(0, changesUntil - CACurrentMediaTime()) }
 
     /// iOS-style capsule buttons: glass "Hide" and a red prominent-glass "Delete message" on iOS 26+,
     /// grey and red filled capsules before.
@@ -200,9 +203,16 @@ final class TopBarView: UIView {
             hide = .gray()
             delete = .filled()
         }
-        let font = UIFont.systemFont(ofSize: 15, weight: .semibold)
-        hide.title = hideTitle
-        delete.title = "Delete message"
+        let font = UIFont.systemFont(ofSize: slim ? 14 : 15, weight: .semibold)
+        if slim {
+            hide.image = UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+            hide.contentInsets = .zero
+            delete.title = "Delete"
+            delete.contentInsets = .zero
+        } else {
+            hide.title = hideTitle
+            delete.title = "Delete message"
+        }
         hide.cornerStyle = .capsule
         delete.cornerStyle = .capsule
         hide.baseForegroundColor = theme.textColor
@@ -212,6 +222,8 @@ final class TopBarView: UIView {
         delete.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = font; return a }
         hideButton.configuration = hide
         deleteButton.configuration = delete
+        hideButton.accessibilityLabel = hideTitle
+        deleteButton.accessibilityLabel = "Delete message"
         deleteButton.tintColor = .systemRed
     }
 
@@ -219,10 +231,14 @@ final class TopBarView: UIView {
     private static func textWidth(cardWidth: CGFloat) -> CGFloat { cardWidth - pad * 2 - iconSize - 10 }
 
     /// Height the banner needs at this width (the suggestion bar has a fixed height).
-    func bannerHeight(width: CGFloat) -> CGFloat {
-        let textW = Self.textWidth(cardWidth: width - 16)
-        let titleHeight = titleLabel.sizeThatFits(CGSize(width: textW, height: .greatestFiniteMagnitude)).height
-        let messageHeight = messageLabel.sizeThatFits(CGSize(width: textW, height: .greatestFiniteMagnitude)).height
+    func bannerHeight(_ banner: Banner, width: CGFloat) -> CGFloat {
+        let room = CGSize(width: Self.textWidth(cardWidth: width - 16), height: .greatestFiniteMagnitude)
+        func height(_ text: String, _ font: UIFont) -> CGFloat {
+            (text as NSString).boundingRect(with: room, options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                            attributes: [.font: font], context: nil).height.rounded(.up)
+        }
+        let titleHeight = height(banner.title, .systemFont(ofSize: 15, weight: .semibold))
+        let messageHeight = height(banner.message, .systemFont(ofSize: 13.5))
         return 6 + Self.pad + titleHeight + 3 + messageHeight + 12 + Self.buttonHeight + Self.pad + 4
     }
 
@@ -232,15 +248,18 @@ final class TopBarView: UIView {
         let slotWidth = w / 3
         // iOS 26+: the words sit at a fixed height above the keys, as on Apple's keyboard, wherever the
         // bar's top ends up; before, they're in the middle of the bar.
-        let centreY = isModernKeyboard ? max(bounds.height / 2, bounds.height - 15.1) : bounds.height / 2
-        let band = 2 * min(centreY, bounds.height - centreY)
+        let centreY = isModernKeyboard ? max(bounds.height - 15.1, 8) : bounds.height / 2
+        let band = 2 * min(centreY, max(bounds.height - centreY, 8))
         for i in 0..<3 {
             let f = CGRect(x: CGFloat(i) * slotWidth, y: centreY - band / 2, width: slotWidth, height: band)
             slotButtons[i].frame = f.insetBy(dx: 4, dy: 0)
+            // Tall enough for the letters, also when the bar is short (see HostStrip).
+            words[i].frame = slotButtons[i].frame.insetBy(dx: 0, dy: min(0, (band - 22) / 2))
             if isModernKeyboard {
                 // iOS 27.2: a capsule filling the whole slot, 37.5pt tall (its bottom is just above the keys).
-                let pill = min(37.5, 2 * centreY)
-                slotBackgrounds[i].frame = CGRect(x: f.minX, y: centreY - pill / 2, width: f.width, height: pill)
+                // In a short bar it starts at the top, and is a little lower than the word, as its letters are.
+                let pill = centreY >= 18.75 ? 37.5 : 2 * centreY + 3.7
+                slotBackgrounds[i].frame = CGRect(x: f.minX, y: max(0, centreY - pill / 2), width: f.width, height: pill)
                 slotBackgrounds[i].layer.cornerRadius = pill / 2
             } else {
                 slotBackgrounds[i].frame = f.insetBy(dx: 4, dy: 6)
@@ -253,6 +272,7 @@ final class TopBarView: UIView {
             divider.frame = CGRect(x: slotWidth * CGFloat(i + 1) - (isModernKeyboard ? w : w / 2), y: centreY - h / 2, width: w, height: h)
         }
 
+        guard !slim else { layoutSlim(); return }
         card.frame = CGRect(x: 8, y: 6, width: w - 16, height: bounds.height - 10)
         let pad = Self.pad, icon = Self.iconSize
         let textX = pad + icon + 10
@@ -273,9 +293,27 @@ final class TopBarView: UIView {
         }
     }
 
+    /// One row: the symbol, the words over each other, and the buttons at the end.
+    private func layoutSlim() {
+        card.frame = CGRect(x: 6, y: 0, width: bounds.width - 12, height: bounds.height)
+        let h = card.bounds.height, button = min(30, h - 10)
+        var right = card.bounds.width - 8
+        hideButton.frame = CGRect(x: right - button, y: (h - button) / 2, width: button, height: button)
+        right = hideButton.frame.minX - 6
+        if !deleteButton.isHidden {
+            deleteButton.frame = CGRect(x: right - 72, y: (h - button) / 2, width: 72, height: button)
+            right = deleteButton.frame.minX - 6
+        }
+        iconView.frame = CGRect(x: 12, y: (h - 18) / 2, width: 20, height: 18)
+        let textX: CGFloat = 40, textW = right - textX
+        let messageHeight = min(messageLabel.sizeThatFits(CGSize(width: textW, height: .greatestFiniteMagnitude)).height, h - 18)
+        let y = (h - 17 - messageHeight) / 2
+        titleLabel.frame = CGRect(x: textX, y: y, width: textW, height: 17)
+        messageLabel.frame = CGRect(x: textX, y: y + 17, width: textW, height: messageHeight)
+    }
+
     @objc private func slotTapped(_ sender: UIButton) { onSuggestion?(sender.tag) }
-    /// The warning can appear under a finger that is still typing (when iOS keeps the keyboard short it
-    /// covers the top rows), so its buttons ignore taps for a moment: a key press must never delete the message.
+    /// The warning can appear under a finger that is still typing, so its buttons ignore taps for a moment: a key press must never delete the message.
     private var bannerShownAt: CFTimeInterval = 0
     private var bannerSettled: Bool { CACurrentMediaTime() - bannerShownAt > 0.8 }
 

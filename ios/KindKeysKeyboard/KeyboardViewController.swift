@@ -13,6 +13,8 @@ final class KeyboardViewController: UIInputViewController {
     private let assist = TextAssist()
     /// Which letters are likely next, and which word a swipe means. Read from the keyboard's files as it first opens.
     private var words: WordModel?
+    /// A swipe that ended before the words were read: typed once they are.
+    private var earlySwipe: (path: [CGPoint], keys: [CGPoint], pitch: CGFloat)?
 
     private let root = KeyboardRootView()
     private let feedback = KeyFeedback()
@@ -42,6 +44,21 @@ final class KeyboardViewController: UIInputViewController {
     /// Between viewWillAppear and viewWillDisappear.
     private var onScreen = false
     private var laidOutWithSuggestions: Bool?
+    /// How much of the keyboard's height iOS's empty strip above it takes up (see HostStrip): 17pt or nothing.
+    private var strip: CGFloat = 0
+    /// None with the phone on its side: how the keyboard sits there hasn't been measured.
+    private var stripNow: CGFloat { metrics.modern ? strip : 0 }
+    /// Switched to from another keyboard, with iOS's globe.
+    private var switchedTo = false
+    /// iOS has given this keyboard its first height, so whether the strip is there has been worked out.
+    private var stripKnown = false
+    /// Which of Apple's keyboards was up since ReThink last was.
+    private var since = HostStrip.Since.nothing
+    /// What earlier keyboards noticed, for the next one (iOS makes a new one each time, in the same process).
+    private static var last = (strip: false, goodbyes: 0, appLeft: false)
+    /// iOS makes a ReThink keyboard for every box, also for those where it then puts up its own (passwords): those made
+    /// and not shown since the last one was.
+    private static var unseen = 0
     private var verdict = Verdict.ok
     private var dismissedLevel: Level? { didSet { if dismissedLevel == nil { Self.hidden = nil } } }
     /// The warning hidden last, and how its message began. Kept while the keyboard is away (switching apps, say),
@@ -64,11 +81,12 @@ final class KeyboardViewController: UIInputViewController {
         view.accessibilityIdentifier = "rethink.keyboard"
 
         installHeight()
+        Self.unseen += 1
         debugLog("loaded")
 
         keyboardView.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         keyboardView.onCharacter = { [weak self] c in self?.insertCharacter(c) }
-        keyboardView.onDelete = { [weak self] word in self?.deleteBackward(wholeWord: word) }
+        keyboardView.onDelete = { [weak self] words in self?.deleteBackward(words: words) }
         keyboardView.onSpace = { [weak self] in self?.insertSpace() }
         keyboardView.onReturn = { [weak self] in self?.returnTapped() }
         keyboardView.onEmoji = { [weak self] in self?.showEmoji(true) }
@@ -87,6 +105,11 @@ final class KeyboardViewController: UIInputViewController {
                                 (.NSExtensionHostWillEnterForeground, false), (.NSExtensionHostDidBecomeActive, false)] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.hostLeaving = leaving
+                if leaving {
+                    // The next box may be in another app, which has had none of this.
+                    Self.last.appLeft = true
+                    Self.unseen = 0
+                }
                 self?.debugLog("app \(leaving ? "leaving" : "back")")
             }
         }
@@ -100,10 +123,18 @@ final class KeyboardViewController: UIInputViewController {
                 self.classifier = loaded
                 self.classifyNow()
             }
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let words = WordModel.shared
             DispatchQueue.main.async {
-                self?.words = words
-                self?.refreshKeys()
+                guard let self else { return }
+                self.words = words
+                self.debugLog("words read: \(words?.forms.count ?? 0)")
+                self.refreshKeys()
+                if let s = self.earlySwipe {
+                    self.earlySwipe = nil
+                    _ = self.insertSwiped(s.path, keys: s.keys, pitch: s.pitch)
+                }
             }
         }
     }
@@ -113,8 +144,19 @@ final class KeyboardViewController: UIInputViewController {
         // iOS makes a new keyboard each time it comes back: what the last one saw is in the shared store.
         leftBox = store.takeLeftBox().map { ($0.document.flatMap(UUID.init(uuidString:)), $0.text) }
         onScreen = true
+        switchedTo = store.takeSwitchedAway() ?? true
+        stripKnown = false
+        // Another keyboard since ReThink was last up? The globe says so; if not, ReThink was made and never shown, or
+        // was told once that it was going (as it's put away, iOS says so twice).
+        since = switchedTo || Self.unseen > 1 || Self.last.goodbyes == 1 && !Self.last.appLeft ? .apples : .nothing
+        debugLog("since the last: \(since), unseen \(Self.unseen - 1), goodbyes \(Self.last.goodbyes), app left \(Self.last.appLeft)")
+        Self.unseen = 0
+        Self.last.goodbyes = 0
+        Self.last.appLeft = false
+        strip = metrics.modern && (HostStrip.always || since == .apples) ? HostStrip.height : 0
         openPage()
         showingEmoji = false
+        wordsUp = false
         lastText = currentText
         lastDocument = documentID
         reportedText = nil
@@ -132,7 +174,6 @@ final class KeyboardViewController: UIInputViewController {
         debugLog("appearing")
         keyboardOpened()
         // Apple's keyboard says its language as it's switched to, not each time it comes up.
-        let switchedTo = store.takeSwitchedAway() ?? true
         debugLog("switched to: \(switchedTo)")
         if switchedTo { DispatchQueue.main.async { [weak self] in self?.keyboardView.flashLanguage(Self.languageName) } }
     }
@@ -144,8 +185,13 @@ final class KeyboardViewController: UIInputViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.logHeightRules() }
         #endif
         // iOS holds back touches near the screen's edges while it checks for its own swipes (going home, switching
-        // apps), so a quick tap on an edge key could come late, without its pop-up, or not at all. Keys get them now.
-        view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
+        // apps), so a quick tap on an edge key could come late, without its pop-up, or not at all. Keys get them now,
+        // and keep them: a finger swiping a word isn't taken away for one of iOS's own swipes.
+        var above: UIView? = view
+        while let v = above {
+            v.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false; $0.cancelsTouchesInView = false }
+            above = v.superview
+        }
         feedback.prepare(fullAccess: hasFullAccess)
         checkTypedElsewhere()
         if leftBox != nil {
@@ -193,6 +239,33 @@ final class KeyboardViewController: UIInputViewController {
     }
     #endif
 
+    /// Whether iOS's strip is above the keyboard, going by the first height iOS gives it (before that, the view is as
+    /// tall as the screen).
+    private func lookForStrip() {
+        let m = metrics, first = view.bounds.height
+        guard onScreen, !stripKnown, m.modern, first > 0, first < view.bounds.width * 1.2 else { return }
+        stripKnown = true
+        setStrip(HostStrip.isThere(first: first, full: m.keysHeight + m.topBarHeight, bare: m.keysHeight + m.bareTopHeight,
+                                   since: since, before: Self.last.strip))
+        debugLog("first height \(first), strip \(strip)")
+    }
+
+    private func setStrip(_ there: Bool) {
+        strip = there ? HostStrip.height : 0
+        Self.last.strip = there
+        updateHeight()
+    }
+
+    /// It was the emoji keyboard, then.
+    private func cameFromEmoji() {
+        guard since == .apples, metrics.modern, !HostStrip.always else { return }
+        since = .emoji
+        debugLog("came from emoji")
+        guard stripKnown else { strip = 0; return }
+        setStrip(false)
+        view.setNeedsLayout()
+    }
+
     /// Asks for the height the keyboard needs now (taller while a warning shows).
     private func updateHeight() {
         guard let h = heightConstraint, h.constant != totalHeight else { return }
@@ -203,8 +276,23 @@ final class KeyboardViewController: UIInputViewController {
     private func debugLog(_ event: String) {
         #if DEBUG
         NSLog("ReThink keyboard: %@, height %.1f, wanted %.1f", event, view.bounds.height, totalHeight)
+        if ["loaded", "appearing", "appeared", "disappearing"].contains(event) {
+            logModes(event)
+            if event == "disappearing" {
+                for wait in [0.2, 0.9, 2.5] { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { self.logModes("gone \(wait)s") } }
+            }
+        }
         #endif
     }
+
+    #if DEBUG
+    /// Experiment: does iOS say anywhere which keyboard is up, once it isn't this one?
+    private func logModes(_ when: String) {
+        func name(_ mode: UITextInputMode?) -> String { mode?.primaryLanguage ?? "none" }
+        NSLog("ReThink keyboard: modes %@: document %@, own %@, field %@, all %@", when, name(proxy.documentInputMode), name(textInputMode),
+              name(UITextField().textInputMode), UITextInputMode.activeInputModes.map { name($0) }.joined(separator: " "))
+    }
+    #endif
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
@@ -214,6 +302,7 @@ final class KeyboardViewController: UIInputViewController {
         // it still does. So what the keyboard last saw is kept, not what it can see now.)
         // (iOS sometimes calls this twice: leftBox is kept, so the second time passes on the same box.)
         onScreen = false
+        Self.last.goodbyes += 1
         if let left = leftBox {
             // This keyboard never saw the box (the one iOS shows for a moment while the globe key moves on to the
             // next keyboard, say): pass on what the last one left, not an empty box this one wasn't shown.
@@ -228,6 +317,9 @@ final class KeyboardViewController: UIInputViewController {
         store.leftBySwitching(seesBox && !hostLeaving)
         debugLog("leaving: sees box \(seesBox) (id \(documentID != nil), text \(proxy.hasText)), app leaving \(hostLeaving)")
         keyboardView.cancelAllTouches()
+        earlySwipe = nil
+        wordsDue?.cancel()
+        wordsDue = nil
         emojiPanel?.stopTimers()
         debugLog("disappearing")
     }
@@ -271,6 +363,7 @@ final class KeyboardViewController: UIInputViewController {
             guard !left.text.isEmpty, now.contains(left.text) else { return }
         }
         let added = Self.inserted(from: left.text, to: now)
+        if switchedTo, HostStrip.hasEmoji(added) { cameFromEmoji() }
         guard added.filter(\.isLetter).count >= 2 else { return }
         debugLog("typed with another keyboard (\(added.count) characters)")
         guard hasFullAccess, store.isLinkedChild else { return }
@@ -299,6 +392,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
+        lookForStrip()
         refreshKeys()
         layoutViews()
     }
@@ -597,7 +691,10 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Types the word a swipe over the letters means. False if it isn't like any word.
     private func insertSwiped(_ path: [CGPoint], keys: [CGPoint], pitch: CGFloat) -> Bool {
-        guard let words else { return false }
+        guard let words else {
+            earlySwipe = (path, keys, pitch)
+            return true
+        }
         let before = proxy.documentContextBeforeInput ?? ""
         let joins = before.last.map { $0.isWhitespace || "([{\"\u{201C}\u{2018}/-_@#".contains($0) } ?? true
         let previous = Self.lastWord(before)
@@ -674,9 +771,10 @@ final class KeyboardViewController: UIInputViewController {
         afterEdit()
     }
 
-    private func deleteBackward(wholeWord: Bool) {
+    /// One letter or, with delete held for a while, two words and the space before them, as Apple's does.
+    private func deleteBackward(words: Bool) {
         ownEditUntil = CACurrentMediaTime() + 1.0
-        if !wholeWord, let undo = undoAutocorrect, (proxy.documentContextBeforeInput ?? "").hasSuffix(undo.inserted) {
+        if !words, let undo = undoAutocorrect, (proxy.documentContextBeforeInput ?? "").hasSuffix(undo.inserted) {
             // Straight after an autocorrection: put back what was typed, and don't change it again.
             undoAutocorrect = nil
             for _ in 0..<undo.inserted.count { proxy.deleteBackward() }
@@ -687,7 +785,7 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         undoAutocorrect = nil
-        if !wholeWord, afterSwiped, let word = swiped {
+        if !words, afterSwiped, let word = swiped {
             // Straight after a swipe: the whole word goes, to swipe it again.
             swiped = nil
             for _ in 0..<word.count { proxy.deleteBackward() }
@@ -696,12 +794,17 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         swiped = nil
-        if wholeWord {
+        if words {
             var chars = Array(proxy.documentContextBeforeInput ?? "")
-            var count = 0
-            while let last = chars.last, last == " " { chars.removeLast(); count += 1 }
-            while let last = chars.last, !last.isWhitespace { chars.removeLast(); count += 1 }
-            for _ in 0..<max(count, 1) { proxy.deleteBackward() }
+            let all = chars.count
+            for _ in 0..<2 {
+                let before = chars.count
+                while chars.last == " " { chars.removeLast() }
+                while let last = chars.last, !last.isWhitespace { chars.removeLast() }
+                if chars.count == before { _ = chars.popLast() } // the end of a line
+            }
+            while chars.last == " " { chars.removeLast() }
+            for _ in 0..<max(all - chars.count, 1) { proxy.deleteBackward() }
         } else {
             proxy.deleteBackward()
         }
@@ -729,13 +832,16 @@ final class KeyboardViewController: UIInputViewController {
 
     private func pickSuggestion(_ index: Int) {
         guard suggestions.slots.indices.contains(index) else { return }
+        // The words change a moment after the letters do (see changeWordsSoon), so what's picked goes in place of the
+        // word as it is now. If that word has just ended, or just begun, the words are about others: nothing's picked.
+        let typed = TextAssist.currentWord(in: proxy.documentContextBeforeInput ?? "")
+        guard typed.isEmpty == (suggestions.word == nil) else { return }
         click(.character)
         let slot = suggestions.slots[index]
-        if let word = suggestions.word, TextAssist.currentWord(in: proxy.documentContextBeforeInput ?? "") == word {
-            for _ in 0..<word.count { proxy.deleteBackward() }
-        }
-        proxy.insertText(slot.text + " ")
-        if slot.isOriginal { assist.learn(slot.text) }
+        for _ in 0..<typed.count { proxy.deleteBackward() }
+        let text = slot.isOriginal ? typed : slot.text
+        proxy.insertText(text + " ")
+        if slot.isOriginal { assist.learn(text) }
         autoSpace = true
         if shift == .on { shift = .off }
         afterEdit()
@@ -784,7 +890,7 @@ final class KeyboardViewController: UIInputViewController {
                     self.autoSpace = false
                     self.afterEdit()
                 }
-                panel.onDelete = { [weak self] in self?.deleteBackward(wholeWord: false) }
+                panel.onDelete = { [weak self] in self?.deleteBackward(words: false) }
                 panel.onABC = { [weak self] in
                     self?.mode = .letters
                     self?.showEmoji(false)
@@ -840,8 +946,8 @@ final class KeyboardViewController: UIInputViewController {
 
     private var autocorrectEnabled: Bool { proxy.autocorrectionType != .no && typesWords }
 
-    /// Whether the box is for words, not an address, a number, a name to sign in with or a password: autocorrect,
-    /// swiping and likely letters are only for those.
+    /// Whether the box is for words, not an address, a number, a name to sign in with or a password: autocorrect and
+    /// likely letters are only for those. Swiping is for every box, as on Apple's keyboard, web addresses too.
     private var typesWords: Bool {
         switch proxy.keyboardType ?? .default {
         case .URL, .emailAddress, .numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad, .twitter, .webSearch:
@@ -943,7 +1049,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Height of the strip above the keys (or above the emoji grid).
     private var topHeight: CGFloat {
-        if banner != nil { return topBar.bannerHeight(width: metrics.width) }
+        if let banner { return topBar.bannerHeight(banner, width: metrics.width) }
         if showingEmoji || !showsSuggestionBar || !suggestionsFit { return 0 }
         return metrics.topBarHeight
     }
@@ -951,14 +1057,19 @@ final class KeyboardViewController: UIInputViewController {
     /// Whether there's room for the bar where Apple's is. iOS makes it (see installHeight), but if it ever keeps the
     /// keyboard short there's no bar: the user didn't want the words squeezed in lower than Apple's.
     private var suggestionsFit: Bool {
-        view.bounds.height == 0 || view.bounds.height > metrics.keysHeight + metrics.topBarHeight - 1
+        view.bounds.height == 0 || view.bounds.height > metrics.keysHeight + metrics.topBarHeight - stripNow - 1
     }
 
-    /// The height asked of iOS: with room for the bar or the warning, or Apple's shorter keyboard without either.
+    /// The height asked of iOS: with room for the bar or the warning, or Apple's shorter keyboard without either; and
+    /// less by the empty strip iOS adds above, when it does, so that the top is where Apple's is.
     private var totalHeight: CGFloat {
         let m = metrics
-        if banner != nil { return topBar.bannerHeight(width: m.width) + m.keysHeight }
-        return m.keysHeight + (showingEmoji || showsSuggestionBar ? m.topBarHeight : m.bareTopHeight)
+        #if DEBUG
+        let banner = store.defaults.bool(forKey: "debug.short") ? nil : self.banner
+        #endif
+        if let banner { return topBar.bannerHeight(banner, width: m.width) + m.keysHeight }
+        if showingEmoji { return m.keysHeight + m.topBarHeight }
+        return m.keysHeight + (showsSuggestionBar ? m.topBarHeight : m.bareTopHeight) - stripNow
     }
 
     /// A key's click and tap (see KeyFeedback).
@@ -968,6 +1079,40 @@ final class KeyboardViewController: UIInputViewController {
 
     /// The warning as last shown, to fade it in when it comes and out when it goes (rather than it jumping).
     private var shownBanner: TopBarView.Banner?
+    /// The warning is on screen. It waits a moment for iOS to make the keyboard taller, so as never to be over the keys.
+    private var bannerUp = false
+    private var roomBy: CFTimeInterval = 0
+    private static let roomWait: CFTimeInterval = 0.35
+
+    /// The suggestion bar has words in it, which change as Apple's do (see changeWordsSoon).
+    private var wordsUp = false
+    private var wordsDue: DispatchWorkItem?
+
+    /// Apple's keyboard changes its words about 0.05s after a letter, and never while they're still changing: typed
+    /// fast, letters are skipped. (Working the words out takes longer than anything else a key does, too: it no longer
+    /// holds up the next key.)
+    private func changeWordsSoon() {
+        guard wordsDue == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.wordsDue = nil
+            guard self.wordsUp, self.banner == nil, !self.showingEmoji else { return }
+            self.suggestions = self.suggest()
+            self.applyTopBar(moving: true)
+        }
+        wordsDue = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.05, topBar.changing + 0.03), execute: work)
+    }
+
+    private func suggest() -> TextAssist.Result {
+        assist.suggest(before: proxy.documentContextBeforeInput ?? "", autocorrect: autocorrectEnabled)
+    }
+
+    private func applyTopBar(moving: Bool = false) {
+        let plain: [UIKeyboardType] = [.URL, .emailAddress, .asciiCapable]
+        topBar.apply(slots: suggestions.slots, banner: banner, theme: theme,
+                     curly: theme.modern && !plain.contains(proxy.keyboardType ?? .default), moving: moving)
+    }
 
     private func refresh() {
         let showing = banner
@@ -977,7 +1122,13 @@ final class KeyboardViewController: UIInputViewController {
             picture.frame = topBar.frame
             leaving = picture
         }
-        let coming = showing != nil && shownBanner == nil
+        if showing == nil {
+            bannerUp = false
+        } else if shownBanner == nil {
+            bannerUp = false
+            roomBy = CACurrentMediaTime() + Self.roomWait
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.roomWait + 0.01) { [weak self] in self?.view.setNeedsLayout() }
+        }
         shownBanner = showing
         defer {
             if let leaving {
@@ -986,17 +1137,17 @@ final class KeyboardViewController: UIInputViewController {
                                animations: { leaving.alpha = 0 },
                                completion: { _ in leaving.removeFromSuperview() })
             }
-            if coming && UIView.areAnimationsEnabled {
-                topBar.alpha = 0
-                UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { self.topBar.alpha = 1 }
-            }
         }
         let showSuggestions = showsSuggestionBar && !showingEmoji && banner == nil && suggestionsFit
-        suggestions = showSuggestions
-            ? assist.suggest(before: proxy.documentContextBeforeInput ?? "", autocorrect: autocorrectEnabled)
-            : .empty
-        let plain: [UIKeyboardType] = [.URL, .emailAddress, .asciiCapable]
-        topBar.apply(slots: suggestions.slots, banner: banner, theme: theme, curly: theme.modern && !plain.contains(proxy.keyboardType ?? .default))
+        if showSuggestions && wordsUp {
+            changeWordsSoon()
+        } else {
+            wordsDue?.cancel()
+            wordsDue = nil
+            suggestions = showSuggestions ? suggest() : .empty
+        }
+        wordsUp = showSuggestions
+        applyTopBar()
         refreshKeys()
         emojiPanel?.apply(theme: theme)
         updateHeight()
@@ -1011,7 +1162,6 @@ final class KeyboardViewController: UIInputViewController {
                                  dark: isDark, returnTitle: r.title, returnSymbol: r.symbol, returnPrimary: r.primary,
                                  returnEnabled: enabled))
         // Which letters are likely next, for their touch areas. Not in addresses and the like, where words don't help.
-        keyboardView.canSwipe = typesWords && words != nil
         if mode == .letters, typesWords, let words {
             let before = proxy.documentContextBeforeInput ?? ""
             let typed = TextAssist.currentWord(in: before)
@@ -1033,21 +1183,44 @@ final class KeyboardViewController: UIInputViewController {
         root.frame = view.bounds
         root.backgroundColor = theme.touchable
         // The keys always sit at the bottom, right above iOS's globe bar, whatever height iOS gives us.
-        // The strip above them gets what's left; if iOS won't make room for a warning, the warning covers
-        // the top of the keys instead of pushing keys off the bottom.
-        let lower = showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight - m.bottomOverhang
+        // The strip above them gets what's left.
+        let lower = showingEmoji && banner == nil ? m.topBarHeight + m.keysHeight : m.keysHeight - m.bottomOverhang
         let keysY = view.bounds.height - lower
-        let barHeight = banner != nil ? min(top, view.bounds.height) : min(top, max(0, keysY))
-        let barY = max(0, keysY - barHeight)
-        topBar.isHidden = top == 0
-        keyboardView.reachUp = top == 0 || banner != nil ? 40 : 0
-        topBar.frame = CGRect(x: 0, y: barY, width: m.width, height: barHeight)
-        // The warning covers the keys until it's hidden; otherwise key pop-ups rise over the bar.
+        keyboardView.reachUp = top == 0 ? 40 : 0
         if banner != nil {
-            root.bringSubviewToFront(topBar)
+            // The warning goes above the keys, never over them. iOS makes the keyboard taller for it; until it has,
+            // the warning waits. If it doesn't, there's a slim one, in the suggestion bar's own place.
+            let fits = keysY >= top - 1
+            if fits || bannerUp || CACurrentMediaTime() >= roomBy {
+                topBar.slim = !fits
+                topBar.isHidden = false
+                if !bannerUp {
+                    bannerUp = true
+                    debugLog("warning up, \(fits ? "full" : "slim")")
+                    if UIView.areAnimationsEnabled {
+                        topBar.alpha = 0
+                        UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { self.topBar.alpha = 1 }
+                    }
+                }
+            } else {
+                topBar.isHidden = true
+            }
+            if fits {
+                topBar.frame = CGRect(x: 0, y: keysY - top, width: m.width, height: top)
+            } else {
+                let free = max(0, keysY) + m.firstRowTop - 4
+                let height = min(TopBarView.slimHeight, max(free, 36))
+                topBar.frame = CGRect(x: 0, y: max(0, free - height), width: m.width, height: height)
+            }
         } else {
-            root.bringSubviewToFront(keyboardView)
+            let barHeight = min(top, max(0, keysY))
+            topBar.slim = false
+            topBar.isHidden = top == 0
+            topBar.frame = CGRect(x: 0, y: max(0, keysY - barHeight), width: m.width, height: barHeight)
         }
+        // Key pop-ups rise over the bar, and over the warning (unless there's so little room that it needs all of itself).
+        let short = banner != nil && topBar.frame.maxY > keysY + m.firstRowTop
+        root.bringSubviewToFront(short ? topBar : keyboardView)
         keyboardView.isHidden = showingEmoji
         keyboardView.frame = CGRect(x: 0, y: view.bounds.height - m.keysHeight + m.bottomOverhang,
                                     width: m.width, height: m.keysHeight)

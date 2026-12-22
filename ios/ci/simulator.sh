@@ -8,6 +8,10 @@
 #   REFERENCE=all      photograph Apple's own keyboard again (light and dark); typing: only film it being typed
 #                      on (swiped words, held keys); none (default)
 #   HEIGHTS=true       check the keyboard's height, its pop-ups and its suggestion bar
+#   FEEL=rethink       only how the keyboard moves and answers, filmed: swiping in every kind of box, the suggestion
+#                      bar's words, a held delete (KeyboardFeelTests); apple: the same on Apple's keyboard; heights: only
+#                      ReThink's height after other keyboards, and its warning; none (default)
+#   FEEL_PARTS=testX   with Feel, only these of its tests
 #   SHOWCASE=true      photograph the parent's screens with a made-up family, for the website (showcase-*.png)
 #   SHOWCASE_LOOK=dark with Showcase, the walk-through's child iPhone in this look (light or dark), at 9:41
 #   IPA=true           also build the app file for the phone (out-ipa/KindKeys.ipa)
@@ -26,6 +30,7 @@ PICTURES=${PICTURES:-none}
 REFERENCE=${REFERENCE:-none}
 [ "$REFERENCE" = false ] && REFERENCE=none
 HEIGHTS=${HEIGHTS:-false}
+FEEL=${FEEL:-none}
 SHOWCASE=${SHOWCASE:-false}
 SHOWCASE_LOOK=${SHOWCASE_LOOK:-dark}
 IPA=${IPA:-false}
@@ -109,7 +114,7 @@ note "$(xcodebuild -version | tr '\n' ' ')"
 # With no test chosen (only the app file for the phone), there's no simulator to start or build for.
 SIMULATOR=true
 if [ "$FLOW" != true ] && [ "$REFERENCE" = none ] && [ "$PICTURES" = none ] && [ "$HEIGHTS" != true ] && [ "$SHOWCASE" != true ] \
-    && [ "$TRY" != true ]; then
+    && [ "$FEEL" = none ] && [ "$TRY" != true ]; then
   SIMULATOR=false
 fi
 
@@ -148,8 +153,8 @@ defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 boot=$!
 fi
 
-# The keyboard pictures and height tests need the keyboard turned on, which the walk-through does.
-if [ "$FLOW" != true ] && { [ "$PICTURES" != none ] || [ "$HEIGHTS" = true ]; }; then
+# The keyboard pictures and height tests need the keyboard turned on, which the walk-through does (and Feel by itself).
+if [ "$FLOW" != true ] && [ "$FEEL" = none ] && { [ "$PICTURES" != none ] || [ "$HEIGHTS" = true ]; }; then
   note "the walk-through runs too: it turns the ReThink keyboard on for the other tests"
   FLOW=true
 fi
@@ -164,10 +169,12 @@ if ! command -v xcodegen > /dev/null && ! brew install xcodegen > /dev/null 2>&1
   export PATH="${RUNNER_TEMP:-/tmp}/xcodegen/xcodegen/bin:$PATH"
 fi
 xcodegen generate > /dev/null
+# How it moves is tested with the code as quick as the phone's is.
+FAST=; [ "$FEEL" != none ] && FAST="SWIFT_OPTIMIZATION_LEVEL=-O"
 if [ "$SIMULATOR" != true ]; then
   :
 elif ! with_limit 20 xcodebuild build-for-testing -project KindKeys.xcodeproj -scheme KindKeys \
-    -destination "generic/platform=iOS Simulator" -derivedDataPath build ARCHS=arm64 \
+    -destination "generic/platform=iOS Simulator" -derivedDataPath build ARCHS=arm64 $FAST \
     CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= > "$OUT/build.log" 2>&1; then
   note "!! build failed"
   { echo '```'; grep -E "error:|failed" "$OUT/build.log" | sort -u | head -100; echo '```'; } >> "$SUMMARY"
@@ -298,6 +305,27 @@ run_tests() {
   return $status
 }
 
+# Turns the ReThink keyboard on in Settings, without linking the iPhone to a parent first as the walk-through does.
+keyboard_on() {
+  run_tests turn-on 8 KindKeysUITests/ReThinkFlowTests/testTurnOnKeyboard \
+    || run_tests turn-on-again 8 KindKeysUITests/ReThinkFlowTests/testTurnOnKeyboard || return 1
+  nohup xcrun simctl spawn "$UDID" log stream --style compact \
+    --predicate 'process == "KindKeysKeyboard" AND eventMessage CONTAINS "ReThink"' >> "$OUT/keyboard.log" 2>&1 &
+}
+
+if [ "$FEEL" != none ]; then
+  # Without ReThink's keyboard the rest would only look at Apple's.
+  [ "$FEEL" = apple ] || keyboard_on || { note "!! the ReThink keyboard isn't on"; FEEL_PARTS=" "; }
+  export TEST_RUNNER_RETHINK_FEEL=$([ "$FEEL" = apple ] && echo apple || echo rethink)
+  if [ "$FEEL" = heights ]; then parts="testWarning testHeights"; else parts="testSwipes testWords"; fi
+  for part in ${FEEL_PARTS:-$parts}; do
+    film "feel-$FEEL-$part"
+    run_tests "feel-$part" 14 "KindKeysUITests/KeyboardFeelTests/$part"
+    stop_film
+  done
+  { echo '```'; cat "$OUT"/screenshots/feel/*.txt 2>/dev/null; echo '```'; } >> "$SUMMARY"
+fi
+
 if [ "$SHOWCASE" = true ]; then
   # A made-up family (server/scripts/demo.ts: nothing a front page shouldn't show), the clock at 9:41 and full
   # bars as Apple shows phones, then the parent's screens photographed.
@@ -357,7 +385,7 @@ if [ "$FLOW" = true ]; then
   film rethink-iphone
   # With Showcase, the child's iPhone in the look asked for: the website pictures the warning in light and dark.
   [ "$SHOWCASE" = true ] && xcrun simctl ui "$UDID" appearance "$([ "$SHOWCASE_LOOK" = light ] && echo light || echo dark)"
-  if ! run_tests flow 15 KindKeysUITests/ReThinkFlowTests; then
+  if ! run_tests flow 15 KindKeysUITests/ReThinkFlowTests/testChildPhoneFlow; then
     sed -n '/==== UI tree/,/==== end of UI tree/p' "$OUT/flow.log" | head -400 > "$OUT/flow-ui-tree.txt"
   fi
   stop_film
