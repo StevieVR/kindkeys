@@ -42,8 +42,10 @@ struct KeyboardTheme {
     /// iOS 26+ return key when there is nothing to send or search yet (greyed out).
     var disabledKeyColor: UIColor {
         guard modern else { return systemKeyColor }
-        return dark ? Self.rgb(50, 50, 50) : Self.rgb(188, 189, 193)
+        return dark ? Self.rgb(121, 121, 121) : Self.rgb(192, 193, 197)
     }
+    /// Its symbol, which Apple makes faint.
+    var disabledText: UIColor { modern ? UIColor(white: dark ? 1 : 0, alpha: 0.1) : secondaryText }
     /// iOS 26+ keys are glass: what's behind the keyboard tints them. Measured over bright stripes on the
     /// iOS 27 simulator: dark keys are grey 182 at 24% over iOS's keyboard background (exactly 68 on a plain one,
     /// where 185 came out as 69). Light keys stay pure white on a plain background yet pick up a little colour

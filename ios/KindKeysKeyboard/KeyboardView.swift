@@ -131,14 +131,14 @@ final class KeyboardView: UIView {
             let isLetter = c.mode == .letters && s.count == 1 && (s.first?.isLetter ?? false)
             let upper = isLetter && c.shift != .off
             let lower = isLetter && !upper
-            let font: UIFont = s.count > 1 ? (modern ? .systemFont(ofSize: 17) : systemFont)
-                : modern ? KeyLettering.font(for: s, lower: lower)
-                : lower ? .systemFont(ofSize: 25, weight: .light) : .systemFont(ofSize: 23)
+            let look = KeyLettering.look(for: s, lower: lower, bySpace: c.mode == .letters && c.bottom != .url)
+            let font: UIFont = modern ? look.font
+                : s.count > 1 ? systemFont : lower ? .systemFont(ofSize: 25, weight: .light) : .systemFont(ofSize: 23)
             kv.keepsColorWhenPressed = showsCallout(for: kv)
             // iOS 26+ shows the quote keys as curly marks (they still type straight quotes).
             let shown = modern ? (s == "\"" ? "”" : (s == "'" ? "’" : s)) : s
             kv.configure(title: upper ? s.uppercased() : shown, font: font, style: .character, theme: theme,
-                         labelOffset: modern ? (s.count == 1 ? KeyLettering.offset(font, line: KeyLettering.line(for: s)) : 0) : (lower ? -1.5 : 0))
+                         labelOffset: modern ? KeyLettering.offset(font, line: look.line) : (lower ? -1.5 : 0))
         case .shift:
             let symbol = c.shift == .locked ? "capslock.fill" : (c.shift == .on ? "shift.fill" : "shift")
             kv.configure(symbol: symbol, font: systemFont, style: c.shift == .off ? .system : .systemActive, theme: theme)
@@ -588,11 +588,11 @@ final class KeyboardView: UIView {
         keyViews.forEach { $0.setContentHidden(true) }
     }
 
-    /// iOS 26+ puts the keyboard's language on the space bar for a moment when it comes up and when emoji
-    /// closes. Measured on an iPhone with iOS 27: 16pt, shown about 0.8s, then a 0.25s fade.
+    /// iOS 26+ puts the keyboard's language on the space bar for a moment when it's switched to and when emoji
+    /// closes: shown about 0.8s, then a 0.25s fade (measured on an iPhone with iOS 27), in SF Compact at 18pt.
     func flashLanguage(_ name: String) {
         guard metrics.modern, let space = keyViews.first(where: { $0.key.action == .space }) else { return }
-        space.flash(name, font: .systemFont(ofSize: 16), hold: 0.8, fade: 0.25)
+        space.flash(name, font: KeyLettering.font(18), hold: 0.8, fade: 0.25)
     }
 
     // MARK: - Globe

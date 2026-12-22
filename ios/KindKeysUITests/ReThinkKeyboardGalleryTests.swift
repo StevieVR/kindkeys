@@ -598,6 +598,8 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         app.buttons["Next keyboard"].firstMatch.tap()
         sleep(2)
         for title in ["Continue", "Not Now"] where app.buttons[title].exists { app.buttons[title].tap() }
+        // Photographed from outside as it happens: the name is gone again before a test gets to take its own picture.
+        photographSoon("rethink-language")
         report += "back: \(app.switchToReThinkKeyboard())\n"
         shot("4-switched-back")
         save(Data(report.utf8), "touch.txt", folder: "touch")

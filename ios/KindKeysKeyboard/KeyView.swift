@@ -143,6 +143,20 @@ final class KeyView: UIView {
         icon.frame = bounds
     }
 
+    /// Apple's arrow for Next and Continue is narrower and thinner than the symbol: 6.7 x 16pt, and it sits a point left
+    /// of the key's middle and a point and a half above it (hence the empty space on the other sides).
+    private static let nextArrow: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 8.67, height: 19)).image { _ in
+        let arrow = UIBezierPath()
+        arrow.move(to: CGPoint(x: 0.73, y: 0.73))
+        arrow.addLine(to: CGPoint(x: 5.9, y: 8))
+        arrow.addLine(to: CGPoint(x: 0.73, y: 15.27))
+        arrow.lineWidth = 1.46
+        arrow.lineCapStyle = .round
+        arrow.lineJoinStyle = .round
+        UIColor.black.setStroke()
+        arrow.stroke()
+    }.withRenderingMode(.alwaysTemplate)
+
     private func applyColors() {
         let background: UIColor
         var text = theme.textColor
@@ -168,7 +182,7 @@ final class KeyView: UIView {
             }
         case .disabled:
             background = theme.disabledKeyColor
-            text = theme.secondaryText
+            text = theme.disabledText
         }
         // The plain key colour is glass on iOS 26+; pressed, blue and greyed-out keys stay solid.
         let glass = theme.glassKeys && background == theme.keyColor
@@ -180,7 +194,7 @@ final class KeyView: UIView {
         if let name = (isPressed ? pressedSymbolName : nil) ?? symbolName {
             // iOS 26+: shift, delete and the return symbols measure as 19pt regular.
             let config = UIImage.SymbolConfiguration(pointSize: theme.modern ? 19 : 20, weight: theme.modern ? .regular : .light)
-            icon.image = UIImage(systemName: name, withConfiguration: config)
+            icon.image = theme.modern && name == "chevron.right" ? Self.nextArrow : UIImage(systemName: name, withConfiguration: config)
         } else {
             icon.image = nil
         }

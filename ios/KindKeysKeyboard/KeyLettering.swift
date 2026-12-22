@@ -8,22 +8,19 @@ import UIKit
 enum KeyLettering {
     /// A character on its key. Small letters are 25pt and a touch thinner than Regular (which is 458 on the font's own
     /// scale), everything else 23pt with signs raised to stand beside capitals, apart from a few small signs Apple draws
-    /// bigger.
-    static func font(for character: String, lower: Bool) -> UIFont {
-        if lower { return font(25, thickness: 422) }
+    /// bigger. `line` is what it stands on, below the key's middle: the same for all but some signs.
+    /// `bySpace`: one of the keys around the space bar on the letters' page (@ and . for email, # on Twitter's keyboard),
+    /// where those signs aren't bigger. A web address's keyboard has them instead of a space bar, and its . is.
+    static func look(for character: String, lower: Bool, bySpace: Bool) -> (font: UIFont, line: CGFloat) {
+        if lower { return (font(25, thickness: 422), 6.57) }
         switch character {
-        case ".", ":", "_": return font(27)
-        case ",", "#": return font(26.5)
-        default: return font(23, raised: true)
-        }
-    }
-
-    /// The line a character stands on, below the key's middle: the same for all but those bigger signs.
-    static func line(for character: String) -> CGFloat {
-        switch character {
-        case ".", ",", "_": return 9.57
-        case ":", "#": return 7.57
-        default: return 6.57
+        case "." where bySpace: return (font(23), 5.57)
+        case ".", "_": return (font(27), 9.57)
+        case ",": return (font(26.5), 9.57)
+        case ":": return (font(27), 7.57)
+        case "#" where !bySpace: return (font(26.5), 7.57)
+        case ".com": return (font(19), 3.57)
+        default: return (font(23, raised: true), 6.57)
         }
     }
 
