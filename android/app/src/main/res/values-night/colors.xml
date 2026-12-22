@@ -23,6 +23,7 @@
     <color name="gray3">#30343B</color>
     <color name="tile">#262A31</color>
     <color name="tile_ink">#CDD2DA</color>
+    <color name="blue">#8AB4F8</color>
     <color name="danger">#FF6369</color>
     <color name="danger_soft">#24FF6369</color>
     <color name="icon">#C4C7CF</color>

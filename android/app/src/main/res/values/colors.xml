@@ -25,6 +25,7 @@
     <color name="gray3">#DDE1E7</color>       <!-- the other days in the screen time chart -->
     <color name="tile">#EEF0F3</color>        <!-- row icon tiles: one soft grey -->
     <color name="tile_ink">#3C424E</color>    <!-- the symbol on a tile -->
+    <color name="blue">#1A73E8</color>        <!-- the family sign that chooses whose alerts are shown -->
     <color name="danger">#E5484D</color>
     <color name="danger_soft">#1AE5484D</color>
     <color name="icon_bg">#FFFFFF</color>  <!-- the app icon: a black R on white -->

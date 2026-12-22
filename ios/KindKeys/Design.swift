@@ -143,13 +143,11 @@ struct Avatar: View {
     }
 }
 
-/// All children (the Alerts filter): the family sign on the system's soft fill, so it doesn't look like a person
-/// with no picture.
+/// All children (the Alerts filter): the family sign by itself, blue like iOS's own buttons, with nothing behind it.
 struct EveryoneAvatar: View {
     var size: CGFloat = 40
     var body: some View {
-        Circle().fill(Color(uiColor: .secondarySystemFill))
-            .overlay(Image(systemName: "person.2.fill").font(.system(size: size * 0.36, weight: .semibold)).foregroundStyle(Color.ink))
+        Image(systemName: "person.2.fill").font(.system(size: size * 0.54, weight: .medium)).foregroundStyle(Color.blue)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

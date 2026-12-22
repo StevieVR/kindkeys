@@ -248,16 +248,10 @@ fun Context.avatar(name: String?, size: Int = 40, photo: String? = null, bitmap:
     layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
 }
 
-/**
- * All children (the Alerts filter): the family sign on the filter chips' own colour and outline, so it doesn't
- * look like a person with no picture.
- */
+/** All children (the Alerts filter): the family sign by itself, in blue, with nothing behind it. */
 fun Context.everyoneAvatar(size: Int = 40) = FrameLayout(this).apply {
-    background = android.graphics.drawable.GradientDrawable().apply {
-        shape = android.graphics.drawable.GradientDrawable.OVAL
-        setColor(col(R.color.card)); setStroke(dp(1), col(R.color.outline))
-    }
-    addView(glyphView("person.2", col(R.color.ink), size / 2), FrameLayout.LayoutParams(dp(size / 2), dp(size / 2), Gravity.CENTER))
+    val sign = size * 3 / 4
+    addView(glyphView("person.2", col(R.color.blue), sign), FrameLayout.LayoutParams(dp(sign), dp(sign), Gravity.CENTER))
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     minimumWidth = dp(size)
     minimumHeight = dp(size)
