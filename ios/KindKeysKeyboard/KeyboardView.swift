@@ -195,9 +195,12 @@ final class KeyboardView: UIView {
         return best
     }
 
+    /// How far above itself this view takes touches. 0 under the suggestion bar: a tap there is for a word.
+    var reachUp: CGFloat = 40
+
     /// The keyboard takes touches a little beyond its keys too: just above the top row, a tap still means the key below.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        bounds.insetBy(dx: -10, dy: -40).contains(point)
+        bounds.inset(by: UIEdgeInsets(top: -reachUp, left: -10, bottom: -40, right: -10)).contains(point)
     }
 
     /// The key a finger going down here means. Near the edge between two keys, that's the one with the likelier letter:

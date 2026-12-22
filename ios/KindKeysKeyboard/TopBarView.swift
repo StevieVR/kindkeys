@@ -283,7 +283,11 @@ final class TopBarView: UIView {
     /// as the warning appears still goes in rather than being lost.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if banner != nil && !bannerSettled { return nil }
-        return super.hitTest(point, with: event)
+        let hit = super.hitTest(point, with: event)
+        guard banner == nil, hit === self, bounds.width > 0 else { return hit }
+        // Beside, above or below a word still means that word, as on Apple's bar.
+        let word = slotButtons[min(2, max(0, Int(point.x / bounds.width * 3)))]
+        return word.isEnabled ? word : hit
     }
 
     @objc private func hideTapped() { if bannerSettled { onHide?() } }

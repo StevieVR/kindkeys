@@ -96,7 +96,10 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
                         slot.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                         sleep(1)
                     }
-                    report += "tapped suggestion 0: '\(before)' -> '\(field.value as? String ?? "")'\n"
+                    let after = field.value as? String ?? ""
+                    report += "tapped suggestion 0: '\(before)' -> '\(after)'\n"
+                    // The word as typed, kept, and a space after it.
+                    if #available(iOS 26, *) { XCTAssertEqual(after, before + " ", "A tap on a suggestion didn't pick it") }
                     capture("rethink-\(tag)-suggestion-tapped", app)
                 }
                 clearText(app)

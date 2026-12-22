@@ -1040,6 +1040,7 @@ final class KeyboardViewController: UIInputViewController {
         let barHeight = banner != nil ? min(top, view.bounds.height) : min(top, max(0, keysY))
         let barY = max(0, keysY - barHeight)
         topBar.isHidden = top == 0
+        keyboardView.reachUp = top == 0 || banner != nil ? 40 : 0
         topBar.frame = CGRect(x: 0, y: barY, width: m.width, height: barHeight)
         // The warning covers the keys until it's hidden; otherwise key pop-ups rise over the bar.
         if banner != nil {
