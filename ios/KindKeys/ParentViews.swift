@@ -580,7 +580,7 @@ struct SOSRow: View {
 /// What a phone says is off, in a few words (a phone only reports the protections its parent turned on).
 private let protectionOff: [String: String] = [
     "keyboard": "ReThink Keyboard off", "keyboardInUse": "ReThink Keyboard not used for a day", "fullAccess": "Full Access off",
-    "guard": "Message Check off", "usageAccess": "Screen Time Access off", "deviceAdmin": "Uninstall Protection off",
+    "guard": "ReThink Protection off", "usageAccess": "Screen Time Access off", "deviceAdmin": "Uninstall Protection off",
     "location": "Location off", "notifications": "Notifications off", "webFilter": "Website Filter off",
     "incoming": "Incoming Message Check off", "photos": "Photo Checks off", "autoTime": "Automatic Date & Time off",
     "noDebugging": "Developer Options on",
@@ -894,6 +894,8 @@ struct ChildDetailView: View {
     @State private var confirmRemove = false
     @State private var removeError: String?
     @State private var addingPlace = false
+    /// Their phones were just asked where they are: the row says so for a moment.
+    @State private var located = false
     @Environment(\.dismiss) private var dismissPage
     @State private var saving: Task<Void, Never>?
     @State private var editing = false
@@ -984,7 +986,7 @@ struct ChildDetailView: View {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { Task { await remove() } }
         } message: {
-            Text("Their phones are unlinked, and their settings and alerts are deleted.")
+            Text("Their phones are unlinked, and their alerts, screen time and locations are deleted.")
         }
         .alert("Couldn't Remove", isPresented: Binding(get: { removeError != nil }, set: { if !$0 { removeError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -1127,17 +1129,15 @@ struct ChildDetailView: View {
                 let r = policy.wrappedValue.screenTime.routines ?? []
                 SettingsRow(symbol: "calendar.badge.clock", title: "Routines", value: r.isEmpty ? "None" : "\(r.filter(\.enabled).count) on")
             }
+            Toggle(isOn: policy.apps.approveNew) {
+                SettingsRow(symbol: "checkmark.seal.fill", title: "Approve New Apps")
+            }
             NavigationLink { AppsEditor(childId: childId, policy: policy) } label: {
-                SettingsRow(symbol: "square.grid.2x2.fill", title: "Apps",
-                            value: policy.wrappedValue.apps.blocked.isEmpty && policy.wrappedValue.apps.limits.isEmpty ? nil
-                                : "\(policy.wrappedValue.apps.limits.count) limits · \(policy.wrappedValue.apps.blocked.count) blocked")
+                SettingsRow(symbol: "square.grid.2x2.fill", title: "App Limits & Blocking", value: appRules(policy.wrappedValue.apps))
             }
             NavigationLink { CategoryLimitsEditor(childId: childId, policy: policy) } label: {
                 let n = policy.wrappedValue.apps.categoryLimits?.count ?? 0
-                SettingsRow(symbol: "square.stack.3d.up.fill", title: "Category Limits", value: n == 0 ? nil : n == 1 ? "1 limit" : "\(n) limits")
-            }
-            Toggle(isOn: policy.apps.approveNew) {
-                SettingsRow(symbol: "checkmark.seal.fill", title: "Approve New Apps")
+                SettingsRow(symbol: "square.stack.3d.up.fill", title: "Category Limits", value: n == 0 ? "None" : n == 1 ? "1 limit" : "\(n) limits")
             }
             NavigationLink { WebEditor(policy: policy) } label: {
                 SettingsRow(symbol: "safari.fill", title: "Websites",
@@ -1151,6 +1151,14 @@ struct ChildDetailView: View {
         } header: {
             Text("Limits")
         }
+    }
+
+    /// "2 limits · 1 blocked", or nothing while there are none.
+    private func appRules(_ apps: Policy.Apps) -> String? {
+        var out: [String] = []
+        if !apps.limits.isEmpty { out.append(apps.limits.count == 1 ? "1 limit" : "\(apps.limits.count) limits") }
+        if !apps.blocked.isEmpty { out.append("\(apps.blocked.count) blocked") }
+        return out.isEmpty ? nil : out.joined(separator: " · ")
     }
 
     private func activity(_ child: Child) -> some View {
@@ -1231,7 +1239,7 @@ struct ChildDetailView: View {
                 } else {
                     Text("No location yet. \(d.child.name)'s phone will ask them to allow it.").foregroundStyle(.secondary)
                 }
-                Button { Task { await locate(d) } } label: { SettingsRow(symbol: "location.magnifyingglass", title: "Update Location Now") }
+                Button { Task { await locate(d) } } label: { SettingsRow(symbol: "location.magnifyingglass", title: "Update Location Now", value: located ? "Sent" : nil) }
                 Toggle(isOn: Binding(get: { policy.wrappedValue.location.placeAlerts ?? true }, set: { policy.wrappedValue.location.placeAlerts = $0 })) {
                     SettingsRow(symbol: "mappin.and.ellipse", title: "Arrive & Leave Alerts")
                 }
@@ -1297,9 +1305,15 @@ struct ChildDetailView: View {
 
     private func locate(_ d: ChildDetail) async {
         guard let token = model.token else { return }
-        for device in d.child.devices ?? [] {
-            try? await model.api.call("POST", "/v1/devices/\(device.id)/commands", token: token, json: ["kind": "locate"])
+        var sent = false
+        for device in d.child.devices ?? [] where !device.isComputer {
+            if (try? await model.api.call("POST", "/v1/devices/\(device.id)/commands", token: token, json: ["kind": "locate"])) != nil { sent = true }
         }
+        UINotificationFeedbackGenerator().notificationOccurred(sent ? .success : .error)
+        guard sent else { return }
+        located = true
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        located = false
     }
 
     /// Removes the child, then closes their page (back to Family, where their row slides away).
@@ -1363,8 +1377,8 @@ struct DeviceDetailView: View {
     @State private var unlinkError: String?
 
     private let labels: [String: String] = [
-        "keyboard": "ReThink Keyboard", "keyboardInUse": "Keyboard In Use", "fullAccess": "Keyboard Full Access", "guard": "Message Check",
-        "usageAccess": "Screen Time Access", "deviceAdmin": "Uninstall Protection", "location": "Location Access",
+        "keyboard": "ReThink Keyboard", "keyboardInUse": "Keyboard In Use", "fullAccess": "Full Access", "guard": "ReThink Protection",
+        "usageAccess": "Screen Time Access", "deviceAdmin": "Uninstall Protection", "location": "Location",
         "notifications": "Notifications", "webFilter": "Website Filter", "incoming": "Incoming Message Check", "photos": "Photo Checks",
         "autoTime": "Automatic Date & Time", "noDebugging": "Developer Options Off",
     ]
@@ -1374,9 +1388,10 @@ struct DeviceDetailView: View {
             Section {
                 TextField("Name", text: $device.name).onSubmit { Task { await rename() } }
                 LabeledContent("Model", value: device.model ?? (device.isComputer ? "Computer" : device.isIPhone ? "iPhone" : "Android phone"))
-                if let os = device.osVersion { LabeledContent("System", value: os) }
+                if let os = device.osVersion { LabeledContent("Software", value: os) }
+                if let v = device.appVersion { LabeledContent("ReThink", value: v) }
                 if let b = device.status?.battery {
-                    LabeledContent("Battery", value: "\(Int(b * 100))%\(device.status?.charging == true ? ", charging" : "")")
+                    LabeledContent("Battery", value: "\(Int(b * 100))%\(device.status?.charging == true ? " · Charging" : "")")
                 }
                 LabeledContent(device.isComputer ? "Last Checked" : "Last Seen", value: agoText(ms: device.lastSeen))
                 if let used = device.status?.keyboardUsedAt {
@@ -1385,7 +1400,7 @@ struct DeviceDetailView: View {
                 LabeledContent("Linked", value: dateFrom(ms: device.createdAt).formatted(date: .abbreviated, time: .omitted))
             }
             if let p = device.status?.protections, !p.isEmpty {
-                Section("Protection") {
+                Section {
                     ForEach(p.keys.sorted(), id: \.self) { k in
                         HStack {
                             Text(labels[k] ?? k)
@@ -1394,6 +1409,10 @@ struct DeviceDetailView: View {
                                 .foregroundStyle(p[k] == true ? Color.ink : Color.red)
                         }
                     }
+                } header: {
+                    Text("Protections")
+                } footer: {
+                    Text("You're told if one of these is turned off.")
                 }
             }
             if !device.isComputer { Section {
@@ -1403,7 +1422,7 @@ struct DeviceDetailView: View {
                             // The lock closes or opens with the switch.
                             SettingsIcon(symbol: device.locked ? "lock.fill" : "lock.open.fill")
                                 .contentTransition(.symbolEffect(.replace))
-                            Text("Lock Phone Now")
+                            Text("Lock Phone")
                         }
                         .animation(.default, value: device.locked)
                     }
@@ -1412,7 +1431,7 @@ struct DeviceDetailView: View {
                 Button { Task { await command("locate") } } label: { Label("Update Location", systemImage: "location.fill") }
             } footer: {
                 if let sent { Text(sent).transition(.opacity) }
-                else if device.isIPhone { Text("To lock an iPhone, use Downtime in Apple's Screen Time.") }
+                else { Text(device.isIPhone ? "To lock an iPhone, use Downtime in Apple's Screen Time." : "Calls still ring while it's locked.") }
             }
             .animation(.smooth, value: sent) }
             Section {
@@ -1422,7 +1441,8 @@ struct DeviceDetailView: View {
                         Button("Cancel", role: .cancel) {}
                         Button("Unlink", role: .destructive) { Task { await unlink() } }
                     } message: {
-                        Text(device.isComputer ? "ReThink on this computer stops checking for you." : "ReThink on this phone stops reporting to you.")
+                        Text(device.isComputer ? "It stops checking the iPhone until it's linked again."
+                             : "Its alerts, limits and location stop. To link it again, you'll need it in your hands and a new code.")
                     }
             }
         }

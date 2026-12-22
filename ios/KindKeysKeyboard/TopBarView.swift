@@ -151,7 +151,7 @@ final class TopBarView: UIView {
             messageLabel.text = banner.message
             messageLabel.textColor = theme.dark ? UIColor(white: 1, alpha: 0.72) : UIColor(white: 0, alpha: 0.62)
             deleteButton.isHidden = banner.kind == .wellbeing
-            styleButtons(hideTitle: banner.kind == .confirm ? "Keep editing" : "Hide")
+            styleButtons(hideTitle: banner.kind == .confirm ? "Keep Editing" : "Hide")
         }
         setNeedsLayout()
     }

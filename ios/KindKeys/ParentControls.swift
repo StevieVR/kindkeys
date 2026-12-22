@@ -424,6 +424,8 @@ struct ParentSettingsTab: View {
     @EnvironmentObject private var model: AppModel
     @State private var invite: String?
     @State private var joining = false
+    @State private var removing: ParentInfo?
+    @State private var removeError: String?
     @State private var confirmSignOut = false
     @State private var deleting = false
     @State private var notifications = SharedStore.shared.parentNotifications
@@ -461,7 +463,15 @@ struct ParentSettingsTab: View {
                 PasscodeSection()
                 Section {
                     ForEach(model.family?.parents ?? []) { p in
-                        LabeledContent(p.id == model.family?.me.id ? "\(p.name) (You)" : p.name, value: p.role == "organiser" ? "Organiser" : "Parent")
+                        let row = LabeledContent(p.id == model.family?.me.id ? "\(p.name) (You)" : p.name, value: p.role == "organiser" ? "Organiser" : "Parent")
+                        // The organiser can remove another parent.
+                        if model.family?.me.role == "organiser", p.id != model.family?.me.id {
+                            Menu {
+                                Button("Remove from Family", systemImage: "person.badge.minus", role: .destructive) { removing = p }
+                            } label: {
+                                row.foregroundStyle(Color.primary, Color.secondary).contentShape(Rectangle())
+                            }
+                        } else { row }
                     }
                     Button { Task { await makeInvite() } } label: { SettingsRow(symbol: "person.badge.plus", title: "Invite a Parent") }
                     if let invite {
@@ -478,28 +488,14 @@ struct ParentSettingsTab: View {
                 }
                 Section {
                     Toggle(isOn: $notifications) {
-                        SettingsRow(symbol: "bell.badge.fill", title: "Notifications")
+                        SettingsRow(symbol: "bell.badge.fill", title: "Alerts and Requests")
                     }
                     .onChange(of: notifications) { on in
                         if on { Task { await model.askForNotifications(); notifications = SharedStore.shared.parentNotifications } }
                         else { SharedStore.shared.parentNotifications = false }
                     }
-                    // Light, dark, or as the iPhone is set (as Display & Brightness has it).
-                    Picker(selection: $appearance) {
-                        Text("Automatic").tag("system")
-                        Text("Light").tag("light")
-                        Text("Dark").tag("dark")
-                    } label: {
-                        SettingsRow(symbol: "circle.lefthalf.filled", title: "Appearance")
-                    }
-                    .onChange(of: appearance) {
-                        // Once the choices' menu has closed, so it isn't in the picture that fades away.
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 300_000_000)
-                            Appearance.apply(animated: true)
-                        }
-                    }
-                    .accessibilityIdentifier("settings.appearance")
+                } header: {
+                    Text("Notifications")
                 }
                 if let me = model.family?.me {
                     Section {
@@ -517,6 +513,24 @@ struct ParentSettingsTab: View {
                     }
                 }
                 Section {
+                    // Light, dark, or as the iPhone is set (as Display & Brightness has it).
+                    Picker(selection: $appearance) {
+                        Text("Automatic").tag("system")
+                        Text("Light").tag("light")
+                        Text("Dark").tag("dark")
+                    } label: {
+                        SettingsRow(symbol: "circle.lefthalf.filled", title: "Appearance")
+                    }
+                    .onChange(of: appearance) {
+                        // Once the choices' menu has closed, so it isn't in the picture that fades away.
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 300_000_000)
+                            Appearance.apply(animated: true)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.appearance")
+                }
+                Section {
                     if let policyURL = URL(string: model.api.base + "/privacy.html"), policyURL.scheme?.hasPrefix("http") == true {
                         Link(destination: policyURL) { SettingsRow(symbol: "hand.raised.fill", title: "Privacy Policy") }
                     }
@@ -530,6 +544,11 @@ struct ParentSettingsTab: View {
                     Text("Privacy")
                 } footer: {
                     ErrorText(message: exportError)
+                }
+                if let site = URL(string: model.api.base + "/dashboard"), site.scheme?.hasPrefix("http") == true {
+                    Section("Parent Website") {
+                        Link(destination: site) { SettingsRow(symbol: "globe", title: "Open Parent Website") }
+                    }
                 }
                 Section {
                     Button("Sign Out") { confirmSignOut = true }
@@ -547,6 +566,17 @@ struct ParentSettingsTab: View {
             .alert("Sign Out of ReThink?", isPresented: $confirmSignOut) {
                 Button("Cancel", role: .cancel) {}
                 Button("Sign Out", role: .destructive) { model.signOut() }
+            }
+            .alert("Remove \(removing?.name ?? "This Parent")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { p in
+                Button("Cancel", role: .cancel) {}
+                Button("Remove", role: .destructive) { Task { await remove(p) } }
+            } message: { _ in
+                Text("They won't see your children in ReThink any more. They keep their own account.")
+            }
+            .alert("Couldn't Remove", isPresented: Binding(get: { removeError != nil }, set: { if !$0 { removeError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(removeError ?? "")
             }
             .sheet(isPresented: $joining) { JoinFamilyView() }
             .sheet(isPresented: $deleting) { DeleteAccountView() }
@@ -584,6 +614,17 @@ struct ParentSettingsTab: View {
             exporting = true
         } catch {
             exportError = error.localizedDescription
+        }
+    }
+
+    private func remove(_ p: ParentInfo) async {
+        guard let token = model.token else { return }
+        do {
+            try await model.api.call("DELETE", "/v1/family/parents/\(p.id)", token: token)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            await model.refreshFamily()
+        } catch {
+            removeError = error.localizedDescription
         }
     }
 

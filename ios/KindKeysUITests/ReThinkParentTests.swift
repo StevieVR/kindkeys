@@ -150,6 +150,7 @@ final class ReThinkParentTests: XCTestCase {
         app.tabBars.buttons["Settings"].tap()
         sleep(1)
         let appearance = app.buttons["settings.appearance"].firstMatch
+        if !appearance.waitForExistence(timeout: 3) { app.swipeUp(); sleep(1) } // it's below the emails
         if appearance.waitForExistence(timeout: 5) {
             press(appearance)
             sleep(1)
@@ -175,6 +176,7 @@ final class ReThinkParentTests: XCTestCase {
         familyTop()
         app.tabBars.buttons["Settings"].tap()
         sleep(1)
+        if !appearance.waitForExistence(timeout: 3) { app.swipeUp(); sleep(1) } // it's below the emails
         if appearance.waitForExistence(timeout: 5) {
             press(appearance)
             sleep(1)

@@ -574,20 +574,15 @@ class ParentActivity : IosActivity() {
                 icon = icon("calendar.clock"), chevron = true) { flushSave(); open { routinesPage(c, policy) } }
         }
 
-        p.section("Activity") {
-            row("Timeline", sub = "Their day, hour by hour", icon = icon("timeline"), chevron = true) { open { timelinePage(c, false) } }
-            row("Web & YouTube History", sub = "Websites, videos and searches", icon = icon("clock.arrow"), chevron = true) { open { historyPage(c, "site") } }
-        }
-
         val apps = policy.getJSONObject("apps")
         p.section("Apps") {
-            toggle("Ask to Use New Apps", apps.optBoolean("approveNew"), icon("checkmark.seal")) { apps.put("approveNew", it); save() }
+            toggle("Approve New Apps", apps.optBoolean("approveNew"), icon("checkmark.seal")) { apps.put("approveNew", it); save() }
             row("App Limits & Blocking", value = listOfNotNull(
-                apps.optJSONObject("limits")?.length()?.takeIf { it > 0 }?.let { "$it limited" },
+                apps.optJSONObject("limits")?.length()?.takeIf { it > 0 }?.let { limitsWords(it) },
                 apps.optJSONArray("blocked")?.length()?.takeIf { it > 0 }?.let { "$it blocked" },
             ).joinToString(" · "), icon = icon("square.grid"), chevron = true) { open { appsPage(c, policy) } }
             val cats = apps.optJSONObject("categoryLimits")?.length() ?: 0
-            row("Category Limits", value = if (cats > 0) "$cats limited" else "None", icon = icon("shapes"), chevron = true) { open { categoryPage(c, policy) } }
+            row("Category Limits", value = if (cats > 0) limitsWords(cats) else "None", icon = icon("shapes"), chevron = true) { open { categoryPage(c, policy) } }
         }
 
         val web = policy.getJSONObject("web")
@@ -601,6 +596,11 @@ class ParentActivity : IosActivity() {
             if (!web.optBoolean("allowListOnly")) row("Never Allow", value = web.optJSONArray("blocked")?.length()?.toString(), chevron = true) { open { hostsPage(c, policy, "blocked") } }
             toggle("Worrying Searches", web.optBoolean("searchAlerts", true), icon("magnifyingglass")) { web.put("searchAlerts", it); save() }
             toggle("Keep History", web.optBoolean("history", true), icon("clock.arrow"), sub = "Websites, YouTube videos and searches") { web.put("history", it); save() }
+        }
+
+        p.section("Activity") {
+            row("Timeline", sub = "Their day, hour by hour", icon = icon("timeline"), chevron = true) { open { timelinePage(c, false) } }
+            row("Web & YouTube History", sub = "Websites, videos and searches", icon = icon("clock.arrow"), chevron = true) { open { historyPage(c, "site") } }
         }
 
         val kb = policy.getJSONObject("keyboard")
@@ -624,6 +624,12 @@ class ParentActivity : IosActivity() {
                     showOnMap(JSONObject().put("focus", id))
                 }
                 row("Location History", sub = "Where they've been, the last 7 days", icon = icon("safari"), chevron = true) { open { timelinePage(c, true) } }
+                action("Update Location Now", icon = icon("location")) {
+                    val phones = (0 until devices.length()).map { devices.getJSONObject(it) }.filter { it.optString("platform") != "computer" }
+                    call({ a, t -> phones.forEach { a.post("/v1/devices/${it.getString("id")}/commands", t, JSONObject().put("kind", "locate")) }; JSONObject() }) {
+                        toast("Sent. The map updates when $name's phone answers.", "location")
+                    }
+                }
                 toggle("Arrive & Leave Alerts", loc.optBoolean("placeAlerts", true), icon("mappin")) { loc.put("placeAlerts", it); save() }
                 val places = loc.optJSONArray("places") ?: JSONArray().also { loc.put("places", it) }
                 for (i in 0 until places.length()) {
@@ -660,6 +666,8 @@ class ParentActivity : IosActivity() {
             }
         }
     }
+
+    private fun limitsWords(n: Int) = if (n == 1) "1 limit" else "$n limits"
 
     private fun schedule(p: Page, title: String, symbol: String, s: JSONObject, save: () -> Unit, redraw: () -> Unit) {
         // Under the "Limits" heading the daily limits group has, without one of its own.
@@ -1252,14 +1260,25 @@ class ParentActivity : IosActivity() {
         val status = dev.optJSONObject("status") ?: JSONObject()
         val p = page(Page(this, dev.optString("name"), back = { backTo { childPage(childId, returning = true) } }))
         p.section("About") {
-            row("Type", value = if (computer) "Computer" else if (android) "Android" else "iPhone")
+            row("Name", value = dev.optString("name"), chevron = true) {
+                val field = outlinedField("Name", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, dev.optString("name"))
+                iosAlert("Name", null, listOf(AlertButton("Cancel", AlertButton.CANCEL), AlertButton("Save") {
+                    val new = field.text.toString().trim().take(60)
+                    if (new.isNotEmpty() && new != dev.optString("name")) call({ a, t -> a.patch("/v1/devices/$id", t, JSONObject().put("name", new)) }) {
+                        dev.put("name", new)
+                        backTo { deviceDetail(dev, child) }
+                    }
+                }), listOf(field))
+            }
             if (computer) row("Checks", value = "${child.optString("name")}'s iPhone")
-            if (!dev.isNull("model")) row("Model", value = dev.optString("model"))
+            row("Model", value = dev.str("model") ?: if (computer) "Computer" else if (android) "Android phone" else "iPhone")
             if (!dev.isNull("osVersion")) row("Software", value = dev.optString("osVersion"))
             if (!dev.isNull("appVersion")) row("ReThink", value = dev.optString("appVersion"))
+            if (status.has("battery")) row("Battery", value = "${(status.optDouble("battery") * 100).toInt()}%" + if (status.optBoolean("charging")) " · Charging" else "")
             row(if (computer) "Last Checked" else "Last Seen", value = ago(dev.optLong("lastSeen")))
             if (status.has("keyboardUsedAt")) row("Keyboard Last Used", value = ago(status.optLong("keyboardUsedAt")))
-            if (status.has("battery")) row("Battery", value = "${(status.optDouble("battery") * 100).toInt()}%" + if (status.optBoolean("charging")) " · Charging" else "")
+            if (dev.optLong("createdAt") > 0) row("Linked", value = Instant.ofEpochMilli(dev.optLong("createdAt")).atZone(ZoneId.systemDefault()).toLocalDate()
+                .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
         }
         val pr = status.optJSONObject("protections")
         if (pr != null && pr.length() > 0) p.section("Protections", "You're told if one of these is turned off.") {
@@ -1269,24 +1288,31 @@ class ParentActivity : IosActivity() {
                 r.addView(glyphView(if (on) "checkmark" else "xmark", col(if (on) R.color.ink else R.color.danger), 20))
             }
         }
-        if (!computer) p.section(footer = if (android) "Calls still ring while it's locked." else null) {
+        // Says plainly when the phone will do it: an iPhone gets nothing from ReThink until ReThink opens on it, and a
+        // phone that's been away gets it when it's back.
+        fun sent(does: String) = when {
+            !android -> "Sent. The iPhone $does when ReThink next opens on it."
+            System.currentTimeMillis() - dev.optLong("lastSeen") > 10 * 60_000 -> "Sent. It was last seen ${ago(dev.optLong("lastSeen")).lowercase()}, so it $does when it's next online."
+            else -> "Sent. The phone $does in a moment."
+        }
+        if (!computer) p.section(footer = if (android) "Calls still ring while it's locked." else "To lock an iPhone, use Downtime in Apple's Screen Time.") {
             if (android) toggle("Lock Phone", dev.optBoolean("locked"), icon("lock")) { on ->
                 call({ a, t -> a.post("/v1/devices/$id/lock", t, JSONObject().put("locked", on)) }) { dev.put("locked", on) }
             }
             action("Play Sound", icon = icon("speaker.wave")) {
                 call({ a, t -> a.post("/v1/devices/$id/commands", t, JSONObject().put("kind", "ring")) }) {
-                    toast("${dev.optString("name")} will play a sound when it next checks in, usually within a few minutes.", "speaker.wave")
+                    toast(sent("plays the sound"), "speaker.wave")
                 }
             }
             action("Update Location", icon = icon("location")) {
                 call({ a, t -> a.post("/v1/devices/$id/commands", t, JSONObject().put("kind", "locate")) }) {
-                    toast("The phone will send its location when it next checks in.", "location")
+                    toast(sent("sends its location"), "location")
                 }
             }
         }
         p.section {
             action(if (computer) "Unlink This Computer" else "Unlink This Phone", destructive = true) {
-                iosAlert("Unlink ${dev.optString("name")}?", if (computer) "It stops checking ${child.optString("name")}'s iPhone until it's linked again." else "It stops applying ${child.optString("name")}'s rules and sending alerts until it's linked again.", listOf(
+                iosAlert("Unlink ${dev.optString("name")}?", if (computer) "It stops checking ${child.optString("name")}'s iPhone until it's linked again." else "Its alerts, limits and location stop. To link it again, you'll need it in your hands and a new code.", listOf(
                     AlertButton("Cancel", AlertButton.CANCEL),
                     AlertButton("Unlink", AlertButton.DESTRUCTIVE) { call({ a, t -> a.delete("/v1/devices/$id", t) }) { backTo { childPage(childId) } } },
                 ))
@@ -1396,13 +1422,12 @@ class ParentActivity : IosActivity() {
     private var justRead = -1L
 
     private fun alertsTab() {
-        val p = page(Page(this, "Alerts", tabs = tabs(), action = if (unreadCount(null) > 0) "Read All" to { readAll(null) } else null))
+        val p = page(Page(this, "Alerts", tabs = tabs()))
         alertList(p, null)
     }
 
     private fun alertsPage(childId: String) {
-        val p = page(Page(this, "Alerts", back = { backTo { childPage(childId, returning = true) } },
-            action = if (unreadCount(childId) > 0) "Read All" to { readAll(childId) } else null))
+        val p = page(Page(this, "Alerts", back = { backTo { childPage(childId, returning = true) } }))
         alertList(p, childId)
     }
 
@@ -1418,14 +1443,6 @@ class ParentActivity : IosActivity() {
     }
 
     private fun redrawAlerts(childId: String?) = if (childId != null) redo { alertsPage(childId) } else render(keepScroll = true)
-
-    private fun readAll(childId: String?) {
-        call({ api, t -> api.post("/v1/alerts/read", t, if (childId != null) JSONObject().put("childId", childId) else JSONObject()) }) {
-            alertsOf(childId).forEach { it.put("seen", true) }
-            toast("All Marked as Read", "checkmark.all", aboveTabs = childId == null)
-            redrawAlerts(childId)
-        }
-    }
 
     private fun alertList(p: Page, childId: String?) {
         val all = alertsOf(childId)
@@ -1850,7 +1867,10 @@ class ParentActivity : IosActivity() {
                 row(pa.optString("name") + if (mine) " (You)" else "", value = if (pa.optString("role") == "organiser") "Organiser" else "Parent",
                     onClick = if (organiser && !mine) ({
                         iosMenu(pa.optString("name"), listOf("Remove from Family"), destructive = setOf(0)) {
-                            call({ a, t -> a.delete("/v1/family/parents/${pa.getString("id")}", t) }) { refresh() }
+                            iosAlert("Remove ${pa.optString("name")}?", "They won't see your children in ReThink any more. They keep their own account.", listOf(
+                                AlertButton("Cancel", AlertButton.CANCEL),
+                                AlertButton("Remove", AlertButton.DESTRUCTIVE) { call({ a, t -> a.delete("/v1/family/parents/${pa.getString("id")}", t) }) { refresh() } },
+                            ))
                         }
                     }) else null)
             }
@@ -1906,7 +1926,7 @@ class ParentActivity : IosActivity() {
         }
         p.section {
             action("Sign Out") {
-                iosAlert("Sign Out?", null, listOf(AlertButton("Cancel", AlertButton.CANCEL), AlertButton("Sign Out", AlertButton.DESTRUCTIVE) { signOut(remote = true) }))
+                iosAlert("Sign Out of ReThink?", null, listOf(AlertButton("Cancel", AlertButton.CANCEL), AlertButton("Sign Out", AlertButton.DESTRUCTIVE) { signOut(remote = true) }))
             }
             action("Delete Account", destructive = true) { deleteAccount() }
         }

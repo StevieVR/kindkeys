@@ -53,7 +53,9 @@ final class ReThinkShowcaseTests: XCTestCase {
         // The same in dark mode, chosen in Settings › Appearance.
         app.tabBars.buttons["Settings"].tap()
         sleep(1)
-        press(app.buttons["settings.appearance"].firstMatch)
+        let appearance = app.buttons["settings.appearance"].firstMatch
+        if !appearance.waitForExistence(timeout: 3) { app.swipeUp(); sleep(1) } // it's below the emails
+        press(appearance)
         let dark = app.buttons["Dark"].firstMatch
         XCTAssertTrue(dark.waitForExistence(timeout: 5), "the Dark choice")
         dark.tap()

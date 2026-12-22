@@ -26,7 +26,7 @@ struct FamilySearchView: View {
     private static let childSettings: [Entry] = [
         Entry("Daily Limits & Downtime", "hourglass", "screen time limit bedtime downtime schedule hours"),
         Entry("Give Extra Time Today", "hourglass.badge.plus", "bonus more time"),
-        Entry("Apps", "square.grid.2x2.fill", "app blocking block limit"),
+        Entry("App Limits & Blocking", "square.grid.2x2.fill", "apps app blocking block limit"),
         Entry("Category Limits", "square.stack.3d.up.fill", "games social video"),
         Entry("Approve New Apps", "checkmark.seal.fill", "install new app"),
         Entry("Websites", "safari.fill", "website filter block adult sites internet"),
@@ -54,7 +54,7 @@ struct FamilySearchView: View {
         Entry("Notifications", "bell.badge.fill", "alerts push sounds", .settings),
         Entry("Appearance", "circle.lefthalf.filled", "dark mode light theme colour color", .settings),
         Entry("Emails", "envelope.fill", "weekly email alert email", .settings),
-        Entry("Invite a Parent", "person.badge.plus", "family partner add parent", .settings),
+        Entry("Invite a Parent", "person.badge.plus", "family partner add remove parent", .settings),
         Entry("Join a Family", "person.2.fill", "family code", .settings),
         Entry("Privacy Policy", "hand.raised.fill", "privacy terms", .settings),
         Entry("Download My Family's Data", "square.and.arrow.down.fill", "export data", .settings),
