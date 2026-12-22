@@ -3,7 +3,7 @@ on: { push: { branches: [lettering-test] } }
 permissions: { contents: read }
 jobs:
   measure:
-    runs-on: xcode-27
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
