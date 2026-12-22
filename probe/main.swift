@@ -43,18 +43,12 @@ func compact(_ size: CGFloat, _ weight: CGFloat, capitalsForms: Bool) -> UIFont?
     return UIFont(descriptor: d, size: size)
 }
 print("iOS", UIDevice.current.systemVersion)
-if let f = compact(25, 0, capitalsForms: false) {
-    print("axes", CTFontCopyVariationAxes(f as CTFont) as Any)
-    print("values", CTFontCopyVariation(f as CTFont) as Any)
-    let axis = 0x77676874 // 'wght'
-    for value in stride(from: 300, through: 400, by: 10) {
-        let d = f.fontDescriptor.addingAttributes([UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [NSNumber(value: axis): NSNumber(value: value)]])
-        report("axis \(value)", UIFont(descriptor: d, size: 25))
-    }
-    for value in [-0.05, -0.1, -0.15, -0.2, -0.25, -0.3] {
-        let d = f.fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: value]])
-        report("trait \(value)", UIFont(descriptor: d, size: 25))
-    }
-    report("regular", f)
+func drawn(_ size: CGFloat, _ axes: [Int: Double]) -> UIFont? {
+    guard let f = compact(size, 0, capitalsForms: false) else { return nil }
+    let values = Dictionary(uniqueKeysWithValues: axes.map { (NSNumber(value: $0.key), NSNumber(value: $0.value)) })
+    return UIFont(descriptor: f.fontDescriptor.addingAttributes([UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): values]), size: size)
 }
-if let f = compact(25, -0.4, capitalsForms: false) { report("light", f) }
+let weight = 0x77676874, optical = 0x6F70737A, grade = 0x47524144
+for w in stride(from: 400.0, through: 460, by: 5) { if let f = drawn(25, [weight: w]) { report("w\(Int(w))", f) } }
+for w in [420.0, 435, 457.9] { for g in [400.0, 500, 700, 1000] { for o in [19.0, 20] { if let f = drawn(25, [weight: w, grade: g, optical: o]) { report("w\(w) g\(Int(g)) o\(Int(o))", f) } } } }
+for size in [24, 24.25, 24.5, 24.75, 25] as [CGFloat] { if let f = compact(size, 0, capitalsForms: false) { report("regular \(size)", f) } }
