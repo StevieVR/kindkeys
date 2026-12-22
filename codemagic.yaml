@@ -6,7 +6,7 @@
 # Choose the parts with the variables below; they can be changed when starting a build:
 #   FLOW       walk through ReThink: linking, typing, the warning, the parent being told (about 3 min)
 #   PICTURES   ReThink's keyboard on every kind of text box: none, light, or "light and dark" (5 min a look)
-#   REFERENCE  Apple's own keyboard again, light and dark (about 5 min)
+#   REFERENCE  Apple's own keyboard again, light and dark: none, typing (filmed, 5 min) or all (15 min)
 #   HEIGHTS    the keyboard's height, its pop-ups and its suggestion bar
 #   IPA        the app file for the phone (about 2 min)
 #   TRY        afterwards, leave the simulator on screen to use by hand over VNC (see iphone-try below)
@@ -23,7 +23,7 @@ workflows:
       vars:
         FLOW: "true"
         PICTURES: "none"
-        REFERENCE: "false"
+        REFERENCE: none
         HEIGHTS: "false"
         IPA: "false"
         ZIP: "true"
@@ -58,7 +58,7 @@ workflows:
       vars:
         FLOW: "false"
         PICTURES: "none"
-        REFERENCE: "false"
+        REFERENCE: none
         HEIGHTS: "false"
         IPA: "false"
         TRY: "true"
@@ -82,7 +82,7 @@ workflows:
       vars:
         FLOW: "false"
         PICTURES: "none"
-        REFERENCE: "false"
+        REFERENCE: none
         HEIGHTS: "false"
         IPA: "true"
     scripts:

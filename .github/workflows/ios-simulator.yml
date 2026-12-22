@@ -24,9 +24,13 @@ on:
           - light and dark
         default: none
       reference:
-        description: Photograph Apple's own keyboard again (light and dark)
-        type: boolean
-        default: false
+        description: Photograph Apple's own keyboard again (light and dark), or only film it being typed on
+        type: choice
+        options:
+          - none
+          - typing
+          - all
+        default: none
       heights:
         description: Check the keyboard's height, its pop-ups and its suggestion bar
         type: boolean

@@ -152,13 +152,15 @@ final class AppleKeyboardReferenceTests: XCTestCase {
         save(Data(report.utf8), "\(tag)-bars.txt")
     }
 
-    /// The line Apple's keyboard draws behind a swiping finger, and what it types: hold/<tag>-apple-swipe-*.png.
-    func testAppleSwipe() throws {
+    /// What only shows while typing: the line Apple's keyboard draws behind a swiping finger, the letter that pops up over
+    /// a held key, and the suggestion bar's words in boxes set up in different ways (reference/<tag>-typed-*.png). The
+    /// line and the pop-ups are gone before a test can take a picture: they're in the film (apple-<tag>.mp4).
+    func testAppleTyping() throws {
         let tag = env["RETHINK_REFERENCE_TAG"] ?? "light"
         let app = XCUIApplication()
-        app.launchArguments = ["-keyboardGallery"]
+        app.launchArguments = ["-keyboardGallery", "-keyboardBars"]
         app.launch()
-        let box = app.textFields["gallery.default"]
+        let box = app.textFields["gallery.plain"]
         guard box.waitForExistence(timeout: 10) else { return }
         box.tap()
         let keyboard = app.keyboards.firstMatch
@@ -178,10 +180,24 @@ final class AppleKeyboardReferenceTests: XCTestCase {
         sleep(1)
         report += "after delete: '\(box.value as? String ?? "")'\n"
         let loop = "poiuytrewqasdfghjklmnbvcxzasdfghjkl".compactMap { places[$0] }
-        photographSoon("\(tag)-apple-swipe")
-        _ = Finger.move(along: Array(repeating: loop, count: 5).flatMap { $0 }, seconds: 12.5)
+        _ = Finger.move(along: loop + loop, seconds: 5)
         sleep(1)
-        save(Data(report.utf8), "\(tag)-swipe.txt")
+
+        // Held keys that have no accents to offer, at both edges and in the middle; the first with capitals on.
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        func at(_ c: Character) -> XCUICoordinate? { places[c].map { origin.withOffset(CGVector(dx: $0.x, dy: $0.y)) } }
+        app.textFields["gallery.spell-off"].tap()
+        sleep(1)
+        for c in "qphv" { at(c)?.press(forDuration: 1.2) }
+
+        for name in ["correct-off", "spell-off", "code", "ascii", "email-name"] {
+            app.textFields["gallery.\(name)"].tap()
+            sleep(1)
+            for c in "helo" { at(c)?.tap() }
+            sleep(1)
+            save(XCUIScreen.main.screenshot().pngRepresentation, "\(tag)-typed-\(name).png")
+        }
+        save(Data(report.utf8), "\(tag)-typing.txt")
     }
 
     private func tap(_ labels: [String], in keyboard: XCUIElement) {

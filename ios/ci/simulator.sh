@@ -5,7 +5,8 @@
 #   FLOW=true          walk through ReThink: linking, typing, the warning, the parent being told (default)
 #   PICTURES=light     photograph ReThink's keyboard on every kind of text box: none (default), light,
 #                      or "light and dark"
-#   REFERENCE=true     photograph Apple's own keyboard again (light and dark)
+#   REFERENCE=all      photograph Apple's own keyboard again (light and dark); typing: only film it being typed
+#                      on (swiped words, held keys); none (default)
 #   HEIGHTS=true       check the keyboard's height, its pop-ups and its suggestion bar
 #   SHOWCASE=true      photograph the parent's screens with a made-up family, for the website (showcase-*.png)
 #   SHOWCASE_LOOK=dark with Showcase, the walk-through's child iPhone in this look (light or dark), at 9:41
@@ -22,7 +23,8 @@ ROOT=$(pwd)
 export OUT="$ROOT/out"
 FLOW=${FLOW:-true}
 PICTURES=${PICTURES:-none}
-REFERENCE=${REFERENCE:-false}
+REFERENCE=${REFERENCE:-none}
+[ "$REFERENCE" = false ] && REFERENCE=none
 HEIGHTS=${HEIGHTS:-false}
 SHOWCASE=${SHOWCASE:-false}
 SHOWCASE_LOOK=${SHOWCASE_LOOK:-dark}
@@ -106,7 +108,7 @@ note "$(xcodebuild -version | tr '\n' ' ')"
 
 # With no test chosen (only the app file for the phone), there's no simulator to start or build for.
 SIMULATOR=true
-if [ "$FLOW" != true ] && [ "$REFERENCE" != true ] && [ "$PICTURES" = none ] && [ "$HEIGHTS" != true ] && [ "$SHOWCASE" != true ] \
+if [ "$FLOW" != true ] && [ "$REFERENCE" = none ] && [ "$PICTURES" = none ] && [ "$HEIGHTS" != true ] && [ "$SHOWCASE" != true ] \
     && [ "$TRY" != true ]; then
   SIMULATOR=false
 fi
@@ -245,6 +247,20 @@ nohup bash -c '
 
 export TEST_RUNNER_RETHINK_SHOTS="$OUT/screenshots"
 
+# Films the simulator's screen into <name>.mp4 until stop_film.
+film() {
+  xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/$1.mp4" > /dev/null 2>&1 &
+  filming=$!
+  sleep 2
+}
+# Ctrl-C makes simctl finish the video; if it hasn't stopped after 10 seconds, stop it anyway.
+stop_film() {
+  kill -INT $filming 2>/dev/null
+  for i in $(seq 1 20); do kill -0 $filming 2>/dev/null || break; sleep 0.5; done
+  kill -0 $filming 2>/dev/null && kill -TERM $filming 2>/dev/null
+  wait $filming 2>/dev/null
+}
+
 # One UI test (or class of them), at most N minutes: name for the log, minutes, -only-testing value.
 run_tests() {
   local name=$1 limit=$2 only=$3
@@ -296,10 +312,13 @@ if [ "$SHOWCASE" = true ]; then
   fi
 fi
 
-if [ "$REFERENCE" = true ]; then
+if [ "$REFERENCE" != none ]; then
   for look in light dark; do
     xcrun simctl ui "$UDID" appearance $look
-    TEST_RUNNER_RETHINK_REFERENCE_TAG=$look run_tests "apple-$look" 12 KindKeysUITests/AppleKeyboardReferenceTests
+    film "apple-$look"
+    TEST_RUNNER_RETHINK_REFERENCE_TAG=$look run_tests "apple-$look" 12 \
+      "KindKeysUITests/AppleKeyboardReferenceTests$([ "$REFERENCE" = typing ] && echo /testAppleTyping)"
+    stop_film
   done
   xcrun simctl ui "$UDID" appearance light
 fi
@@ -311,8 +330,7 @@ if [ "$FLOW" = true ]; then
   export TEST_RUNNER_RETHINK_PARENT_TOKEN="$PARENT_TOKEN"
   # The parent's screens first (their own account), then the child's iPhone.
   # Filmed too: the parent's screens show iOS's own tab bar and page animations, to copy on Android.
-  xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone-parent.mp4" > /dev/null 2>&1 &
-  prec=$!
+  film rethink-iphone-parent
   # While the parent's screens run: how hard ReThink is working, twice a minute, and when it's busy, what it's
   # doing (a page that keeps the app busy makes every step of the test wait; this shows where).
   mkdir -p "$OUT/samples"
@@ -330,29 +348,19 @@ if [ "$FLOW" = true ]; then
       fi
     done' > /dev/null 2>&1 &
   pcpu=$!
-  sleep 2
   run_tests parent 11 KindKeysUITests/ReThinkParentTests || true
   kill $pcpu 2>/dev/null
-  kill -INT $prec 2>/dev/null
-  for i in $(seq 1 20); do kill -0 $prec 2>/dev/null || break; sleep 0.5; done
-  kill -0 $prec 2>/dev/null && kill -TERM $prec 2>/dev/null
-  wait $prec 2>/dev/null
+  stop_film
   new_link
   export TEST_RUNNER_RETHINK_CODE="$LINK_CODE"
   export TEST_RUNNER_RETHINK_LINK_ID="$LINK_ID"
-  xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/rethink-iphone.mp4" > /dev/null 2>&1 &
-  rec=$!
-  sleep 2
+  film rethink-iphone
   # With Showcase, the child's iPhone in the look asked for: the website pictures the warning in light and dark.
   [ "$SHOWCASE" = true ] && xcrun simctl ui "$UDID" appearance "$([ "$SHOWCASE_LOOK" = light ] && echo light || echo dark)"
   if ! run_tests flow 15 KindKeysUITests/ReThinkFlowTests; then
     sed -n '/==== UI tree/,/==== end of UI tree/p' "$OUT/flow.log" | head -400 > "$OUT/flow-ui-tree.txt"
   fi
-  # Ctrl-C makes simctl finish the video; if it hasn't stopped after 10 seconds, stop it anyway.
-  kill -INT $rec 2>/dev/null
-  for i in $(seq 1 20); do kill -0 $rec 2>/dev/null || break; sleep 0.5; done
-  kill -0 $rec 2>/dev/null && kill -TERM $rec 2>/dev/null
-  wait $rec 2>/dev/null
+  stop_film
   # Every screenshot the test attached, in case writing them to the folder didn't work.
   xcrun xcresulttool export attachments --path "$RESULTS/flow.xcresult" --output-path "$OUT/attachments" > /dev/null 2>&1
   # ReThink's icon: on the Home Screen in light and dark, and the flat pictures Xcode made from it for older iOS.
@@ -370,7 +378,9 @@ fi
 if [ "$FLOW" = true ]; then
   # Taps between keys, likely letters, swiped words, and the language name only when switched to.
   pkill -9 -x KindKeysKeyboard
+  film rethink-touch
   run_tests touch 8 KindKeysUITests/ReThinkKeyboardGalleryTests/testTouch
+  stop_film
 fi
 
 if [ "$HEIGHTS" = true ]; then
