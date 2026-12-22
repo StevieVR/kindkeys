@@ -1,0 +1,22 @@
+name: Keyboard words
+
+# Checks the iPhone keyboard's word model by itself: likely next letters and reading swipes (ios/Tests/words).
+# Needs no Mac, so it takes about a minute.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["ios/KindKeysKeyboard/WordModel.swift", "ios/KindKeysKeyboard/words.txt", "ios/Tests/words/**", ".github/workflows/words.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  words:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swiftc -O ios/KindKeysKeyboard/WordModel.swift ios/Tests/words/main.swift -o "$RUNNER_TEMP/words"
+      - run: '"$RUNNER_TEMP/words" ios/KindKeysKeyboard/words.txt'
