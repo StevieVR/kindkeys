@@ -17,6 +17,6 @@ jobs:
           wait
           xcrun simctl bootstatus "$UDID" -b > /dev/null
           xcrun simctl spawn "$UDID" "$RUNNER_TEMP/lettering" > lettering.txt 2> errors.txt || { cat errors.txt; exit 1; }
-          grep -c ^JSON lettering.txt
+          wc -l lettering.txt
       - uses: actions/upload-artifact@v4
         with: { name: lettering, path: lettering.txt }

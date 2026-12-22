@@ -43,12 +43,25 @@ func compact(_ size: CGFloat, _ weight: CGFloat, capitalsForms: Bool) -> UIFont?
     return UIFont(descriptor: d, size: size)
 }
 print("iOS", UIDevice.current.systemVersion)
-func drawn(_ size: CGFloat, _ axes: [Int: Double]) -> UIFont? {
-    guard let f = compact(size, 0, capitalsForms: false) else { return nil }
-    let values = Dictionary(uniqueKeysWithValues: axes.map { (NSNumber(value: $0.key), NSNumber(value: $0.value)) })
-    return UIFont(descriptor: f.fontDescriptor.addingAttributes([UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): values]), size: size)
+// The same for symbols: width, height and ink, and how far the drawing's middle is below the image's.
+let format = UIGraphicsImageRendererFormat(); format.scale = 3; format.opaque = true; format.preferredRange = .standard
+func symbol(_ name: String, _ size: CGFloat, _ weight: UIImage.SymbolWeight, _ called: String) {
+    guard let image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: weight))?.withTintColor(.black, renderingMode: .alwaysOriginal) else { print("none", name); return }
+    let drawn = UIGraphicsImageRenderer(size: CGSize(width: 50, height: 50), format: format).image { c in
+        UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 50, height: 50))
+        image.draw(at: CGPoint(x: ((50 - image.size.width) / 2 * 3).rounded() / 3, y: ((50 - image.size.height) / 2 * 3).rounded() / 3))
+    }
+    guard let cg = drawn.cgImage else { return }
+    let side = 150
+    var p = [UInt8](repeating: 0, count: side * side)
+    let ctx = CGContext(data: &p, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+    ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+    var x0 = side, x1 = -1, y0 = side, y1 = -1, ink = 0.0
+    for y in 0..<side { for x in 0..<side { let v = 255 - Double(p[y * side + x]); if v > 20 { ink += v / 255 }; if v > 100 { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y) } } }
+    print(String(format: "%@ %.1f %@: %.2f x %.2f ink %.0f, middle %.2f, box %.1f x %.1f", name, Double(size), called, Double(x1 - x0 + 1) / 3, Double(y1 - y0 + 1) / 3, ink, Double(y0 + y1 + 1) / 6 - 25, Double(image.size.width), Double(image.size.height)))
 }
-let weight = 0x77676874, optical = 0x6F70737A, grade = 0x47524144
-for w in stride(from: 400.0, through: 460, by: 5) { if let f = drawn(25, [weight: w]) { report("w\(Int(w))", f) } }
-for w in [420.0, 435, 457.9] { for g in [400.0, 500, 700, 1000] { for o in [19.0, 20] { if let f = drawn(25, [weight: w, grade: g, optical: o]) { report("w\(w) g\(Int(g)) o\(Int(o))", f) } } } }
-for size in [24, 24.25, 24.5, 24.75, 25] as [CGFloat] { if let f = compact(size, 0, capitalsForms: false) { report("regular \(size)", f) } }
+for (w, called) in [(UIImage.SymbolWeight.light, "light"), (.regular, "regular"), (.medium, "medium")] {
+    for size in stride(from: 15.0, through: 24, by: 1) { symbol("chevron.compact.right", size, w, called) }
+    for name in ["chevron.right", "phone", "arrow.up", "arrow.right", "checkmark", "return", "return.left"] { symbol(name, 19, w, called) }
+    for size in [17.0, 18, 20, 21] { symbol("phone", size, w, called) }
+}
