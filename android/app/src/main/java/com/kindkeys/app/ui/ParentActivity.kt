@@ -1444,13 +1444,11 @@ class ParentActivity : IosActivity() {
                 (alertFilter == null || categoryOf(a) == alertFilter)
         }.let { l -> if (alertOldest) l.sortedBy { whenOf(it) } else l.sortedByDescending { whenOf(it) } }
         val unread = mine.count { !it.optBoolean("seen") }
+        if (kids.size > 1) p.besideTitle(whoPicker(kids) { redrawAlerts(childId) })
 
         // Material's filter chips, in a row that scrolls sideways, edge to edge.
         val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), 0, dp(16), 0) }
         fun chip(label: String, on: Boolean, symbol: String? = null, click: () -> Unit) = chips.addView(filterChip(label, on, symbol, click))
-        if (kids.size > 1) for (k in kids) k.optString("id").let { id ->
-            chip(k.optString("name"), alertChild == id, "person") { alertChild = if (alertChild == id) null else id; redrawAlerts(childId) }
-        }
         chip("All", alertShow == "all" && alertFilter == null) { alertShow = "all"; alertFilter = null; redrawAlerts(childId) }
         chip(if (unread > 0) "Unread $unread" else "Unread", alertShow == "unread") { alertShow = if (alertShow == "unread") "all" else "unread"; justRead = -1; redrawAlerts(childId) }
         chip("Saved", alertShow == "saved", "bookmark") { alertShow = if (alertShow == "saved") "all" else "saved"; redrawAlerts(childId) }
@@ -1548,6 +1546,35 @@ class ParentActivity : IosActivity() {
     }
 
     /** Material's filter chip: outlined; filled in the accent once chosen. */
+    /**
+     * Whose alerts are shown: one round picture (the child chosen, or the family sign for all of them) that opens
+     * a menu out of itself with everyone in it, each name with their picture at its far end and a tick by the one
+     * shown; a ring round it while it shows one child. [changed] runs when another is chosen.
+     */
+    private fun whoPicker(kids: List<JSONObject>, changed: () -> Unit): View {
+        val chosen = kids.firstOrNull { it.optString("id") == alertChild }
+        fun face(k: JSONObject?, size: Int): View = if (k == null) everyoneAvatar(size) else avatar(k.optString("name"), size, k.photo())
+        val ids = listOf<String?>(null) + kids.map { it.optString("id") }
+        return FrameLayout(this).apply {
+            background = ripple(android.graphics.Color.TRANSPARENT, dpf(24f))
+            if (chosen != null) addView(View(context).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL; setStroke(dp(2), col(R.color.ink))
+                }
+            }, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER))
+            addView(face(chosen, 34), FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
+            isClickable = true
+            contentDescription = "Alerts for ${chosen?.optString("name") ?: "all children"}"
+            setOnClickListener {
+                iosPullDown(this, listOf("All Children") + kids.map { it.optString("name") }, ids.indexOf(alertChild).coerceAtLeast(0),
+                    trailing = { i -> face(if (i == 0) null else kids[i - 1], 28) }) { i ->
+                    if (ids[i] != alertChild) { alertChild = ids[i]; changed() }
+                }
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(12) }
+        }
+    }
+
     private fun filterChip(label: String, on: Boolean, symbol: String?, click: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -1621,8 +1648,11 @@ class ParentActivity : IosActivity() {
             else -> "bullying"
         }
     }
-    /** Which way it went: something the child sent, something they got, or a search. */
-    private fun wayOf(a: JSONObject) = when (a.optString("kind")) { "incoming" -> "received"; "search" -> "search"; else -> "sent" }
+    /** Which way it went: something the child sent, something they got, a search, or no message at all (ReThink's own notices, places, SOS). */
+    private fun wayOf(a: JSONObject) = when (a.optString("kind")) {
+        "incoming" -> "received"; "search" -> "search"; "place", "sos" -> "event"
+        else -> if (a.optString("level") == "info" || a.optString("level") == "sos") "event" else "sent"
+    }
     private fun tipsOf(a: JSONObject) = typeOf(a).tips.let { it[wayOf(a)] ?: it["any"] ?: it["sent"] ?: emptyList() }
 
     /** Where it happened and who with, in words: "Message to Sam in WhatsApp", "Search in Chrome". */
@@ -1692,7 +1722,7 @@ class ParentActivity : IosActivity() {
         val message = a.optString("message")
         if (message.isNotEmpty()) p.section(when {
             kind == "photo" -> "Picture"; way == "search" -> "What They Searched For"; way == "received" -> "Message They Got"
-            kind == "place" -> "What Happened"; else -> "Message They Sent"
+            way == "event" -> "What Happened"; else -> "Message They Sent"
         }, footer = when {
             level == "alert" && way == "sent" && kind != "photo" -> "They were warned it may be hurtful, and sent it anyway."
             level == "wellbeing" -> "This can be a sign they're struggling."

@@ -374,8 +374,9 @@ function withCategory(a) {
   return { ...a, category: c };
 }
 const alertType = (a) => ALERT_TYPES[a.category] || ALERT_TYPES.notice;
-/** Which way it went: something the child sent, something they got, or a search. */
-const alertWay = (a) => (a.kind === "incoming" ? "received" : a.kind === "search" ? "search" : "sent");
+/** Which way it went: something the child sent, something they got, a search, or no message at all (ReThink's own notices, places, SOS). */
+const alertWay = (a) => (a.kind === "incoming" ? "received" : a.kind === "search" ? "search"
+  : a.level === "info" || a.level === "sos" || a.kind === "sos" || a.kind === "place" ? "event" : "sent");
 const alertTips = (a) => { const t = alertType(a).tips; return t[alertWay(a)] || t.any || t.sent || []; };
 /** Where it happened and who with, in words: "Message to Sam in WhatsApp", "Search in Chrome". */
 function alertWhere(a) {
@@ -2789,7 +2790,7 @@ function alertPage(id, ids, back) {
     ["When", `${date} at ${time}`],
     a.deviceName ? ["Phone", a.deviceName] : null,
   ].filter(Boolean);
-  const messageHead = a.kind === "photo" ? "Picture" : way === "search" ? "What They Searched For" : way === "received" ? "Message They Got" : a.kind === "place" ? "What Happened" : "Message They Sent";
+  const messageHead = a.kind === "photo" ? "Picture" : way === "search" ? "What They Searched For" : way === "received" ? "Message They Got" : way === "event" ? "What Happened" : "Message They Sent";
   const messageFoot = a.level === "alert" && way === "sent" && a.kind !== "photo" ? "They were warned it may be hurtful, and sent it anyway."
     : a.level === "wellbeing" ? "This can be a sign they're struggling." : null;
   // Save, Share and Delete: at the top, or (in ReThink for Computers, beside the sidebar, where the window's own
@@ -2805,7 +2806,7 @@ function alertPage(id, ids, back) {
         h("div", { class: "sub" }, [a.childName, alertWhere(a)].filter(Boolean).join(" · "))),
       h("div", { class: "head-tools" }, tools())),
     a.message ? section(messageHead, [h("div", { class: "row message-row" },
-      h("div", { class: "bubble " + (way === "received" ? "them" : way === "search" ? "search" : "me") },
+      h("div", { class: "bubble " + (way === "received" || way === "event" ? "them" : way === "search" ? "search" : "me") },
         way === "search" ? glyph("search", 16, 2.2) : null,
         a.kind === "photo" ? h("span", {}, "The picture stayed on their phone. ReThink checked it there, and only tells you it may show nudity.") : h("span", {}, ...marked(a.message, a.reason))))],
     messageFoot) : null,

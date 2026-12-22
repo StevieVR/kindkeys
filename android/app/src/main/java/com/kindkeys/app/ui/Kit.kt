@@ -249,6 +249,22 @@ fun Context.avatar(name: String?, size: Int = 40, photo: String? = null, bitmap:
 }
 
 /**
+ * All children (the Alerts filter): the family sign on the filter chips' own colour and outline, so it doesn't
+ * look like a person with no picture.
+ */
+fun Context.everyoneAvatar(size: Int = 40) = FrameLayout(this).apply {
+    background = android.graphics.drawable.GradientDrawable().apply {
+        shape = android.graphics.drawable.GradientDrawable.OVAL
+        setColor(col(R.color.card)); setStroke(dp(1), col(R.color.outline))
+    }
+    addView(glyphView("person.2", col(R.color.ink), size / 2), FrameLayout.LayoutParams(dp(size / 2), dp(size / 2), Gravity.CENTER))
+    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    minimumWidth = dp(size)
+    minimumHeight = dp(size)
+    layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+}
+
+/**
  * Someone with no picture: a white head and shoulders on a grey circle that darkens downwards, drawn to the same
  * proportions as the iPhone app's and the website's (a 100-wide circle: head r 18 at 50,40; shoulders 35 × 31 at
  * 50,96).
@@ -815,6 +831,24 @@ class Page(
 
     /** Keeps the bar's title hidden until [v] (a name under a picture, say) scrolls up under the bar, as iOS does. */
     fun titleAfter(v: View) { titleAnchor = v; smallTitle.alpha = 0f }
+
+    /**
+     * Puts [v] at the far end of the large title's line, level with it (the Alerts tab's picture of whose alerts
+     * are shown). The bar's small title then waits for the whole line to scroll away.
+     */
+    fun besideTitle(v: View) {
+        val t = largeTitle ?: return
+        val lp = t.layoutParams as LinearLayout.LayoutParams
+        val at = content.indexOfChild(t)
+        content.removeView(t)
+        val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        line.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        line.addView(v)
+        content.addView(line, at, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = lp.topMargin; bottomMargin = lp.bottomMargin })
+        largeTitle = null
+        titleAnchor = line
+    }
     val scrollY get() = pendingY ?: scroll.scrollY
 
     fun text(
@@ -1500,9 +1534,10 @@ fun Activity.sheet(title: String?, build: LinearLayout.(close: () -> Unit) -> Un
 
 /**
  * Material 3's menu for a choice in a list: a card that opens out of the row, with a tick on the chosen
- * option, which sits on a soft pill. Tapping outside closes it.
+ * option, which sits on a soft pill, and [trailing]'s view, if any, at each option's far end. Tapping outside
+ * closes it.
  */
-fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, onPick: (Int) -> Unit) {
+fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, trailing: ((Int) -> View?)? = null, onPick: (Int) -> Unit) {
     val w = dp(240)
     val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(4)) }
     // A long list scrolls inside the menu, which stays clear of the top and bottom of the screen.
@@ -1554,6 +1589,8 @@ fun Activity.iosPullDown(anchor: View, options: List<String>, selected: Int, onP
                 text = label; textSize = 16f; setTextColor(col(R.color.ink)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 typeface = if (on) Fonts.medium else Fonts.regular
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            // (Something at the far end, after the words: a child's picture in the Alerts filter.)
+            trailing?.invoke(i)?.let { addView(it, LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginStart = dp(16) }) }
             background = ripple(if (on) col(R.color.indicator) else Color.TRANSPARENT, dpf(12f))
             isClickable = true
             contentDescription = label

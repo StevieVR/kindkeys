@@ -1555,8 +1555,13 @@ struct AlertType {
         if a.level == "info" { return "notice" }
         return a.level == "wellbeing" ? "mental_health" : "bullying"
     }
-    /// Which way it went: something the child sent, something they got, or a search.
-    static func way(_ a: AlertItem) -> String { a.kind == "incoming" ? "received" : a.kind == "search" ? "search" : "sent" }
+    /// Which way it went: something the child sent, something they got, a search, or no message at all (ReThink's own
+    /// notices, places, SOS).
+    static func way(_ a: AlertItem) -> String {
+        if a.kind == "incoming" { return "received" }
+        if a.kind == "search" { return "search" }
+        return a.isInfo || a.isSOS || a.kind == "sos" || a.kind == "place" ? "event" : "sent"
+    }
     static func tips(_ a: AlertItem) -> [String] { let t = of(a).tips; return t[way(a)] ?? t["any"] ?? t["sent"] ?? [] }
 
     /// Where it happened and who with, in words: "Message to Sam in WhatsApp", "Search in Chrome".
@@ -1706,12 +1711,6 @@ struct AlertsList: View {
             if !mine.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        if kids.count > 1 {
-                            Picker("Child", selection: $child) {
-                                Text("All Children").tag(String?.none)
-                                ForEach(kids) { k in Label(k.name, systemImage: "person").tag(String?.some(k.id)) }
-                            }
-                        }
                         if types.count > 1 {
                             Picker("Type", selection: $type) {
                                 Text("All Types").tag(String?.none)
@@ -1723,10 +1722,14 @@ struct AlertsList: View {
                             Label("Oldest First", systemImage: "arrow.up").tag(true)
                         }
                     } label: {
-                        Label("Filter", systemImage: type == nil && child == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        Label("Filter", systemImage: type == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     }
                     .accessibilityIdentifier("alerts.filter")
                 }
+            }
+            // Whose alerts, when more than one child has some: their picture, which opens a menu of everyone.
+            if kids.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) { WhoPicker(kids: kids, child: $child) }
             }
         }
         .navigationDestination(for: AlertRoute.self) { r in
@@ -1757,6 +1760,47 @@ struct AlertsList: View {
             if out.last?.id == label { out[out.count - 1].alerts.append(a) } else { out.append(DayGroup(id: label, alerts: [a])) }
         }
         return out
+    }
+}
+
+/// Whose alerts are shown: one round picture (the child chosen, or the family sign for all of them) that opens a
+/// menu with everyone in it, each name with their picture at its far end (where iOS menus put a choice's picture)
+/// and a tick by the one shown.
+struct WhoPicker: View {
+    let kids: [Child]
+    @Binding var child: String?
+    @Environment(\.displayScale) private var scale
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let chosen = kids.first { $0.id == child }
+        Menu {
+            Picker("Alerts For", selection: $child) {
+                Label { Text("All Children") } icon: { picture(EveryoneAvatar(size: 28)) }.tag(String?.none)
+                ForEach(kids) { k in
+                    Label { Text(k.name) } icon: { picture(Avatar(name: k.name, size: 28, photo: k.photo)) }.tag(String?.some(k.id))
+                }
+            }
+        } label: {
+            // The new picture springs in as another is chosen.
+            ZStack {
+                Group {
+                    if let chosen { Avatar(name: chosen.name, size: 30, photo: chosen.photo).id(chosen.id) } else { EveryoneAvatar(size: 30) }
+                }
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+            .animation(.bouncy, value: child)
+        }
+        .accessibilityLabel("Alerts for \(chosen?.name ?? "all children")")
+        .accessibilityIdentifier("alerts.child")
+    }
+
+    /// A menu shows a picture as an image: drawn once here, in the right colours for light or dark.
+    private func picture<V: View>(_ v: V) -> Image {
+        let r = ImageRenderer(content: v.environment(\.colorScheme, scheme))
+        r.scale = scale
+        guard let ui = r.uiImage else { return Image(systemName: "person.crop.circle") }
+        return Image(uiImage: ui.withRenderingMode(.alwaysOriginal)).renderingMode(.original)
     }
 }
 
@@ -1828,7 +1872,7 @@ struct AlertDetailView: View {
                 Section {
                     bubble(a, way: way)
                 } header: {
-                    Text(a.kind == "photo" ? "Picture" : way == "search" ? "What They Searched For" : way == "received" ? "Message They Got" : a.kind == "place" ? "What Happened" : "Message They Sent")
+                    Text(a.kind == "photo" ? "Picture" : way == "search" ? "What They Searched For" : way == "received" ? "Message They Got" : way == "event" ? "What Happened" : "Message They Sent")
                 } footer: {
                     if a.level == "alert" && way == "sent" && a.kind != "photo" { Text("They were warned it may be hurtful, and sent it anyway.") }
                     else if a.isWellbeing { Text("This can be a sign they're struggling.") }

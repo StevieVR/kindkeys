@@ -127,7 +127,7 @@ struct Avatar: View {
                 .frame(width: r * 1.4, height: r * 1.25)
                 .offset(y: r * 0.925)
             if let shown {
-                Image(uiImage: shown).resizable().scaledToFill()
+                Image(uiImage: shown).renderingMode(.original).resizable().scaledToFill() // (not tinted in a bar button)
                     .frame(width: size, height: size)
                     .transition(.opacity)
             }
@@ -140,6 +140,18 @@ struct Avatar: View {
             guard let got = await PhotoCache.load(photo) else { return }
             withAnimation(.easeOut(duration: 0.22)) { loaded = (photo, got) }
         }
+    }
+}
+
+/// All children (the Alerts filter): the family sign on the system's soft fill, so it doesn't look like a person
+/// with no picture.
+struct EveryoneAvatar: View {
+    var size: CGFloat = 40
+    var body: some View {
+        Circle().fill(Color(uiColor: .secondarySystemFill))
+            .overlay(Image(systemName: "person.2.fill").font(.system(size: size * 0.36, weight: .semibold)).foregroundStyle(Color.ink))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 
