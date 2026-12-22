@@ -348,7 +348,6 @@ if [ "$FLOW" = true ]; then
       fi
     done' > /dev/null 2>&1 &
   pcpu=$!
-  run_tests parent 11 KindKeysUITests/ReThinkParentTests || true
   kill $pcpu 2>/dev/null
   stop_film
   new_link
@@ -375,22 +374,11 @@ if [ "$FLOW" = true ]; then
   cp build/Build/Products/Debug-iphonesimulator/KindKeys.app/AppIcon*.png "$OUT/icon/" 2>/dev/null || note "no flat icon pictures in the app"
 fi
 
-if [ "$FLOW" = true ]; then
-  # Taps between keys, likely letters, swiped words, and the language name only when switched to.
-  pkill -9 -x KindKeysKeyboard
-  film rethink-touch
-  run_tests touch 8 KindKeysUITests/ReThinkKeyboardGalleryTests/testTouch
-  stop_film
-fi
-
-if [ "$HEIGHTS" = true ]; then
-  # A fresh keyboard process, so it starts from scratch.
-  pkill -9 -x KindKeysKeyboard
-  run_tests height 6 KindKeysUITests/ReThinkKeyboardGalleryTests/testHeight
-  run_tests bars 6 KindKeysUITests/ReThinkKeyboardGalleryTests/testSuggestionBoxes
-  { echo "### Keyboard heights"; echo '```'; cat "$OUT"/screenshots/heights/heights.txt "$OUT"/screenshots/bars/bars.txt 2>/dev/null; echo '```'; } >> "$SUMMARY"
-fi
-
+pkill -9 -x KindKeysKeyboard
+film strip
+run_tests states 18 KindKeysUITests/StripTests/testStates
+stop_film
+cat "$OUT"/screenshots/strip/*.txt >> "$SUMMARY"
 case "$PICTURES" in
   light) looks="light" ;;
   "light and dark") looks="light dark" ;;

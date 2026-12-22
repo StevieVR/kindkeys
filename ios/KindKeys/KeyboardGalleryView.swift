@@ -39,8 +39,10 @@ struct KeyboardGalleryView: View {
         ("decimal", { $0.keyboardType = .decimalPad }),
     ]
 
+    @State private var board = "none"
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Text(board).font(.caption2).accessibilityIdentifier("gallery.kbframe")
             HStack {
                 Text("Keyboard gallery").font(.headline)
                 Spacer()
@@ -77,6 +79,9 @@ struct KeyboardGalleryView: View {
                 .ignoresSafeArea()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { n in
+            if let f = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect { board = String(format: "y %.1f h %.1f", f.minY, f.height) }
+        }
         .onAppear(perform: Self.passSwitches)
     }
 
@@ -94,6 +99,7 @@ struct KeyboardGalleryView: View {
         }
         // "-showEmoji": the keyboard opens on its emoji page (iOS 26+ has no key for it, see KeyboardLayout).
         defaults.set(args.contains("-showEmoji"), forKey: "debug.show_emoji")
+        if let i = args.firstIndex(of: "-stripWay"), i + 1 < args.count { defaults.set(Int(args[i + 1]) ?? 0, forKey: "debug.strip_way") } else { defaults.set(0, forKey: "debug.strip_way") }
         defaults.synchronize()
     }
 }

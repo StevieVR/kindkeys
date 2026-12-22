@@ -72,6 +72,7 @@ final class KeyboardViewController: UIInputViewController {
         view.accessibilityIdentifier = "rethink.keyboard"
 
         installHeight()
+        StripProbe.shared.begin(view)
         debugLog("loaded")
 
         keyboardView.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
@@ -118,6 +119,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        probeAppear(animated)
         // iOS makes a new keyboard each time it comes back: what the last one saw is in the shared store.
         leftBox = store.takeLeftBox().map { ($0.document.flatMap(UUID.init(uuidString:)), $0.text) }
         onScreen = true
@@ -231,6 +233,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        probeDisappear(animated)
         // The box and its text, for the next keyboard to see whether something was typed there without
         // ReThink. (On the way out iOS may already have cut the keyboard off from the box: put away, the
         // keyboard sees no text at all; switched to another keyboard or the app gone to the background,
