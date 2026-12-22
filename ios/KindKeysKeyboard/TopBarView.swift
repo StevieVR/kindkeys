@@ -102,7 +102,8 @@ final class TopBarView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func apply(slots: [TextAssist.Slot], banner: Banner?, theme: KeyboardTheme) {
+    /// curly: words are shown with curly apostrophes, as Apple's bar does except in web and email address boxes.
+    func apply(slots: [TextAssist.Slot], banner: Banner?, theme: KeyboardTheme, curly: Bool = false) {
         self.slots = slots
         if banner != nil && banner != self.banner { bannerShownAt = CACurrentMediaTime() }
         self.banner = banner
@@ -115,7 +116,10 @@ final class TopBarView: UIView {
 
         for i in 0..<3 {
             let slot = i < slots.count ? slots[i] : nil
-            let title = slot.map { $0.isOriginal ? "“\($0.text)”" : $0.text }
+            let title = slot.map { slot -> String in
+                let word = curly ? slot.text.replacingOccurrences(of: "'", with: "’") : slot.text
+                return slot.isOriginal ? "“\(word)”" : word
+            }
             slotButtons[i].setTitle(title, for: .normal)
             // iOS 26+: the word in the pill is full black or white; the others are grey.
             let picked = theme.modern && slot?.highlighted == true

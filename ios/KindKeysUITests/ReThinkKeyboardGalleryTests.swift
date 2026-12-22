@@ -4,6 +4,12 @@ import XCTest
 enum GalleryBoxes {
     static let names = ["default", "send", "search", "go", "done", "next",
                         "join", "route", "continue", "emergency", "twitter", "numbers"]
+    /// The boxes of "-keyboardBars", and whether Apple's keyboard has its suggestion bar there.
+    static let bars: [(name: String, bar: Bool)] = [
+        ("plain", true), ("correct-off", false), ("spell-off", true), ("both-off", false), ("web-off", false), ("email-off", false),
+        ("search-off", false), ("inline-off", true), ("username", true), ("email-name", true), ("person", true), ("password", false),
+        ("password-shown", false), ("code", false), ("ascii", true), ("number-pad", false), ("decimal", false),
+    ]
     /// Typed into these boxes for the "something typed" shots (typing and searching).
     static let typed = ["default": "Hello there", "search": "Pizza near me"]
     /// Typed in Messages.
@@ -197,43 +203,86 @@ final class ReThinkKeyboardGalleryTests: XCTestCase {
         usleep(500_000)
     }
 
-    /// One of the keyboard's ways of asking iOS for its height (TEST_RUNNER_RETHINK_HEIGHT_METHOD):
-    /// opens the keyboard, shows the warning (which needs more room), goes back, closes and reopens it,
-    /// and records where the keys ended up each time. Output: heights/method-N-*.png and method-N.txt.
-    func testHeightMethod() throws {
-        let method = env["RETHINK_HEIGHT_METHOD"] ?? "1"
+    /// The keyboard's height: as tall as Apple's (254pt on iOS 26+) from the first time it's up, taller while a warning
+    /// shows with every key still in view, and back; then a top-row key's pop-up in the room above the keys, and the
+    /// suggestion bar in it. Output: heights/*.png and heights.txt.
+    func testHeight() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-keyboardGallery", "-heightMethod", method]
+        app.launchArguments = ["-keyboardGallery"]
         app.launch()
-        report += "method \(method)\n"
         let plain = app.textFields["gallery.default"]
         XCTAssertTrue(plain.waitForExistence(timeout: 10))
         plain.tap()
         report += "switch: \(app.switchToReThinkKeyboard())\n"
 
-        func record(_ step: String) {
+        func record(_ step: String, tall: ClosedRange<CGFloat>) {
             sleep(2)
             var line = "\(step):"
             for id in ["rethink.keyboard", "rethink.key.q", "rethink.key.space", "rethink.banner.title"] {
                 let e = app.rethink(id)
                 line += " \(id.replacingOccurrences(of: "rethink.", with: "")) " + (e.exists ? "\(e.frame)" : "-")
             }
-            line += " globe " + (app.buttons["Next keyboard"].exists ? "\(app.buttons["Next keyboard"].firstMatch.frame)" : "-")
-            report += line + "\n"
-            save(XCUIScreen.main.screenshot().pngRepresentation, "method-\(method)-\(step).png", folder: "heights")
+            let height = app.rethink("rethink.keyboard").frame.height
+            report += (tall.contains(height) ? "ok   " : "!!   ") + line + "\n"
+            if #available(iOS 26, *) { XCTAssertTrue(tall.contains(height), "\(step): \(height)pt tall") }
+            save(XCUIScreen.main.screenshot().pngRepresentation, "\(step).png", folder: "heights")
         }
-        record("1-open")
+        record("1-open", tall: 253...255)
         app.textFields["gallery.warning"].tap()
-        record("2-warning")
+        record("2-warning", tall: 300...380)
+        let title = app.rethink("rethink.banner.title"), q = app.rethink("rethink.key.q")
+        XCTAssertTrue(title.exists && title.frame.maxY < q.frame.minY, "the warning covers the keys")
         plain.tap()
-        record("3-back")
+        record("3-back", tall: 253...255)
         app.buttons["gallery.hide"].tap()
         sleep(1)
         plain.tap()
-        record("4-reopen")
+        record("4-reopen", tall: 253...255)
         app.textFields["gallery.send"].tap()
-        record("5-other-box")
-        save(Data(report.utf8), "method-\(method).txt", folder: "heights")
+        record("5-other-box", tall: 253...255)
+        typeKeys("Hello ther", app)
+        record("6-suggestions", tall: 253...255)
+        report += "suggestions: " + (0..<3).map { i -> String in
+            let word = app.rethink("rethink.suggestion.\(i)")
+            return word.exists ? "'\(word.label)' \(word.frame)" : "-"
+        }.joined(separator: ", ") + "\n"
+
+        app.terminate()
+        app.launchArguments = ["-keyboardGallery", "-holdKeys", "q,t,p"]
+        app.launch()
+        if plain.waitForExistence(timeout: 10) {
+            plain.tap()
+            _ = q.waitForExistence(timeout: 6)
+            record("7-pop-ups", tall: 253...255)
+        }
+        save(Data(report.utf8), "heights.txt", folder: "heights")
+    }
+
+    /// The suggestion bar is where Apple's keyboard has one, and only there: with it the keyboard is 254pt tall, without
+    /// it 226, as Apple's is. Output: bars/*.png and bars.txt, to set against Apple's (AppleKeyboardReferenceTests).
+    func testSuggestionBoxes() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-keyboardGallery", "-keyboardBars"]
+        app.launch()
+        let first = app.textFields["gallery.plain"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        first.tap()
+        report += "switch: \(app.switchToReThinkKeyboard())\n"
+        for (name, wanted) in GalleryBoxes.bars {
+            let box = app.descendants(matching: .any)["gallery.\(name)"].firstMatch
+            guard box.waitForExistence(timeout: 10) else { report += "!!   no box \(name)\n"; continue }
+            box.tap()
+            sleep(1)
+            let keyboard = app.rethink("rethink.keyboard")
+            let bar = app.rethink("rethink.suggestion.0").exists
+            let height = keyboard.exists ? keyboard.frame.height : 0
+            // Passwords and number pads get Apple's keyboard whatever the phone's keyboard is.
+            let right = keyboard.exists ? bar == wanted && abs(height - (wanted ? 254 : 226)) < 1.5 : !wanted
+            report += "\(right ? "ok  " : "!!  ") \(name): " + (keyboard.exists ? "\(bar ? "bar" : "no bar"), \(Int(height))pt" : "Apple's keyboard") + "\n"
+            if #available(iOS 26, *) { XCTAssertTrue(right, "\(name): bar \(bar), \(height)pt") }
+            save(XCUIScreen.main.screenshot().pngRepresentation, "\(name).png", folder: "bars")
+        }
+        save(Data(report.utf8), "bars.txt", folder: "bars")
     }
 
     /// Leaving ReThink for Apple's emoji keyboard and coming back. On iOS 26+ the only way to emoji from

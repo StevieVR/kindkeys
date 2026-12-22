@@ -63,19 +63,8 @@ final class KeyboardViewController: UIInputViewController {
         root.addSubview(keyboardView) // above the bar, so key balloons can rise over it
         view.accessibilityIdentifier = "rethink.keyboard"
 
-        readHeightMethod()
+        installHeight()
         debugLog("loaded")
-        switch heightMethod {
-        case .requiredOnLoad: installHeight(.required)
-        case .highOnLoad: installHeight(.defaultHigh)
-        case .reassert: installHeight(UILayoutPriority(999))
-        case .pinnedInside: installSizer(totalHeight)
-        case .ownInputView: installSizer(totalHeight)
-        case .tall:
-            view.translatesAutoresizingMaskIntoConstraints = false
-            installSizer(420)
-        default: break
-        }
 
         keyboardView.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         keyboardView.onCharacter = { [weak self] c in self?.insertCharacter(c) }
@@ -140,26 +129,6 @@ final class KeyboardViewController: UIInputViewController {
         updateShift()
         classifyNow()
         refresh()
-        readHeightMethod()
-        switch heightMethod {
-        case .onceOnAppear:
-            if heightConstraint == nil && view.frame.height > 0 { installHeight(UILayoutPriority(999)) }
-        case .requiredEachAppear, .selfSizingEachAppear:
-            // Replace any height constraint with a fresh one each time the keyboard comes up.
-            if heightMethod == .selfSizingEachAppear { inputView?.allowsSelfSizing = true }
-            view.constraints.filter { $0.firstAttribute == .height && $0.firstItem === view }
-                .forEach { view.removeConstraint($0) }
-            heightConstraint = nil
-            installHeight(.required)
-        case .selfSizingOnce:
-            inputView?.allowsSelfSizing = true
-            if heightConstraint == nil { installHeight(UILayoutPriority(999)) }
-        case .ownConstraintsOnly:
-            view.translatesAutoresizingMaskIntoConstraints = false
-            if heightConstraint == nil { installHeight(UILayoutPriority(999)) }
-        default:
-            break
-        }
         debugLog("appearing")
         keyboardOpened()
         // Apple's keyboard says its language as it's switched to, not each time it comes up.
@@ -170,23 +139,6 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        switch heightMethod {
-        case .onceOnAppear:
-            if heightConstraint == nil { installHeight(UILayoutPriority(999)) }
-        case .requiredAfterAppear:
-            // Apple: a keyboard can only change its height after its view has first been drawn.
-            if heightConstraint == nil { installHeight(.required) }
-        case .reassert:
-            updateHeight()
-            view.setNeedsUpdateConstraints()
-            if abs(view.bounds.height - totalHeight) > 1, let h = heightConstraint {
-                h.constant = totalHeight + 1
-                view.layoutIfNeeded()
-                DispatchQueue.main.async { [weak self] in self?.updateHeight() }
-            }
-        default:
-            break
-        }
         debugLog("appeared")
         #if DEBUG
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.logHeightRules() }
@@ -211,84 +163,27 @@ final class KeyboardViewController: UIInputViewController {
         #endif
     }
 
-    override func updateViewConstraints() {
-        if heightMethod == .reassert { updateHeight() }
-        super.updateViewConstraints()
-    }
-
     // MARK: - Height
 
-    /// How the keyboard asks iOS for its height. iOS 26 and 27 don't always take a custom keyboard's
-    /// height, so test builds can try each way (the simulator workflow sets it through the App Group).
-    enum HeightMethod: Int {
-        /// One constraint at priority 999, made when the keyboard first comes up; later only its constant changes.
-        case onceOnAppear = 1
-        /// One required constraint made when the view loads.
-        case requiredOnLoad = 2
-        /// A fresh required constraint every time the keyboard comes up.
-        case requiredEachAppear = 3
-        /// One constraint at default-high priority made when the view loads.
-        case highOnLoad = 4
-        /// Priority 999 made on load, re-applied in updateViewConstraints and nudged once on screen.
-        case reassert = 5
-        /// One required constraint made once the keyboard is on screen.
-        case requiredAfterAppear = 6
-        /// UIInputView's own self-sizing (allowsSelfSizing), with a fresh required constraint each time.
-        case selfSizingEachAppear = 7
-        /// Self-sizing, with one priority-999 constraint made when the keyboard first comes up.
-        case selfSizingOnce = 8
-        /// The height on a view of ours pinned to all four edges, made when the view loads.
-        case pinnedInside = 9
-        /// As 1, with the view's own translatesAutoresizingMaskIntoConstraints off.
-        case ownConstraintsOnly = 10
-        /// As 9 and 10, in an input view of our own that sizes itself.
-        case ownInputView = 11
-        /// As 9 and 10, asking for far more than needed: whether iOS has a limit or just isn't listening.
-        case tall = 12
-    }
-
-    private var heightMethod = HeightMethod.onceOnAppear
-
-    private func readHeightMethod() {
-        #if DEBUG
-        let raw = SharedStore.shared.defaults.integer(forKey: "debug.height_method")
-        let method = HeightMethod(rawValue: raw) ?? .onceOnAppear
-        if method != heightMethod {
-            heightConstraint?.isActive = false
-            heightConstraint = nil
-            heightMethod = method
-        }
-        #endif
-    }
-
-    /// Methods 9, 11 and 12: a view of ours, pinned to the edges, with the height on it.
-    private var sizer: UIView?
-
-    private func installSizer(_ height: CGFloat) {
-        guard sizer == nil else { return }
+    /// How the keyboard gets its height from iOS 26 and 27, which go by what the view's contents need and take no
+    /// notice of a height set on the view itself (or on its input view, or by self-sizing: 8 ways of that all ended
+    /// at 226pt): a view of ours pinned to all four edges, with the height on it, made as the view loads. Tried on
+    /// the iOS 27.2 simulator: 254pt from the first time it's up, 336 while a warning shows, and back. iOS paints its
+    /// own background behind all of it, so extra room for pop-ups can't be had without it showing.
+    private func installHeight() {
         let v = UIView()
         v.isUserInteractionEnabled = false
         v.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(v, at: 0)
-        let h = v.heightAnchor.constraint(equalToConstant: height)
-        h.priority = UILayoutPriority(999)
+        let h = v.heightAnchor.constraint(equalToConstant: totalHeight)
+        h.priority = UILayoutPriority(999) // iOS sets its own for a moment as the keyboard comes up
+        h.identifier = "rethink-keyboard-height"
         NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: view.leadingAnchor), v.trailingAnchor.constraint(equalTo: view.trailingAnchor),
                                      v.topAnchor.constraint(equalTo: view.topAnchor), v.bottomAnchor.constraint(equalTo: view.bottomAnchor), h])
-        sizer = v
         heightConstraint = h
     }
 
     #if DEBUG
-    override func loadView() {
-        super.loadView()
-        readHeightMethod()
-        guard heightMethod == .ownInputView else { return }
-        let own = UIInputView(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 254), inputViewStyle: .keyboard)
-        own.allowsSelfSizing = true
-        own.translatesAutoresizingMaskIntoConstraints = false
-        inputView = own
-    }
-
     /// What decides the view's height, for the test log.
     private func logHeightRules() {
         var up: UIView? = view, chain = [String]()
@@ -298,31 +193,16 @@ final class KeyboardViewController: UIInputViewController {
     }
     #endif
 
-    private func installHeight(_ priority: UILayoutPriority) {
-        heightConstraint?.isActive = false
-        let h = view.heightAnchor.constraint(equalToConstant: totalHeight)
-        h.priority = priority
-        h.identifier = "rethink-keyboard-height"
-        h.isActive = true
-        heightConstraint = h
-        view.setNeedsLayout()
-    }
-
     /// Asks for the height the keyboard needs now (taller while a warning shows).
     private func updateHeight() {
-        guard let h = heightConstraint, heightMethod != .tall else { return }
-        if h.constant != totalHeight {
-            h.constant = totalHeight
-            view.setNeedsLayout()
-        }
-        if !h.isActive { h.isActive = true }
+        guard let h = heightConstraint, h.constant != totalHeight else { return }
+        h.constant = totalHeight
+        view.setNeedsLayout()
     }
 
     private func debugLog(_ event: String) {
         #if DEBUG
-        NSLog("ReThink keyboard: %@, method %ld, height %.1f, wanted %.1f, constraint %@",
-              event, heightMethod.rawValue, view.bounds.height, totalHeight,
-              heightConstraint.map { "\($0.constant)@\($0.priority.rawValue)\($0.isActive ? "" : " (off)")" } ?? "none")
+        NSLog("ReThink keyboard: %@, height %.1f, wanted %.1f", event, view.bounds.height, totalHeight)
         #endif
     }
 
@@ -1041,12 +921,20 @@ final class KeyboardViewController: UIInputViewController {
         return .init(kind: verdict.level == .wellbeing ? .wellbeing : .warn, parentWillKnow: tell)
     }
 
-    /// No suggestion bar: ReThink is always Apple's keyboard without suggestions (the one Safari's address
-    /// bar gets). iOS gives a third-party keyboard at most 226pt, which is exactly that keyboard's height,
-    /// and hides anything drawn above it, so suggestion words could only sit lower than Apple's and closer
-    /// to the keys (tried twice, with Apple's spacing and with the rows closer together; the user chose
-    /// no bar). Misspelt words are still fixed on space, and delete straight after puts back what was typed.
-    private let showsSuggestionBar = false
+    /// The suggestion bar is for the boxes where Apple's keyboard has one. It goes by the app, not by the kind of
+    /// box: web, email and number boxes have it too unless the app turned autocorrection off, as Safari does for its
+    /// address bar. Never for passwords and codes, or on number pads. Misspelt words are fixed on space either way,
+    /// and delete straight after puts back what was typed.
+    private var showsSuggestionBar: Bool {
+        if proxy.autocorrectionType == .no || proxy.isSecureTextEntry == true { return false }
+        switch proxy.keyboardType ?? .default {
+        case .numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad: return false
+        default: break
+        }
+        let contentType: UITextContentType? = proxy.textContentType ?? nil
+        if let t = contentType, [.password, .newPassword, .oneTimeCode].contains(t) { return false }
+        return true
+    }
 
     /// Height of the strip above the keys (or above the emoji grid).
     private var topHeight: CGFloat {
@@ -1055,26 +943,17 @@ final class KeyboardViewController: UIInputViewController {
         return metrics.topBarHeight
     }
 
-    /// Whether iOS left room above the keys for the suggestion bar.
-    /// On iOS 26/27 it may keep a third-party keyboard at 216pt, just enough for Apple-size keys.
-    /// (Drawing the bar above the view was tried: iOS shows nothing there in Messages and most apps.)
+    /// Whether there's room for the bar where Apple's is. iOS makes it (see installHeight), but if it ever keeps the
+    /// keyboard short there's no bar: the user didn't want the words squeezed in lower than Apple's.
     private var suggestionsFit: Bool {
-        view.bounds.height == 0 || barRoom >= metrics.minTopBarHeight
+        view.bounds.height == 0 || view.bounds.height > metrics.keysHeight + metrics.topBarHeight - 1
     }
 
-    /// Room for the bar above the first row of keys, keeping 2pt clear of them.
-    private var barRoom: CGFloat {
-        let m = metrics
-        return view.bounds.height - (m.keysHeight - m.bottomOverhang) + m.firstRowTop - 2
-    }
-
-    /// The height asked of iOS: always room for the bar (or the warning), whatever iOS gave last time.
-    /// Working it out from the height iOS gave (as topHeight does) made a keyboard given 216pt once ask
-    /// for only 213 from then on, so iOS was never asked for the bar again.
+    /// The height asked of iOS: with room for the bar or the warning, or Apple's shorter keyboard without either.
     private var totalHeight: CGFloat {
         let m = metrics
-        let top = banner != nil ? topBar.bannerHeight(width: m.width) : (showingEmoji ? 0 : m.topBarHeight)
-        return top + (showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight)
+        if banner != nil { return topBar.bannerHeight(width: m.width) + m.keysHeight }
+        return m.keysHeight + (showingEmoji || showsSuggestionBar ? m.topBarHeight : m.bareTopHeight)
     }
 
     /// A key's click and tap (see KeyFeedback).
@@ -1111,7 +990,8 @@ final class KeyboardViewController: UIInputViewController {
         suggestions = showSuggestions
             ? assist.suggest(before: proxy.documentContextBeforeInput ?? "", autocorrect: autocorrectEnabled)
             : .empty
-        topBar.apply(slots: suggestions.slots, banner: banner, theme: theme)
+        let addresses = proxy.keyboardType == .URL || proxy.keyboardType == .emailAddress
+        topBar.apply(slots: suggestions.slots, banner: banner, theme: theme, curly: theme.modern && !addresses)
         refreshKeys()
         emojiPanel?.apply(theme: theme)
         updateHeight()
@@ -1152,14 +1032,8 @@ final class KeyboardViewController: UIInputViewController {
         // the top of the keys instead of pushing keys off the bottom.
         let lower = showingEmoji ? m.topBarHeight + m.keysHeight : m.keysHeight - m.bottomOverhang
         let keysY = view.bounds.height - lower
-        var barHeight = banner != nil ? min(top, view.bounds.height) : min(top, max(0, keysY))
-        var barY = max(0, keysY - barHeight)
-        if banner == nil && !showingEmoji && keysY < top {
-            // Not quite room for the full bar (226pt on iOS 26+): a slightly shorter one over the gap
-            // above the first row, kept inside the view since iOS hides anything drawn above it.
-            barHeight = min(top, max(0, barRoom))
-            barY = 0
-        }
+        let barHeight = banner != nil ? min(top, view.bounds.height) : min(top, max(0, keysY))
+        let barY = max(0, keysY - barHeight)
         topBar.isHidden = top == 0
         topBar.frame = CGRect(x: 0, y: barY, width: m.width, height: barHeight)
         // The warning covers the keys until it's hidden; otherwise key pop-ups rise over the bar.

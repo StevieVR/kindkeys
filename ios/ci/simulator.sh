@@ -6,7 +6,7 @@
 #   PICTURES=light     photograph ReThink's keyboard on every kind of text box: none (default), light,
 #                      or "light and dark"
 #   REFERENCE=true     photograph Apple's own keyboard again (light and dark)
-#   HEIGHTS=true       try each way of asking iOS for the keyboard's height
+#   HEIGHTS=true       check the keyboard's height, its pop-ups and its suggestion bar
 #   SHOWCASE=true      photograph the parent's screens with a made-up family, for the website (showcase-*.png)
 #   SHOWCASE_LOOK=dark with Showcase, the walk-through's child iPhone in this look (light or dark), at 9:41
 #   IPA=true           also build the app file for the phone (out-ipa/KindKeys.ipa)
@@ -232,10 +232,13 @@ nohup bash -c '
   while true; do
     for f in "$OUT"/screenshots/hold/*.go; do
       [ -e "$f" ] || continue
-      sleep 2
-      xcrun simctl io "$UDID" screenshot "${f%.go}.png" > /dev/null 2>&1 || echo "failed: $f"
-      echo "took ${f%.go}.png"
       rm -f "$f"
+      # Several, one after another: taking one can take seconds, and a single photo often came too late.
+      sleep 0.5
+      for i in 1 2 3 4 5; do
+        xcrun simctl io "$UDID" screenshot "${f%.go}-$i.png" > /dev/null 2>&1 || echo "failed: $f $i"
+        echo "$(date +%T) took ${f%.go}-$i.png"
+      done
     done
     sleep 0.2
   done' > "$OUT/hold-watcher.log" 2>&1 &
@@ -371,15 +374,11 @@ if [ "$FLOW" = true ]; then
 fi
 
 if [ "$HEIGHTS" = true ]; then
-  # 2 to 8 were tried on 2026-12-07 and came to the same as 1: HEIGHT_METHODS="1 2 3 ..." tries any again.
-  for method in ${HEIGHT_METHODS:-1 9 10 11 12}; do
-    # A fresh keyboard process each time, so each method starts from scratch.
-    pkill -9 -x KindKeysKeyboard
-    echo "--- method $method" >> "$OUT/keyboard.log"
-    TEST_RUNNER_RETHINK_HEIGHT_METHOD=$method run_tests "height-$method" 5 \
-      KindKeysUITests/ReThinkKeyboardGalleryTests/testHeightMethod
-  done
-  { echo "### Keyboard heights"; echo '```'; cat "$OUT"/screenshots/heights/method-*.txt 2>/dev/null; echo '```'; } >> "$SUMMARY"
+  # A fresh keyboard process, so it starts from scratch.
+  pkill -9 -x KindKeysKeyboard
+  run_tests height 6 KindKeysUITests/ReThinkKeyboardGalleryTests/testHeight
+  run_tests bars 6 KindKeysUITests/ReThinkKeyboardGalleryTests/testSuggestionBoxes
+  { echo "### Keyboard heights"; echo '```'; cat "$OUT"/screenshots/heights/heights.txt "$OUT"/screenshots/bars/bars.txt 2>/dev/null; echo '```'; } >> "$SUMMARY"
 fi
 
 case "$PICTURES" in

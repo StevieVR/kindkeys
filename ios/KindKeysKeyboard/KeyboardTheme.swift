@@ -45,11 +45,12 @@ struct KeyboardTheme {
         return dark ? Self.rgb(50, 50, 50) : Self.rgb(188, 189, 193)
     }
     /// iOS 26+ keys are glass: what's behind the keyboard tints them. Measured over bright stripes on the
-    /// iOS 27 simulator: dark keys are grey 185 at 24% over iOS's keyboard background (68 on a plain one).
-    /// Light keys stay pure white on a plain background yet pick up colour over bright ones, which takes a
-    /// blend mode iOS doesn't apply to a third-party keyboard; white at 92% is the closest plain colour.
+    /// iOS 27 simulator: dark keys are grey 182 at 24% over iOS's keyboard background (exactly 68 on a plain one,
+    /// where 185 came out as 69). Light keys stay pure white on a plain background yet pick up a little colour
+    /// over bright ones, which takes a blend mode iOS doesn't apply to a third-party keyboard. A plain one is
+    /// what's behind nearly every app's keyboard, so they're pure white (92% white came out as 253, not 255).
     var glassKeys: Bool { modern }
-    var glassColor: UIColor { dark ? UIColor(white: 185 / 255, alpha: 0.24) : UIColor(white: 1, alpha: 0.92) }
+    var glassColor: UIColor { dark ? UIColor(white: 182 / 255, alpha: 0.24) : .white }
     /// iOS 26 keys are flat; earlier ones have a 1pt shadow underneath.
     var keyShadow: Bool { !modern }
     var shadowColor: UIColor {
@@ -128,8 +129,9 @@ struct KeyboardMetrics {
     /// iOS cuts off what's outside it (square-bottomed bottom row), so the keys stay inside: same sizes
     /// and spacing as Apple's, 4pt higher.
     var bottomOverhang: CGFloat { 0 }
-    /// iOS 26+: the shortest suggestion bar worth showing (the 17pt words without cutting them off).
-    var minTopBarHeight: CGFloat { modern ? 18 : topBarHeight }
+    /// Above the keys area where there's no suggestion bar. iOS 26+: 226pt in all, which puts the top line where
+    /// Apple's keyboard without suggestions has it, about 24pt above the first row.
+    var bareTopHeight: CGFloat { modern ? 13 : topBarHeight }
     var showsCallouts: Bool { !landscape }
 }
 

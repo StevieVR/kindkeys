@@ -133,7 +133,26 @@ final class AppleKeyboardReferenceTests: XCTestCase {
         save(Data(report.utf8), "\(tag)-gallery-keys.txt")
     }
 
-    /// The line Apple's keyboard draws behind a swiping finger, and what it types: hold/<tag>-apple-swipe.png.
+    /// Which boxes Apple's keyboard has its suggestion bar in: reference/<tag>-bar-*.png.
+    func testAppleBars() throws {
+        let tag = env["RETHINK_REFERENCE_TAG"] ?? "light"
+        guard tag == "light" else { return } // the same boxes get it in both looks
+        let app = XCUIApplication()
+        app.launchArguments = ["-keyboardGallery", "-keyboardBars"]
+        app.launch()
+        for name in GalleryBoxes.bars.map(\.name) {
+            let box = app.descendants(matching: .any)["gallery.\(name)"].firstMatch
+            guard box.waitForExistence(timeout: 10) else { report += "!! no box \(name)\n"; continue }
+            box.tap()
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 8)
+            for title in ["Continue", "Not Now"] where app.buttons[title].exists { app.buttons[title].tap() }
+            sleep(1)
+            capture("\(tag)-bar-\(name)", app.keyboards.firstMatch, in: app)
+        }
+        save(Data(report.utf8), "\(tag)-bars.txt")
+    }
+
+    /// The line Apple's keyboard draws behind a swiping finger, and what it types: hold/<tag>-apple-swipe-*.png.
     func testAppleSwipe() throws {
         let tag = env["RETHINK_REFERENCE_TAG"] ?? "light"
         let app = XCUIApplication()
@@ -160,7 +179,7 @@ final class AppleKeyboardReferenceTests: XCTestCase {
         report += "after delete: '\(box.value as? String ?? "")'\n"
         let loop = "poiuytrewqasdfghjklmnbvcxzasdfghjkl".compactMap { places[$0] }
         photographSoon("\(tag)-apple-swipe")
-        _ = Finger.move(along: loop + loop, seconds: 5)
+        _ = Finger.move(along: Array(repeating: loop, count: 5).flatMap { $0 }, seconds: 12.5)
         sleep(1)
         save(Data(report.utf8), "\(tag)-swipe.txt")
     }

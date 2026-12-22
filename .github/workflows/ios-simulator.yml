@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       heights:
-        description: Try each way of asking iOS for the keyboard's height again
+        description: Check the keyboard's height, its pop-ups and its suggestion bar
         type: boolean
         default: false
       showcase:

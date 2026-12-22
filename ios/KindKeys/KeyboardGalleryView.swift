@@ -18,6 +18,27 @@ struct KeyboardGalleryView: View {
         ("twitter", .twitter, .default), ("numbers", .numbersAndPunctuation, .default),
     ]
 
+    /// "-keyboardBars": boxes set up in the ways apps do, to see which get Apple's suggestion bar.
+    static let barBoxes: [(name: String, set: (UITextField) -> Void)] = [
+        ("plain", { _ in }),
+        ("correct-off", { $0.autocorrectionType = .no }),
+        ("spell-off", { $0.spellCheckingType = .no }),
+        ("both-off", { $0.autocorrectionType = .no; $0.spellCheckingType = .no }),
+        ("web-off", { $0.keyboardType = .URL; $0.autocorrectionType = .no }),
+        ("email-off", { $0.keyboardType = .emailAddress; $0.autocorrectionType = .no }),
+        ("search-off", { $0.keyboardType = .webSearch; $0.autocorrectionType = .no }),
+        ("inline-off", { $0.inlinePredictionType = .no }),
+        ("username", { $0.textContentType = .username }),
+        ("email-name", { $0.textContentType = .emailAddress }),
+        ("person", { $0.textContentType = .name }),
+        ("password", { $0.isSecureTextEntry = true }),
+        ("password-shown", { $0.textContentType = .password }),
+        ("code", { $0.textContentType = .oneTimeCode }),
+        ("ascii", { $0.keyboardType = .asciiCapable }),
+        ("number-pad", { $0.keyboardType = .numberPad }),
+        ("decimal", { $0.keyboardType = .decimalPad }),
+    ]
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -29,9 +50,16 @@ struct KeyboardGalleryView: View {
                 .accessibilityIdentifier("gallery.hide")
             }
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                ForEach(Self.boxes, id: \.name) { box in
-                    GalleryField(name: box.name, keyboard: box.keyboard, returnKey: box.returnKey)
-                        .frame(height: 34)
+                if TestSwitches.has("-keyboardBars") {
+                    ForEach(Self.barBoxes, id: \.name) { box in
+                        GalleryField(name: box.name, keyboard: .default, returnKey: .default, set: box.set)
+                            .frame(height: 34)
+                    }
+                } else {
+                    ForEach(Self.boxes, id: \.name) { box in
+                        GalleryField(name: box.name, keyboard: box.keyboard, returnKey: box.returnKey)
+                            .frame(height: 34)
+                    }
                 }
             }
             // Already holds a hurtful message, so the keyboard shows its warning as soon as it opens here.
@@ -49,21 +77,15 @@ struct KeyboardGalleryView: View {
                 .ignoresSafeArea()
             }
         }
-        .onAppear(perform: Self.passHeightMethod)
+        .onAppear(perform: Self.passSwitches)
     }
 
     static let hurtful = "nobody likes you just go away"
 
-    /// UI tests start this screen with "-heightMethod N" to try one of the keyboard's ways of asking iOS
-    /// for its height (debug builds of the keyboard read it from the App Group).
-    static func passHeightMethod() {
+    /// What UI tests start this screen with, for debug builds of the keyboard to read from the App Group.
+    static func passSwitches() {
         let args = TestSwitches.arguments
         let defaults = SharedStore.shared.defaults
-        if let i = args.firstIndex(of: "-heightMethod"), i + 1 < args.count, let n = Int(args[i + 1]) {
-            defaults.set(n, forKey: "debug.height_method")
-        } else {
-            defaults.removeObject(forKey: "debug.height_method")
-        }
         // "-holdKeys f,q,delete": the keyboard shows those keys held down, for screenshots of the pop-ups.
         if let i = args.firstIndex(of: "-holdKeys"), i + 1 < args.count {
             defaults.set(args[i + 1], forKey: "debug.hold_keys")
@@ -81,6 +103,7 @@ private struct GalleryField: UIViewRepresentable {
     let keyboard: UIKeyboardType
     let returnKey: UIReturnKeyType
     var text: String? = nil
+    var set: ((UITextField) -> Void)? = nil
 
     func makeUIView(context: Context) -> UITextField {
         let field = UITextField()
@@ -93,6 +116,7 @@ private struct GalleryField: UIViewRepresentable {
         field.enablesReturnKeyAutomatically = returnKey == .search || returnKey == .send
         field.borderStyle = .roundedRect
         field.font = .systemFont(ofSize: 14)
+        set?(field)
         return field
     }
 
