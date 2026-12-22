@@ -77,14 +77,20 @@ final class CalloutView: UIView {
                 h = room
                 b = CGRect(x: b.minX, y: topLimit, width: w, height: h)
                 letterBox.size.height = h
+            } else if room >= 25 {
+                // The top row under the bar, with iOS's strip above the keyboard (see HostStrip): over the bar as
+                // always, and as tall, so its bottom comes down over the top of the key.
+                h = 45.7
+                b = CGRect(x: b.minX, y: topLimit, width: w, height: h)
+                letterBox.size.height = h
             } else {
                 // Top row: iOS hides anything drawn above a keyboard from another maker, and gives it no room over
                 // the top row, so the bubble grows from the keyboard's top edge down over the key, wider than it,
                 // with the letter high up where Apple's would rise to (in the key's middle, it looked like nothing
                 // more than the key turning white).
-                h = max(h, k.maxY + 4 - topLimit)
+                h = k.maxY + 4 - topLimit
                 b = CGRect(x: b.minX, y: topLimit, width: w, height: h)
-                letterBox.size.height = (k.minY - topLimit) + k.height * 0.45
+                letterBox.size.height = max((k.minY - topLimit) + k.height * 0.45, 40)
             }
         }
         frame = b.insetBy(dx: -pad, dy: -pad)

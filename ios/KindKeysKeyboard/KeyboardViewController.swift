@@ -42,6 +42,14 @@ final class KeyboardViewController: UIInputViewController {
     /// Between viewWillAppear and viewWillDisappear.
     private var onScreen = false
     private var laidOutWithSuggestions: Bool?
+    /// How much of the keyboard's height iOS's empty strip above it takes up (see HostStrip): 17pt or nothing.
+    private var strip: CGFloat = 0
+    /// It took over from another keyboard, rather than being opened.
+    private var switchedTo = false
+    /// iOS has given this keyboard its first height, so whether the strip is there has been worked out.
+    private var stripKnown = false
+    /// How tall the last ReThink keyboard was as it went.
+    private static var lastHeight: CGFloat = 0
     private var verdict = Verdict.ok
     private var dismissedLevel: Level? { didSet { if dismissedLevel == nil { Self.hidden = nil } } }
     /// The warning hidden last, and how its message began. Kept while the keyboard is away (switching apps, say),
@@ -113,6 +121,9 @@ final class KeyboardViewController: UIInputViewController {
         // iOS makes a new keyboard each time it comes back: what the last one saw is in the shared store.
         leftBox = store.takeLeftBox().map { ($0.document.flatMap(UUID.init(uuidString:)), $0.text) }
         onScreen = true
+        switchedTo = store.takeSwitchedAway() ?? true
+        stripKnown = false
+        strip = metrics.modern && switchedTo ? HostStrip.height : 0
         openPage()
         showingEmoji = false
         lastText = currentText
@@ -132,7 +143,6 @@ final class KeyboardViewController: UIInputViewController {
         debugLog("appearing")
         keyboardOpened()
         // Apple's keyboard says its language as it's switched to, not each time it comes up.
-        let switchedTo = store.takeSwitchedAway() ?? true
         debugLog("switched to: \(switchedTo)")
         if switchedTo { DispatchQueue.main.async { [weak self] in self?.keyboardView.flashLanguage(Self.languageName) } }
     }
@@ -193,6 +203,19 @@ final class KeyboardViewController: UIInputViewController {
     }
     #endif
 
+    /// Whether iOS's strip is above the keyboard, going by the first height iOS gives it (before that, the view is as
+    /// tall as the screen).
+    private func lookForStrip() {
+        let m = metrics, first = view.bounds.height
+        guard onScreen, !stripKnown, m.modern, first > 0, first < view.bounds.width * 1.2 else { return }
+        stripKnown = true
+        let there = HostStrip.isThere(first: first, full: m.keysHeight + m.topBarHeight, bare: m.keysHeight + m.bareTopHeight,
+                                      usual: m.usualHeight, last: Self.lastHeight, switched: switchedTo)
+        debugLog("first height \(first), strip \(there)")
+        strip = there ? HostStrip.height : 0
+        updateHeight()
+    }
+
     /// Asks for the height the keyboard needs now (taller while a warning shows).
     private func updateHeight() {
         guard let h = heightConstraint, h.constant != totalHeight else { return }
@@ -214,6 +237,7 @@ final class KeyboardViewController: UIInputViewController {
         // it still does. So what the keyboard last saw is kept, not what it can see now.)
         // (iOS sometimes calls this twice: leftBox is kept, so the second time passes on the same box.)
         onScreen = false
+        Self.lastHeight = view.bounds.height
         if let left = leftBox {
             // This keyboard never saw the box (the one iOS shows for a moment while the globe key moves on to the
             // next keyboard, say): pass on what the last one left, not an empty box this one wasn't shown.
@@ -299,6 +323,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
+        lookForStrip()
         refreshKeys()
         layoutViews()
     }
@@ -951,14 +976,16 @@ final class KeyboardViewController: UIInputViewController {
     /// Whether there's room for the bar where Apple's is. iOS makes it (see installHeight), but if it ever keeps the
     /// keyboard short there's no bar: the user didn't want the words squeezed in lower than Apple's.
     private var suggestionsFit: Bool {
-        view.bounds.height == 0 || view.bounds.height > metrics.keysHeight + metrics.topBarHeight - 1
+        view.bounds.height == 0 || view.bounds.height > metrics.keysHeight + metrics.topBarHeight - strip - 1
     }
 
-    /// The height asked of iOS: with room for the bar or the warning, or Apple's shorter keyboard without either.
+    /// The height asked of iOS: with room for the bar or the warning, or Apple's shorter keyboard without either; and
+    /// less by the empty strip iOS adds above, when it does, so that the top is where Apple's is.
     private var totalHeight: CGFloat {
         let m = metrics
         if banner != nil { return topBar.bannerHeight(width: m.width) + m.keysHeight }
-        return m.keysHeight + (showingEmoji || showsSuggestionBar ? m.topBarHeight : m.bareTopHeight)
+        if showingEmoji { return m.keysHeight + m.topBarHeight }
+        return m.keysHeight + (showsSuggestionBar ? m.topBarHeight : m.bareTopHeight) - strip
     }
 
     /// A key's click and tap (see KeyFeedback).

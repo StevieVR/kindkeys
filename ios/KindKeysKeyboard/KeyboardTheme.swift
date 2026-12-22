@@ -138,6 +138,9 @@ struct KeyboardMetrics {
     /// Above the keys area where there's no suggestion bar. iOS 26+: 226pt in all, which puts the top line where
     /// Apple's keyboard without suggestions has it, about 24pt above the first row.
     var bareTopHeight: CGFloat { modern ? 13 : topBarHeight }
+    /// The height iOS 26+ gives a keyboard from another maker until it asks for its own, where it's been seen (iPhones
+    /// up to 402pt wide, upright).
+    var usualHeight: CGFloat? { modern && width <= 402 ? 216 : nil }
     var showsCallouts: Bool { !landscape }
 }
 
