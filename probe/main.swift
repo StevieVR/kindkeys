@@ -2,15 +2,15 @@ import CoreText
 import UIKit
 
 // How big each letter comes out in iOS's own lettering styles, measured the way the keyboard photos are.
-let letters = Array("QWERTYUIOPASDFGHJKLZXCVBNMqwertyuiopasdfghjklzxcvbnm1234567890-/:;()$&@\".,?!'[]{}#%^*+=_\\|~<>")
+let letters = Array("QWERTYUIOPASDFGHJKLZXCVBNMqwertyuiopasdfghjklzxcvbnm1234567890-/:;()$&@\".,?!'[]{}#%^*+=_\\|~<>€£¥•”’").map(String.init) + ["123", "ABC", "#+="]
 
-func measure(_ f: UIFont, _ c: Character) -> [Double]? {
+func measure(_ f: UIFont, _ c: String) -> [Double]? {
     let side = 150, s: CGFloat = 3
     guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
                               space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
     ctx.setFillColor(gray: 0, alpha: 1); ctx.fill(CGRect(x: 0, y: 0, width: side, height: side))
     ctx.scaleBy(x: s, y: s)
-    let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(c), attributes: [.font: f, .foregroundColor: UIColor.white]))
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: c, attributes: [.font: f, .foregroundColor: UIColor.white]))
     ctx.textPosition = CGPoint(x: 12, y: 16)
     CTLineDraw(line, ctx)
     guard let data = ctx.data else { return nil }
@@ -30,23 +30,21 @@ func measure(_ f: UIFont, _ c: Character) -> [Double]? {
 
 func report(_ name: String, _ f: UIFont) {
     var out: [String: [Double]] = [:]
-    for c in letters { if let m = measure(f, c) { out[String(c)] = m } }
+    for c in letters { if let m = measure(f, c) { out[c] = m } }
     let info: [String: Any] = ["style": name, "font": f.fontName, "size": Double(f.pointSize), "asc": Double(f.ascender), "line": Double(f.lineHeight), "cap": Double(f.capHeight), "x": Double(f.xHeight), "m": out]
     if let d = try? JSONSerialization.data(withJSONObject: info), let s = String(data: d, encoding: .utf8) { print("JSON " + s) }
 }
 
-let sizes: [CGFloat] = [21, 21.5, 22, 22.5, 23, 24, 24.5, 25, 25.5, 26]
-// What any app may ask for: the system font at its own weights and widths.
-for width in [0, -0.03, -0.06, -0.1] as [CGFloat] {
-    for weight in [0, -0.1, -0.2] as [CGFloat] {
-        for size in sizes { report("system width \(width) weight \(weight)", UIFont.systemFont(ofSize: size, weight: UIFont.Weight(weight), width: UIFont.Width(rawValue: width))) }
-    }
+func compact(_ size: CGFloat, _ weight: CGFloat, capitalsForms: Bool) -> UIFont? {
+    guard var d = UIFont.systemFont(ofSize: size, weight: UIFont.Weight(weight)).fontDescriptor
+        .withDesign(UIFontDescriptor.SystemDesign(rawValue: "NSCTFontUIFontDesignCompact")) else { return nil }
+    // Brackets, dashes and colons raised to stand beside capitals.
+    if capitalsForms { d = d.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: kCaseSensitiveLayoutType, UIFontDescriptor.FeatureKey.selector: kCaseSensitiveLayoutOnSelector]]]) }
+    return UIFont(descriptor: d, size: size)
 }
-// To know what Apple's own keys are drawn with.
-for name in ["Compact", "Keycaps", "CompactKeycaps", "KeyCaps", "Phonepad", "PhonepadKeycaps", "Rounded", "CompactRounded"] {
-    let design = UIFontDescriptor.SystemDesign(rawValue: "NSCTFontUIFontDesign" + name)
-    guard let d = UIFont.systemFont(ofSize: 22).fontDescriptor.withDesign(design) else { print("none:", name); continue }
-    let first = UIFont(descriptor: d, size: 22)
-    print("found:", name, first.fontName)
-    for size in sizes { report("design " + name, UIFont(descriptor: d, size: size)) }
+for weight in [0, -0.05, -0.1, -0.15, -0.2, -0.3, -0.4] as [CGFloat] {
+    for size in [23, 24.5, 25, 25.5] as [CGFloat] { if let f = compact(size, weight, capitalsForms: false) { report("small \(weight)", f) } }
+}
+for forms in [false, true] {
+    for size in stride(from: 15 as CGFloat, through: 34, by: 0.5) { if let f = compact(size, 0, capitalsForms: forms) { report(forms ? "raised" : "plain", f) } }
 }
